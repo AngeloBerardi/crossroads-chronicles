@@ -58,6 +58,19 @@ func smoke() -> void:
 		w._company(tab)
 	w._chronicle("cronaca")
 	w._chronicle("regni")
+	for p in c.parties:
+		if p["kind"] in ["lord", "caravan", "bandit", "villagers"]:
+			w._talk(int(p["id"]))
+			for o in Mondo.talk_options(c, p):
+				if o[0] in ["notizie", "lavoro", "commercia"]:
+					print("smoke: talk ", p["kind"], " ", Mondo.talk(c, p, o[0]).get("say", "").substr(0, 30))
+	c.prisoners = {"bandits": 20}
+	w._open_town(0, "prigionieri")
+	w._open_town(0, "incarichi")
+	w._chronicle("incarichi")
+	w._chronicle("signori")
+	c.me()["regs"][0]["xp"] = 3
+	w._company("reparti")
 	w._close()
 	print("smoke: panels")
 	c.gold += 5000

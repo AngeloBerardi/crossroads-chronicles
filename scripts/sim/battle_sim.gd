@@ -77,10 +77,24 @@ func setup(cfg: Dictionary) -> void:
 		for r in a["regs"]:
 			total += int(r["men"])
 		var ratio := maxf(1.0, float(total) / maxf(20.0, maxps))
+		# troops of the same type join into one platoon (the army list keeps its own entries)
+		var order: Array = []
+		var groups := {}
 		var idx := 0
 		for r in a["regs"]:
-			_add_reg(side, str(r["type"]), int(r["men"]), ratio, idx, int(r.get("xp", 0)))
+			var t := str(r["type"])
+			if not groups.has(t):
+				groups[t] = {"men": 0, "xpw": 0.0, "src": []}
+				order.append(t)
+			var g: Dictionary = groups[t]
+			g["men"] = int(g["men"]) + int(r["men"])
+			g["xpw"] = float(g["xpw"]) + float(r.get("xp", 0)) * int(r["men"])
+			g["src"].append([idx, int(r["men"])])
 			idx += 1
+		for t in order:
+			var g: Dictionary = groups[t]
+			var reg := _add_reg(side, t, int(g["men"]), ratio, -10 - order.find(t), int(round(float(g["xpw"]) / maxf(1.0, float(g["men"])))))
+			reg.sources = g["src"]
 		if a.get("captain", false):
 			var guard_id := -1
 			if a.get("guard", true):
@@ -814,8 +828,16 @@ func results() -> Dictionary:
 			elif sst[i] == 2:
 				fled += 1
 		var lost := dead + (int(fled * 0.3) if r.side != winner else 0)
-		if r.army_idx >= 0:
-			out["lost"][r.side][r.army_idx] = int(round(lost * r.ratio))
+		var men_lost := int(round(lost * r.ratio))
+		if not r.sources.is_empty():
+			# share the losses among the army entries that formed this platoon
+			var total := 0
+			for sr in r.sources:
+				total += int(sr[1])
+			for sr in r.sources:
+				out["lost"][r.side][int(sr[0])] = int(round(float(men_lost) * float(sr[1]) / maxf(1.0, float(total))))
+		elif r.army_idx >= 0:
+			out["lost"][r.side][r.army_idx] = men_lost
 		out["kills"][r.side] += int(round(r.kills * r.ratio))
 	return out
 

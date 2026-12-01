@@ -13,6 +13,7 @@ var alive := 0
 var n0 := 0
 var ratio := 1.0                    # men represented by one figure
 var army_idx := -1                  # index in the source army list (for results)
+var sources: Array = []             # [[army index, men]] when several entries of one type were joined
 var captain := false
 var xp := 0
 

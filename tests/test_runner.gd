@@ -90,6 +90,25 @@ func _initialize() -> void:
 	var t1: Dictionary = c.towns[1]
 	var e1 := Cronache.trade(c, t1, "lana", 5)
 	check(e1 == "" and int(c.cargo.get("lana", 0)) >= 5, "market: buy goods")
+	# troops of one type fight as one block; losses go back to each entry
+	var mg := BattleSim.new()
+	mg.setup({"seed": 4, "max_per_side": 300, "armies": [army([["swords", 40], ["swords", 30], ["archers", 30]], false, 1), army([["spears", 60]], false, 1)]})
+	var n0 := 0
+	for r in mg.regs:
+		if r.side == 0:
+			n0 += 1
+	mg.run_to_end()
+	var lr: Dictionary = mg.results()["lost"][0]
+	check(n0 == 2 and lr.has(0) and lr.has(1), "same type joins: %d platoons, losses for entries %s" % [n0, str(lr.keys())])
+	# living world: caravans, prisoners, quests
+	check(c.parties.filter(func(p): return p["kind"] == "caravan").size() > 0, "world: caravans on the roads")
+	c.prisoners = {"bandits": 30}
+	var pv := Mondo.sell_prisoners(c)
+	check(pv > 0 and c.prisoners.is_empty(), "prisoners: ransom %d" % pv)
+	var tq := Mondo.town_quest(c, 2)
+	if not tq.is_empty():
+		Mondo.accept(c, tq)
+	check(tq.is_empty() or c.quests.size() > 0, "quests: a town gives work")
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

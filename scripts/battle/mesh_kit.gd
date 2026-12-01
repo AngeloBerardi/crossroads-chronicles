@@ -276,6 +276,22 @@ static func tower(col: Color) -> ArrayMesh:
 	box(st, Vector3(0.7, 8.3, 0), Vector3(1.3, 0.8, 0.06), col)
 	return st.commit()
 
+static func cart() -> ArrayMesh:
+	var st := _begin()
+	box(st, Vector3(0, 0.9, 0.3), Vector3(1.4, 0.5, 2.2), WOOD)
+	box(st, Vector3(0, 1.45, 0.3), Vector3(1.3, 0.7, 2.0), Color(0.88, 0.84, 0.72))
+	for x in [-0.75, 0.75]:
+		for z in [-0.4, 1.0]:
+			box(st, Vector3(x, 0.45, z), Vector3(0.12, 0.9, 0.9), DARK)
+	box(st, Vector3(0, 1.0, -1.6), Vector3(0.5, 0.6, 1.4), HORSE)
+	box(st, Vector3(0, 1.4, -2.3), Vector3(0.3, 0.4, 0.5), HORSE)
+	for x in [-0.16, 0.16]:
+		for z in [-1.2, -2.0]:
+			box(st, Vector3(x, 0.4, z), Vector3(0.1, 0.8, 0.1), HORSE, Vector2(0, 1))
+	box(st, Vector3(0.9, 1.9, 1.2), Vector3(0.08, 1.2, 0.08), WOOD)
+	box(st, Vector3(1.2, 2.3, 1.2), Vector3(0.6, 0.4, 0.04), TEAM)
+	return st.commit()
+
 static func flag() -> ArrayMesh:
 	var st := _begin()
 	box(st, Vector3(0, 3.0, 0), Vector3(0.1, 6.0, 0.1), WOOD)

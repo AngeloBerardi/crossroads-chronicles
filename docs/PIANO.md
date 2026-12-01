@@ -19,6 +19,26 @@ Un passo = una sessione = un ramo = una PR. Modello consigliato tra parentesi (S
 - Diplomazia: pace comprata, alleanze; otto eventi di strada con scelte.
 - Grafica: strade, mare animato, nuvole con ombra, pioggia e neve, polvere in battaglia.
 
+## Fase 0.7 — Il mondo vivo (fatto, v0.3)
+- In battaglia le truppe dello stesso tipo si uniscono in un solo plotone (le perdite tornano a ogni reparto della compagnia).
+- Signori con carattere (onorevole, avido, crudele, prudente, ambizioso) e memoria del rapporto; dialoghi: resa, tregua comprata, incarichi, notizie, giuramento di fedeltà (vassallo con rendita), sfida.
+- Briganti che si arrendono o si uniscono a te; carovane e contadini sulle strade che spostano i prezzi e si possono proteggere, commerciare o depredare.
+- Prigionieri: riscatto in città o arruolamento; promozioni dei reparti veterani (alberi di truppe).
+- Incarichi dai notabili delle città (consegne, briganti, scorte) e dai signori (briganti, sconfiggi un nemico).
+- Botteghe in città che rendono ogni giorno; regni con un maresciallo che raduna i signori su un bersaglio; regni che cadono e signori che passano ad altri.
+
+## Il resto da prendere dai grandi sandbox di condottieri (da fare)
+| Area | Cosa | Fase |
+|---|---|---|
+| Assedi | mura, scale, torri, ariete, difesa sulle mura; macchine d'assedio costruite sulla mappa | 1 |
+| Città | gestione del feudo: progetti edilizi, governatore (un compagno), lealtà e ribellioni, tasse | 2 |
+| Regni | fondare il proprio regno, signori che ti giurano fedeltà, politiche, consiglio e voto, eredità | 2 |
+| Clan | rango del clan, compagni a capo di gruppi propri, carovane tue | 2 |
+| Persone | feste nei castelli, matrimonio, persuasione con prove di abilità, crimini e taglia | 3 |
+| Mondo | razzie dei villaggi da parte dei signori, villaggi che crescono, nascondigli dei briganti | 2 |
+| Capitano | punti attributo e talenti per ogni abilità, inventario completo, armi a distanza in persona | 2 |
+| Battaglia | ordini di gruppo per fanteria, tiratori, cavalleria; battaglie con alleati sulla mappa | 1 |
+
 ## Fase 1 — Il campo (prossima)
 1. **Prova sul telefono vero** e taratura: fps a 250/400/800 figure, dimensione dei bersagli, sensibilità dei gesti (Sonnet · medio).
 2. **Formazioni vere**: cuneo, quadrato contro i cavalli, testuggine; cambio di formazione con il tempo di riordino (Sonnet · alto).
