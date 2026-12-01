@@ -25,6 +25,7 @@ var soldier_mat: ShaderMaterial
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
 var dust: GPUParticles3D
+var gate_node: MeshInstance3D
 
 func build(p_sim: BattleSim) -> void:
 	sim = p_sim
@@ -112,6 +113,8 @@ func build(p_sim: BattleSim) -> void:
 	amat.vertex_color_use_as_albedo = true
 	arrows.material_override = amat
 	add_child(arrows)
+	if sim.siege:
+		_walls()
 	# dust puffs (emitted from update)
 	dust = GPUParticles3D.new()
 	dust.amount = 300
@@ -151,6 +154,42 @@ func build(p_sim: BattleSim) -> void:
 	ghost.material_override = gm
 	add_child(ghost)
 	snapshot()
+
+## the town wall across the field, with towers and a gate that falls
+func _walls() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stone := Color(0.78, 0.74, 0.66)
+	var x := -40.0
+	while x < sim.W + 40.0:
+		var x1 := minf(x + 8.0, sim.W + 40.0)
+		var mid := (x + x1) * 0.5
+		if not (mid > sim.gate0 - 3.0 and mid < sim.gate1 + 3.0):
+			var h := sim.terrain.height(clampf(mid, 0, sim.W), sim.wall_y)
+			MeshKit.box(st, Vector3(mid, h + 2.2, sim.wall_y), Vector3(x1 - x, 4.4, 2.2), stone)
+			for q in 3:
+				MeshKit.box(st, Vector3(x + 1.3 + q * 2.7, h + 4.8, sim.wall_y + 0.8), Vector3(1.2, 0.8, 0.5), stone.darkened(0.05))
+			if int(x) % 40 == 0:
+				MeshKit.box(st, Vector3(mid, h + 3.5, sim.wall_y), Vector3(4.0, 7.0, 4.0), stone.darkened(0.08))
+				MeshKit.gable(st, Vector3(mid, h + 7.0, sim.wall_y), 4.0, 4.0, 2.2, Color(0.62, 0.3, 0.2))
+		x = x1
+	for gx in [sim.gate0 - 2.0, sim.gate1 + 2.0]:
+		var h2 := sim.terrain.height(gx, sim.wall_y)
+		MeshKit.box(st, Vector3(gx, h2 + 4.0, sim.wall_y), Vector3(4.5, 8.0, 4.5), stone.darkened(0.1))
+		MeshKit.gable(st, Vector3(gx, h2 + 8.0, sim.wall_y), 4.5, 4.5, 2.4, Color(0.62, 0.3, 0.2))
+	var w := MeshInstance3D.new()
+	w.mesh = st.commit()
+	w.material_override = MeshKit.material(true, 0.08)
+	add_child(w)
+	var g := SurfaceTool.new()
+	g.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gh := sim.terrain.height(sim.W * 0.5, sim.wall_y)
+	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y), Vector3(sim.gate1 - sim.gate0, 5.0, 0.8), MeshKit.WOOD)
+	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y + 0.45), Vector3(sim.gate1 - sim.gate0 - 1.0, 0.3, 0.1), MeshKit.DARK)
+	gate_node = MeshInstance3D.new()
+	gate_node.mesh = g.commit()
+	gate_node.material_override = MeshKit.material(true, 0.06)
+	add_child(gate_node)
 
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
@@ -280,6 +319,8 @@ func world(x: float, y: float) -> Vector3:
 
 func update(alpha: float) -> void:
 	ground_mat.set_shader_parameter("zone_on", 1.0 if sim.phase == "deploy" else 0.0)
+	if gate_node:
+		gate_node.visible = sim.gate_hp > 0.0
 	var t := sim.terrain
 	for i in sim.n:
 		var k := kind_of[i]
@@ -294,6 +335,11 @@ func update(alpha: float) -> void:
 		var x := lerpf(px[i], sim.sx[i], alpha)
 		var y := lerpf(py[i], sim.sy[i], alpha)
 		var h := t.height(x, y)
+		if sim.siege:
+			if y < sim.wall_y and y > sim.wall_y - 2.6 and not (x > sim.gate0 and x < sim.gate1):
+				h += 4.4   # on the wall walk
+			elif sim.sclimb[i] > 0:
+				h += 4.4 * float(sim.sclimb[i]) / BattleSim.CLIMB
 		var fx := sim.sfx[i]
 		var fy := sim.sfy[i]
 		var fl := sqrt(fx * fx + fy * fy)

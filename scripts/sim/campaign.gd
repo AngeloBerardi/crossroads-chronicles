@@ -44,6 +44,11 @@ var workshops: Array = []
 var targets := {}             # realm -> town id its marshal is aiming at
 var fallen: Array = []
 var vassal_of := ""
+# lordship (Regno)
+var feast := {}
+var court := {}
+var spouse := ""
+var crime := {}
 var diff := 1                 # 0 Recluta, 1 Condottiero, 2 Leggenda
 const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85}, {"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0}, {"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.2}]
 const SKILLS := ["comando", "tattica", "commercio", "carisma", "forza", "cavalcare"]
@@ -78,6 +83,7 @@ func new_game(p_seed: int, opts := {}) -> void:
 		_spawn_bandits()
 	Cronache.init(self)
 	Mondo.init(self)
+	Regno.init(self)
 	match hero["origin"]:
 		"veterano":
 			me()["regs"].append({"type": "spears", "men": 40, "xp": 1})
@@ -286,7 +292,7 @@ func speed(p: Dictionary) -> float:
 		var u: Dictionary = DB.unit(r["type"])
 		s = minf(s, 8.0 if u["kind"] == "cav" else 5.5)
 	if p["kind"] == "player":
-		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * int(hero["sk"]["cavalcare"]))
+		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * int(hero["sk"]["cavalcare"])) * (1.05 if talent("cavalcare", 3) else 1.0)
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
 	return s
@@ -340,6 +346,9 @@ func _think(p: Dictionary) -> void:
 	if p["kind"] == "player":
 		return
 	var pos := Vector2(p["x"], p["y"])
+	if p["kind"] == "clan":
+		Regno.band_think(self, p)
+		return
 	if p["kind"] == "caravan" or p["kind"] == "villagers":
 		for o in parties:
 			if o["id"] != p["id"] and not o.get("gone", false) and at_war(p["f"], o["f"]) and o["kind"] != "caravan" and o["kind"] != "villagers":
@@ -427,6 +436,10 @@ func _ai_clashes() -> void:
 			_bleed(win, 0.15 + 0.3 * minf(pa, pb) / maxf(pa, pb))
 			lose["gone"] = true
 			Mondo.lost_on_road(self, lose)
+			if win["kind"] == "clan":
+				gold += 60 + int(power(lose) / 80.0)
+				renown += 1
+				_note("La squadra di %s sconfigge %s.", [win["name"], lose["name"]])
 			if lose["kind"] == "lord" or win["kind"] == "lord":
 				_note("%s (%s) sconfigge %s", [win["name"], DB.FACTIONS[win["f"]]["name"], lose["name"]])
 
@@ -444,6 +457,7 @@ func _new_day() -> void:
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]))
 	Cronache.new_day(self)
 	Mondo.new_day(self)
+	Regno.new_day(self)
 	if vassal_of != "":
 		gold += 60
 	if not contract.is_empty():
@@ -475,7 +489,7 @@ func _new_day() -> void:
 				p["goal"] = "patrol"
 	# towns recover
 	for t in towns:
-		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), 220 if t["f"] == "player" else 160)
+		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), Regno.garrison_cap(t) if t["f"] == "player" else 160)
 		if day() % 7 == 0:
 			_refill(t)
 	# realms: new lords, peace and war
@@ -515,7 +529,7 @@ func town_near(rad := 6.0) -> int:
 	return -1
 
 func can_enter(t: Dictionary) -> bool:
-	return not hostile_to_player(t["f"])
+	return not hostile_to_player(t["f"]) and not Regno.wanted(self, t["f"])
 
 func recruit(town_id: int, type: String) -> String:
 	var t: Dictionary = towns[town_id]
@@ -534,11 +548,23 @@ func recruit(town_id: int, type: String) -> String:
 	return ""
 
 func max_regs() -> int:
-	return mini(12, 6 + int(hero["sk"]["comando"]))
+	return mini(14, 6 + int(hero["sk"]["comando"]) + (2 if talent("comando", 6) else 0))
+
+func talent(sk: String, lvl: int) -> bool:
+	return int(hero["sk"].get(sk, 0)) >= lvl
+
+const TALENTS := {
+	"comando": ["Voce di ferro: il grido torna pronto in metà tempo", "Condottiero nato: due reparti in più"],
+	"tattica": ["Occhio per il terreno: +2% a colpire", "Martello e incudine: fianchi e spalle fanno più male"],
+	"commercio": ["Naso per gli affari: prezzi migliori del 5%", "Rete di botteghe: le botteghe rendono il 30% in più"],
+	"carisma": ["Parola d'onore: reclute meno care del 10%", "Bandiera che attira: tutti i prigionieri accettano di passare con voi"],
+	"forza": ["Pelle dura: +40 vita al capitano", "Colpo da maestro: +5 danno al capitano"],
+	"cavalcare": ["Marcia forzata: la compagnia è più svelta del 5%", "Cariche travolgenti: tutte le cariche +20%"],
+}
 
 func recruit_cost(town_id: int, type: String) -> int:
 	var n: int = towns[town_id]["pool"].get(type, 0)
-	return int(DB.UNITS[type]["cost"] * n / 10.0 * (1.0 - 0.04 * int(hero["sk"]["carisma"])))
+	return int(DB.UNITS[type]["cost"] * n / 10.0 * (1.0 - 0.04 * int(hero["sk"]["carisma"]) - (0.1 if talent("carisma", 3) else 0.0)))
 
 ## Top up the platoons that lost men (cost per man = unit cost / 10 * 1.2)
 func refit_cost() -> int:
@@ -590,10 +616,34 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	cap["hp"] = float(cap["hp"]) + 15.0 * int(hero["sk"]["forza"])
 	cap["dmg"] = float(cap["dmg"]) + 1.0 * int(hero["sk"]["forza"])
 	cap["spd"] = float(cap["spd"]) + 0.15 * int(hero["sk"]["cavalcare"])
+	# talents at skill 3 and 6
+	if talent("tattica", 3): mods["hit"] = float(mods["hit"]) + 0.02
+	if talent("tattica", 6): mods["flank"] = 0.08
+	if talent("forza", 3): cap["hp"] = float(cap["hp"]) + 40.0
+	if talent("forza", 6): cap["dmg"] = float(cap["dmg"]) + 5.0
+	if talent("cavalcare", 6): mods["charge"] = float(mods["charge"]) * 1.2
+	if talent("comando", 3): mods["cry"] = 0.5
+	# lords close by join in: friends at your side, the enemy's friends at his
+	var allies_regs: Array = []
+	var enemy_regs: Array = e["regs"].duplicate()
+	var helpers: Array = []
+	for o in parties:
+		if o["id"] == pid or o["id"] == 0 or o.get("gone", false) or not (o["kind"] == "lord" or o["kind"] == "clan"):
+			continue
+		var d := Vector2(o["x"], o["y"]).distance_to(Vector2(m["x"], m["y"]))
+		if d > 18.0:
+			continue
+		if not at_war("player", o["f"]) and at_war(o["f"], e["f"]) and helpers.size() < 2:
+			for r in o["regs"]:
+				allies_regs.append(r)
+			helpers.append(int(o["id"]))
+		elif at_war("player", o["f"]) and not at_war(o["f"], e["f"]) and o["kind"] == "lord":
+			for r in o["regs"]:
+				enemy_regs.append(r)
 	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"],
-		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1},
-			{"regs": e["regs"], "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
-		"mods": [mods, {}], "enemy_id": pid}
+		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs},
+			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
+		"mods": [mods, {}], "enemy_id": pid, "helpers": helpers}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
@@ -677,6 +727,12 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			e["gone"] = true
 		loot = int(loot * float(DIFF_FX[diff]["loot"]))
 		gold += loot
+		if not e.is_empty() and e.has("lair"):
+			var ls: Dictionary = sites[int(e["lair"])]
+			ls["lair"] = false
+			gold += 300
+			renown += 5
+			_note("Il covo di %s è distrutto: le strade sono più sicure.", [ls["name"]])
 		if not e.is_empty():
 			var caught: Array = []
 			for k in lost1:
@@ -756,7 +812,8 @@ func to_dict() -> Dictionary:
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff,
-		"lords": lords, "prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of}
+		"lords": lords, "prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
+		"feast": feast, "court": court, "spouse": spouse, "crime": crime}
 
 func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
@@ -814,6 +871,22 @@ func from_dict(d: Dictionary) -> void:
 		targets[k] = int(targets[k])
 	fallen = d.get("fallen", [])
 	vassal_of = str(d.get("vassal_of", ""))
+	feast = d.get("feast", {})
+	for k in ["town", "until"]:
+		if feast.has(k):
+			feast[k] = int(feast[k])
+	court = d.get("court", {})
+	if court.has("prog"):
+		court["prog"] = int(court["prog"])
+	spouse = str(d.get("spouse", ""))
+	crime = d.get("crime", {})
+	for k in crime:
+		crime[k] = int(crime[k])
+	for t in towns:
+		if t.has("build"):
+			for k in t["build"]:
+				t["build"][k] = int(t["build"][k])
+			t["tax"] = int(t["tax"])
 	for p in parties:
 		if p.has("goal_id"):
 			p["goal_id"] = int(p["goal_id"])

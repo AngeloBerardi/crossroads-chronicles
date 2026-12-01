@@ -71,6 +71,27 @@ func smoke() -> void:
 	w._chronicle("signori")
 	c.me()["regs"][0]["xp"] = 3
 	w._company("reparti")
+	c.towns[0]["f"] = "player"
+	c.renown = 600
+	Regno.new_feast(c)
+	c.feast["town"] = 0
+	w._open_town(0, "feudo")
+	w._open_town(0, "festa")
+	Regno.attend(c)
+	Regno.woo(c)
+	w._open_town(0, "mercato")
+	Regno.own_caravan(c, 0)
+	if not c.companions.is_empty():
+		Regno.send_band(c, c.companions[0])
+	w._company("compagni")
+	w._chronicle("regni")
+	Regno.add_crime(c, c.towns[1]["f"], 60)
+	w._open_town(1)
+	for k in 15:
+		c.advance(2.0)
+		c.event = -1
+		c.pending = -1
+	print("smoke: lordship")
 	w._close()
 	print("smoke: panels")
 	c.gold += 5000
@@ -161,4 +182,13 @@ func shots(dir: String) -> void:
 	Game.screen._open_town(0)
 	await tree.create_timer(0.5).timeout
 	await snap.call("town")
+	Game.start_battle(Game.campaign.siege_cfg(1, 400), "campaign")
+	await tree.create_timer(1.0).timeout
+	var sb = Game.screen
+	sb._start()
+	sb.speed = 4.0
+	sb.pivot = Vector3(120, 0, 112)
+	sb.dist = 70.0
+	await tree.create_timer(12.0).timeout
+	await snap.call("siege")
 	tree.quit()

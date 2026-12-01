@@ -20,6 +20,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Campagna (regole) | `scripts/sim/campaign.gd` (`Campaign`: mappa, città, signori, condotte, capitano e livelli, difficoltà, assedi, salvataggio JSON) |
 | Cronache (tutto il resto del mondo) | `scripts/sim/cronache.gd` (`Cronache`, statico: stagioni e meteo, viveri, merci, bottega del capitano, compagni, villaggi/monasteri/locande/rovine, tornei, feudi, diplomazia, eventi di strada) |
 | Mondo vivo | `scripts/sim/mondo.gd` (`Mondo`, statico: signori con carattere e dialoghi, carovane e contadini, prigionieri, promozioni, incarichi, botteghe, marescialli, regni che cadono) |
+| Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
 | Campagna (vista) | `scripts/world/world_screen.gd` |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, `Glyph` icone disegnate), flusso in `scripts/core/game.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |

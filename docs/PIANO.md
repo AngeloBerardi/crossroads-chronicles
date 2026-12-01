@@ -27,17 +27,24 @@ Un passo = una sessione = un ramo = una PR. Modello consigliato tra parentesi (S
 - Incarichi dai notabili delle città (consegne, briganti, scorte) e dai signori (briganti, sconfiggi un nemico).
 - Botteghe in città che rendono ogni giorno; regni con un maresciallo che raduna i signori su un bersaglio; regni che cadono e signori che passano ad altri.
 
-## Il resto da prendere dai grandi sandbox di condottieri (da fare)
+## Fase 0.9 — Signoria (fatto, v0.4)
+- Assedi con mura, torri e porta: si sfonda la porta o si sale con le scale; i difensori sul camminamento colpiscono meglio chi sale.
+- Ordini per gruppo in battaglia (Fanti, Tiratori, Cavalli); signori alleati vicini combattono al tuo fianco con il loro generale, i rinforzi nemici si uniscono al nemico.
+- Feudi: mura, mercato, caserma, granaio; tasse, lealtà, governatore (un compagno), rivolte.
+- Signoria tua: i signori con cui hai un buon rapporto lasciano il loro sovrano e giurano a te; dichiari guerra a nome tuo.
+- Clan: rango per fama, squadre guidate dai compagni che cacciano briganti, carovane della compagnia che girano e guadagnano.
+- Feste nei castelli, corteggiamento e matrimonio con dote; persuasione legata al carisma; taglie per razzie e saccheggi.
+- I signori razziano i villaggi nemici; covi di briganti che generano bande e si possono distruggere.
+- Talenti del capitano ai livelli 3 e 6 di ogni abilità.
+
+## Ancora da fare
 | Area | Cosa | Fase |
 |---|---|---|
-| Assedi | mura, scale, torri, ariete, difesa sulle mura; macchine d'assedio costruite sulla mappa | 1 |
-| Città | gestione del feudo: progetti edilizi, governatore (un compagno), lealtà e ribellioni, tasse | 2 |
-| Regni | fondare il proprio regno, signori che ti giurano fedeltà, politiche, consiglio e voto, eredità | 2 |
-| Clan | rango del clan, compagni a capo di gruppi propri, carovane tue | 2 |
-| Persone | feste nei castelli, matrimonio, persuasione con prove di abilità, crimini e taglia | 3 |
-| Mondo | razzie dei villaggi da parte dei signori, villaggi che crescono, nascondigli dei briganti | 2 |
-| Capitano | punti attributo e talenti per ogni abilità, inventario completo, armi a distanza in persona | 2 |
-| Battaglia | ordini di gruppo per fanteria, tiratori, cavalleria; battaglie con alleati sulla mappa | 1 |
+| Battaglia | torri d'assedio e catapulte costruite sulla mappa; difendere le proprie città in battaglia campale | 1 |
+| Regno | politiche, consiglio e voto, eredi e successione | 2 |
+| Capitano | armi a distanza in persona, inventario a slot | 2 |
+| Testi | inglese per tutte le schermate nuove | 1 |
+| Co-op e TV | un telefono oste, gli altri comandano; battaglia sullo schermo comune | 4 |
 
 ## Fase 1 — Il campo (prossima)
 1. **Prova sul telefono vero** e taratura: fps a 250/400/800 figure, dimensione dei bersagli, sensibilità dei gesti (Sonnet · medio).

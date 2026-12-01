@@ -22,6 +22,8 @@ func _process(_d: float) -> void:
 
 func _draw() -> void:
 	var r: Regiment = sim.regs[reg_id] if reg_id >= 0 else null
+	if r == null:
+		custom_minimum_size = Vector2(74, 104)
 	var bg := UI.WOOD_L
 	var border := UI.BRASS if selected else UI.BRASS_D
 	if r != null:
@@ -32,9 +34,10 @@ func _draw() -> void:
 	draw_style_box(UI.sb(bg, border, 3 if selected else 2, 4, 0), Rect2(Vector2.ZERO, size))
 	var f := get_theme_default_font()
 	if r == null:
-		var g := "flag"
+		var g: String = {-1: "flag", -2: "spear", -3: "bow", -4: "horse"}.get(reg_id, "flag")
+		var tx: String = {-1: "Tutti", -2: "Fanti", -3: "Tiratori", -4: "Cavalli"}.get(reg_id, "")
 		_glyph(g, Rect2(18, 14, 50, 50))
-		draw_string(f, Vector2(0, 88), L.t("Tutti"), HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, UI.PARCH)
+		draw_string(f, Vector2(0, 88), L.t(tx), HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, UI.PARCH)
 		return
 	var team := DB.faction_color(sim.factions[r.side])
 	draw_rect(Rect2(6, 6, size.x - 12, 6), team)

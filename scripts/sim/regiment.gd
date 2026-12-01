@@ -15,6 +15,7 @@ var ratio := 1.0                    # men represented by one figure
 var army_idx := -1                  # index in the source army list (for results)
 var sources: Array = []             # [[army index, men]] when several entries of one type were joined
 var captain := false
+var ally := false                    # an allied lord's troops: the AI commands them
 var xp := 0
 
 var pos := Vector2.ZERO             # formation anchor (centre of the front rank)

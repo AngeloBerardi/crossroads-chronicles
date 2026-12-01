@@ -109,6 +109,26 @@ func _initialize() -> void:
 	if not tq.is_empty():
 		Mondo.accept(c, tq)
 	check(tq.is_empty() or c.quests.size() > 0, "quests: a town gives work")
+	# a siege: the gate falls or men climb, and the battle ends
+	var sg := BattleSim.new()
+	sg.setup({"seed": 11, "max_per_side": 300, "siege": 0, "armies": [army([["swords", 80], ["spears", 80], ["archers", 40]], true, 2), army([["spears", 50], ["xbows", 30]], true, 2)]})
+	sg.run_to_end()
+	var over := 0
+	for i in sg.n:
+		if sg.regs[sg.sreg[i]].side == 0 and sg.sst[i] == 0 and sg.sy[i] < sg.wall_y:
+			over += 1
+	check(sg.phase == "over" and (sg.gate_hp <= 0.0 or over > 0 or sg.winner == 1), "siege: gate %d, %d attackers over the wall, winner %d" % [int(sg.gate_hp), over, sg.winner])
+	# allied lords fight at your side under their own general
+	var al := BattleSim.new()
+	var aa := army([["swords", 40]], false, -1)
+	aa["allies"] = [{"type": "knights", "men": 16}, {"type": "spears", "men": 40}]
+	al.setup({"seed": 12, "max_per_side": 300, "armies": [aa, army([["spears", 60]], false, 1)]})
+	check(al.ally_ai != null and al.regs.filter(func(r): return r.ally).size() == 2, "allies: two allied platoons with their own general")
+	# lordship
+	var t3: Dictionary = c.towns[3]
+	t3["f"] = "player"
+	c.gold += 5000
+	check(Regno.build(c, 3, "mercato") == "" and Regno.rent(c, t3) > 0, "fief: build a market")
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
