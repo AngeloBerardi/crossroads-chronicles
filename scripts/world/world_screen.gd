@@ -7,7 +7,7 @@ var c: Campaign
 var svc: SubViewportContainer
 var cam: Camera3D
 var pivot := Vector3.ZERO
-var dist := 120.0
+var dist := 150.0
 var yaw := 0.0
 var follow := true
 var running := false
@@ -64,26 +64,11 @@ func _build_world() -> void:
 	svc.add_child(vp)
 	world3d = Node3D.new()
 	vp.add_child(world3d)
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.17, 0.3, 0.42)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.7, 0.72, 0.8)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	var we := WorldEnvironment.new()
-	we.environment = env
-	world3d.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.light_color = Color(1, 0.93, 0.8)
-	sun.light_energy = 1.2
-	sun.shadow_enabled = Settings.shadows
-	sun.directional_shadow_max_distance = 300
-	world3d.add_child(sun)
+	world3d.add_child(Look.environment())
+	world3d.add_child(Look.sun(320.0))
 	cam = Camera3D.new()
-	cam.fov = 45
-	cam.far = 1500
+	cam.fov = 34
+	cam.far = 2000
 	vp.add_child(cam)
 	cam.current = true
 	_terrain()
@@ -106,17 +91,6 @@ func _build_world() -> void:
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dest.material_override = dmat
 	world3d.add_child(dest)
-	if Settings.outline and RenderingServer.get_current_rendering_method() != "gl_compatibility":
-		var o := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		o.mesh = q
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://shaders/outline.gdshader")
-		mat.set_shader_parameter("strength", 0.4)
-		o.material_override = mat
-		o.extra_cull_margin = 16384
-		cam.add_child(o)
-		o.position = Vector3(0, 0, -1)
 
 func _h(x: float, y: float) -> float:
 	return maxf(0.0, c.height(x, y)) * VSCALE
@@ -145,17 +119,17 @@ func _terrain() -> void:
 			elif h < 0.04:
 				col = Color(0.82, 0.76, 0.54)
 			elif h < 0.3:
-				col = Color(0.38, 0.58, 0.28).lerp(Color(0.45, 0.6, 0.3), fn.get_noise_2d(x, y) * 0.5 + 0.5)
+				col = Look.GRASS.lerp(Look.GRASS_HI, fn.get_noise_2d(x, y) * 0.5 + 0.5)
 				if fn.get_noise_2d(x, y) > 0.25 and rng.randf() < 0.6:
 					trees.append(Vector3(x + rng.randf_range(-1.5, 1.5), vy, y + rng.randf_range(-1.5, 1.5)))
 			elif h < 0.45:
-				col = Color(0.3, 0.46, 0.26)
+				col = Look.GRASS.darkened(0.15)
 				if rng.randf() < 0.5:
 					trees.append(Vector3(x, vy, y))
 			elif h < 0.62:
-				col = Color(0.52, 0.5, 0.45)
+				col = Color(0.5, 0.47, 0.41)
 			else:
-				col = Color(0.92, 0.93, 0.95)
+				col = Color(0.8, 0.82, 0.86)
 			verts.append(Vector3(x, vy, y))
 			cols.append(col)
 	for j in N - 1:
@@ -182,27 +156,28 @@ func _terrain() -> void:
 	sm.roughness = 0.4
 	sea.material_override = sm
 	world3d.add_child(sea)
-	# forests
-	if not trees.is_empty():
+	# forests: oaks low, pines up the hills
+	var oaks: Array = []
+	var pines: Array = []
+	for tp in trees:
+		(pines if tp.y > 0.32 * VSCALE or rng.randf() < 0.25 else oaks).append(tp)
+	for pair in [[MeshKit.tree(false, c.seed), oaks, 0.55, 0.85], [MeshKit.pine(), pines, 0.6, 0.95]]:
+		if pair[1].is_empty():
+			continue
 		var m := MultiMesh.new()
 		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = MeshKit.tree(true)
-		m.instance_count = trees.size()
-		for k in trees.size():
-			var s := rng.randf_range(0.5, 0.8)
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), trees[k]))
+		m.mesh = pair[0]
+		m.instance_count = pair[1].size()
+		for k in pair[1].size():
+			var sc := rng.randf_range(pair[2], pair[3])
+			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), pair[1][k]))
 		var tm := MultiMeshInstance3D.new()
 		tm.multimesh = m
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		tm.material_override = mat
+		tm.material_override = MeshKit.material(true, 0.1)
 		world3d.add_child(tm)
 
 func _vc_mat() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	return m
+	return MeshKit.material(true, 0.07)
 
 func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	for ch in n.get_children():
@@ -210,16 +185,33 @@ func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	var col := DB.faction_color(t["f"])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(t["id"]) * 31 + 7
-	var hm := MeshKit.house(col.darkened(0.15))
-	for k in 6:
+	var roofs := [Color(0.78, 0.36, 0.22), Color(0.72, 0.42, 0.26), Color(0.62, 0.5, 0.36), col.darkened(0.1)]
+	var mat := _vc_mat()
+	for k in 9:
 		var h := MeshInstance3D.new()
-		h.mesh = hm
-		h.material_override = _vc_mat()
-		var a := k * TAU / 6.0 + rng.randf() * 0.4
-		h.position = Vector3(cos(a) * 3.6, 0, sin(a) * 3.6)
-		h.rotation.y = rng.randf() * TAU
-		h.scale = Vector3.ONE * 0.55
+		h.mesh = MeshKit.house(roofs[k % roofs.size()], k % 3 == 0)
+		h.material_override = mat
+		var a := k * TAU / 9.0 + rng.randf() * 0.3
+		var rr := 3.4 + (k % 2) * 1.6
+		h.position = Vector3(cos(a) * rr, 0, sin(a) * rr)
+		h.rotation.y = -a + PI * 0.5 + rng.randf_range(-0.2, 0.2)
+		h.scale = Vector3.ONE * 0.62
 		n.add_child(h)
+	var wall := MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 16:
+		if k == 4:
+			continue
+		var a := k * TAU / 16.0
+		var wb := Basis(Vector3.UP, -a + PI * 0.5)
+		var p := Vector3(cos(a) * 7.6, 0, sin(a) * 7.6)
+		# a wall segment with merlons, rotated to follow the ring
+		for q in [[Vector3(0, 0.55, 0), Vector3(3.1, 1.1, 0.5)], [Vector3(-1.1, 1.25, 0), Vector3(0.5, 0.3, 0.5)], [Vector3(0, 1.25, 0), Vector3(0.5, 0.3, 0.5)], [Vector3(1.1, 1.25, 0), Vector3(0.5, 0.3, 0.5)]]:
+			MeshKit.obox(st, p + wb * q[0], q[1], wb, Color(0.82, 0.78, 0.7))
+	wall.mesh = st.commit()
+	wall.material_override = mat
+	n.add_child(wall)
 	var tw := MeshInstance3D.new()
 	tw.mesh = MeshKit.tower(col)
 	tw.material_override = _vc_mat()
@@ -235,12 +227,12 @@ func _party_node(p: Dictionary) -> Node3D:
 	var fig := MeshInstance3D.new()
 	var kind := "captain" if p["kind"] == "player" else ("knight" if p["kind"] == "lord" else "sword")
 	fig.mesh = _tinted(MeshKit.soldier(kind), col)
-	fig.scale = Vector3.ONE * 2.0
+	fig.scale = Vector3.ONE * 3.2
 	n.add_child(fig)
 	var fl := MeshInstance3D.new()
 	fl.mesh = _tinted(MeshKit.flag(), col)
-	fl.position = Vector3(1.4, 0, 0)
-	fl.scale = Vector3.ONE * 0.9
+	fl.position = Vector3(2.2, 0, 0)
+	fl.scale = Vector3.ONE * 1.4
 	n.add_child(fl)
 	if p["kind"] == "player":
 		var ring := MeshInstance3D.new()
@@ -307,7 +299,7 @@ func _process(delta: float) -> void:
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
-	var pitch := deg_to_rad(lerpf(35.0, 62.0, clampf((dist - 30.0) / 200.0, 0, 1)))
+	var pitch := deg_to_rad(lerpf(38.0, 62.0, clampf((dist - 30.0) / 260.0, 0, 1)))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.look_at(pivot, Vector3.UP)
 	_hud_update(delta)
@@ -412,7 +404,7 @@ func _draw_names() -> void:
 		if n == null:
 			continue
 		var col := UI.RED.lightened(0.35) if hostile else (UI.BRASS if p["kind"] == "player" else UI.PARCH)
-		_label_at(n.position + Vector3(0, 7.5, 0), "%s  %d" % [L.t(p["name"]), c.men(p)], col, 16)
+		_label_at(n.position + Vector3(0, 11.0, 0), "%s  %d" % [L.t(p["name"]), c.men(p)], col, 16)
 
 func _hud_update(delta: float) -> void:
 	names.queue_redraw()
@@ -452,9 +444,9 @@ func _on_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist * 0.9, 30, 320)
+			dist = clampf(dist * 0.9, 40, 420)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist * 1.1, 30, 320)
+			dist = clampf(dist * 1.1, 40, 420)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -477,7 +469,7 @@ func _on_input(e: InputEvent) -> void:
 			var v := touches.values()
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
-				dist = clampf(dist * pinch0 / maxf(10, d), 30, 320)
+				dist = clampf(dist * pinch0 / maxf(10, d), 40, 420)
 			pinch0 = d
 			dragging = true
 			return

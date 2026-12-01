@@ -6,13 +6,13 @@ extends RefCounted
 # hp/atk/def/dmg/armor: per soldier. spd m/s walking (running = x1.6). charge: bonus % on impact.
 # reach: melee reach (m). anti_cav: hit bonus vs cavalry. rng/ammo/reload(ticks)/mdmg: missile.
 const UNITS := {
-	"militia":   {"kind":"foot","mesh":"spear","hp":9,"atk":3,"def":4,"dmg":4,"armor":1,"spd":2.0,"charge":10,"reach":1.6,"anti_cav":0.10,"morale":42,"cost":30,"upkeep":1,"men":40,"tier":1},
+	"militia":   {"kind":"foot","mesh":"militia","hp":9,"atk":3,"def":4,"dmg":4,"armor":1,"spd":2.0,"charge":10,"reach":1.6,"anti_cav":0.10,"morale":42,"cost":30,"upkeep":1,"men":40,"tier":1},
 	"swords":    {"kind":"foot","mesh":"sword","hp":12,"atk":6,"def":6,"dmg":6,"armor":3,"spd":2.1,"charge":20,"reach":1.2,"anti_cav":0.0,"morale":58,"cost":70,"upkeep":2,"men":40,"tier":2},
 	"spears":    {"kind":"foot","mesh":"spear","hp":11,"atk":4,"def":7,"dmg":5,"armor":3,"spd":2.0,"charge":10,"reach":1.8,"anti_cav":0.25,"morale":55,"cost":60,"upkeep":2,"men":40,"tier":2},
 	"pikes":     {"kind":"foot","mesh":"pike","hp":11,"atk":4,"def":5,"dmg":6,"armor":3,"spd":1.8,"charge":5,"reach":2.6,"anti_cav":0.45,"morale":60,"cost":75,"upkeep":2,"men":48,"tier":3},
-	"halberds":  {"kind":"foot","mesh":"pike","hp":13,"atk":7,"def":5,"dmg":8,"armor":4,"spd":1.9,"charge":15,"reach":2.0,"anti_cav":0.30,"morale":64,"cost":95,"upkeep":3,"men":36,"tier":3},
+	"halberds":  {"kind":"foot","mesh":"halberd","hp":13,"atk":7,"def":5,"dmg":8,"armor":4,"spd":1.9,"charge":15,"reach":2.0,"anti_cav":0.30,"morale":64,"cost":95,"upkeep":3,"men":36,"tier":3},
 	"archers":   {"kind":"archer","mesh":"archer","hp":8,"atk":2,"def":2,"dmg":3,"armor":1,"spd":2.2,"charge":0,"reach":1.1,"anti_cav":0.0,"morale":40,"cost":55,"upkeep":2,"men":30,"rng":130.0,"ammo":24,"reload":38,"mdmg":6,"pierce":0,"tier":2},
-	"xbows":     {"kind":"archer","mesh":"archer","hp":9,"atk":3,"def":3,"dmg":4,"armor":2,"spd":2.0,"charge":0,"reach":1.1,"anti_cav":0.0,"morale":46,"cost":80,"upkeep":2,"men":30,"rng":110.0,"ammo":18,"reload":60,"mdmg":9,"pierce":3,"tier":3},
+	"xbows":     {"kind":"archer","mesh":"xbow","hp":9,"atk":3,"def":3,"dmg":4,"armor":2,"spd":2.0,"charge":0,"reach":1.1,"anti_cav":0.0,"morale":46,"cost":80,"upkeep":2,"men":30,"rng":110.0,"ammo":18,"reload":60,"mdmg":9,"pierce":3,"tier":3},
 	"lightcav":  {"kind":"cav","mesh":"cav","hp":14,"atk":5,"def":4,"dmg":6,"armor":2,"spd":5.5,"charge":55,"reach":1.5,"anti_cav":0.0,"morale":55,"cost":110,"upkeep":4,"men":20,"tier":2},
 	"knights":   {"kind":"cav","mesh":"knight","hp":20,"atk":8,"def":7,"dmg":9,"armor":6,"spd":4.6,"charge":90,"reach":1.6,"anti_cav":0.0,"morale":75,"cost":200,"upkeep":7,"men":16,"tier":4},
 	"guard":     {"kind":"cav","mesh":"knight","hp":22,"atk":9,"def":8,"dmg":9,"armor":6,"spd":4.8,"charge":80,"reach":1.6,"anti_cav":0.0,"morale":85,"cost":0,"upkeep":5,"men":10,"tier":4},

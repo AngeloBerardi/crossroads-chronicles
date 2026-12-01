@@ -3,7 +3,8 @@ extends Node3D
 ## Draws a BattleSim: terrain, woods, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
-const MESHES := ["sword", "spear", "pike", "archer", "cav", "knight", "captain"]
+const MESHES := ["militia", "sword", "spear", "pike", "halberd", "archer", "xbow", "cav", "knight", "captain"]
+const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
 
 var sim: BattleSim
 var mm := {}                 # mesh kind -> MultiMeshInstance3D
@@ -35,6 +36,11 @@ func build(p_sim: BattleSim) -> void:
 	if c1.is_equal_approx(DB.faction_color(sim.factions[0])):
 		c1 = Color(0.7, 0.18, 0.16)
 	soldier_mat.set_shader_parameter("team1", c1)
+	if Settings.outline:
+		var ink := ShaderMaterial.new()
+		ink.shader = load("res://shaders/soldier_ink.gdshader")
+		ink.set_shader_parameter("width", 0.045)
+		soldier_mat.next_pass = ink
 	slot_of.resize(sim.n)
 	kind_of.resize(sim.n)
 	phase.resize(sim.n)
@@ -82,7 +88,7 @@ func build(p_sim: BattleSim) -> void:
 	for r in sim.regs:
 		var b := MeshInstance3D.new()
 		b.mesh = flags[r.side]
-		b.scale = Vector3.ONE * 1.7
+		b.scale = Vector3.ONE * 1.3
 		b.visible = not r.captain
 		add_child(b)
 		banners.append(b)
@@ -128,37 +134,12 @@ func _tinted_flag(side: int) -> ArrayMesh:
 	arr[Mesh.ARRAY_COLOR] = cols
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	m.surface_set_material(0, mat)
+	m.surface_set_material(0, MeshKit.material(true, 0.05))
 	return m
 
 func _environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.38, 0.55, 0.78)
-	sm.sky_horizon_color = Color(0.7, 0.72, 0.68)
-	sm.ground_horizon_color = Color(0.6, 0.58, 0.5)
-	sm.ground_bottom_color = Color(0.3, 0.3, 0.25)
-	sky.sky_material = sm
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.6
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.8, 0.78, 0.7)
-	env.fog_density = 0.0006
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -35, 0)
-	sun.light_color = Color(1.0, 0.92, 0.78)
-	sun.light_energy = 1.25
-	sun.shadow_enabled = Settings.shadows
-	sun.directional_shadow_max_distance = 160.0
+	add_child(Look.environment())
+	sun = Look.sun(160.0)
 	add_child(sun)
 
 func _terrain() -> void:
@@ -180,11 +161,11 @@ func _terrain() -> void:
 			if out:
 				hv += 2.0 + absf(sin(x * 0.07) * cos(y * 0.05)) * 6.0
 			verts.append(Vector3(x, hv, y))
-			var g := Color(0.42, 0.56, 0.27).lerp(Color(0.56, 0.6, 0.32), clampf(hv / 9.0 + 0.4, 0, 1))
+			var g := Look.GRASS.lerp(Look.GRASS_HI, clampf(hv / 9.0 + 0.4, 0, 1))
 			if not out and t.is_forest(x, y):
-				g = Color(0.27, 0.4, 0.2)
+				g = Look.GRASS.darkened(0.18)
 			if hv > 6.0:
-				g = g.lerp(Color(0.55, 0.52, 0.42), 0.4)
+				g = g.lerp(Color(0.62, 0.6, 0.48), 0.35)
 			cols.append(g)
 	for j in ext - 1:
 		for i in ext - 1:
@@ -219,12 +200,23 @@ func _terrain() -> void:
 		var y := rng.randf_range(-margin, t.h + margin)
 		if x < -4 or y < -4 or x > t.w + 4 or y > t.h + 4:
 			trees.append(Vector3(x, t.height(clampf(x, 0, t.w), clampf(y, 0, t.h)) + 2.0, y))
-	_scatter(MeshKit.tree(), trees, rng, 0.8, 1.3)
+	var pines: Array = []
+	var oaks: Array = []
+	for k in trees.size():
+		(pines if k % 3 == 0 else oaks).append(trees[k])
+	_scatter(MeshKit.tree(false, t.seed), oaks, rng, 0.8, 1.3)
+	_scatter(MeshKit.pine(), pines, rng, 0.9, 1.4)
+	var bushes: Array = []
 	var rocks: Array = []
-	for k in 30:
+	for k in 50:
+		var x := rng.randf_range(5, t.w - 5)
+		var y := rng.randf_range(5, t.h - 5)
+		bushes.append(Vector3(x, t.height(x, y), y))
+	for k in 24:
 		var x := rng.randf_range(5, t.w - 5)
 		var y := rng.randf_range(5, t.h - 5)
 		rocks.append(Vector3(x, t.height(x, y), y))
+	_scatter(MeshKit.bush(t.seed), bushes, rng, 0.7, 1.5)
 	_scatter(MeshKit.rock(), rocks, rng, 0.6, 1.6)
 
 func _scatter(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
@@ -240,10 +232,7 @@ func _scatter(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1:
 		m.set_instance_transform(k, Transform3D(b, pts[k]))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = m
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mi.material_override = mat
+	mi.material_override = MeshKit.material(true, 0.08)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
@@ -287,14 +276,14 @@ func update(alpha: float) -> void:
 		var team := float(r.side) + (2.0 if selected.has(r.id) else 0.0)
 		if st == 1:
 			# fallen: lying on the back (rotate 90 degrees about x)
-			b[o] = xx; b[o + 1] = zx; b[o + 2] = 0.0; b[o + 3] = x
-			b[o + 4] = 0.0; b[o + 5] = 0.0; b[o + 6] = -1.0; b[o + 7] = h + 0.12
-			b[o + 8] = xz; b[o + 9] = zz; b[o + 10] = 0.0; b[o + 11] = y
+			b[o] = xx * S; b[o + 1] = zx * S; b[o + 2] = 0.0; b[o + 3] = x
+			b[o + 4] = 0.0; b[o + 5] = 0.0; b[o + 6] = -S; b[o + 7] = h + 0.12
+			b[o + 8] = xz * S; b[o + 9] = zz * S; b[o + 10] = 0.0; b[o + 11] = y
 			b[o + 16] = phase[i]; b[o + 17] = 0.0; b[o + 18] = 0.0; b[o + 19] = team
 			continue
-		b[o] = xx; b[o + 1] = 0.0; b[o + 2] = zx; b[o + 3] = x
-		b[o + 4] = 0.0; b[o + 5] = 1.0; b[o + 6] = 0.0; b[o + 7] = h
-		b[o + 8] = xz; b[o + 9] = 0.0; b[o + 10] = zz; b[o + 11] = y
+		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
+		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
+		b[o + 8] = xz * S; b[o + 9] = 0.0; b[o + 10] = zz * S; b[o + 11] = y
 		var blow := 0.0
 		var since := sim.tick - sim.satk[i]
 		if since >= 0 and since < 6:

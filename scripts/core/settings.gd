@@ -5,7 +5,7 @@ signal changed
 
 const PATH := "user://settings.cfg"
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
-var pixel_scale := 3         # 1 = sharp, 4 = chunky pixels
+var pixel_scale := 2         # 1 = sharp, 4 = chunky pixels
 var outline := true
 var shadows := true
 var lang := "it"
