@@ -22,10 +22,8 @@ void vertex() {
 void fragment() {
 	vec3 c = COLOR.rgb;
 	float n = vnoise(wpos.xz * patch_scale) * 0.6 + vnoise(wpos.xz * patch_scale * 3.1) * 0.4;
-	c *= 0.86 + 0.26 * n;
+	c *= 0.9 + 0.16 * n;
 	c = mix(c, c * vec3(1.06, 1.02, 0.86), step(0.62, n) * 0.6);
-	float g = h2(floor(wpos.xz * 2.0));
-	c *= 0.97 + 0.05 * g;
 	if (zone_on > 0.5 && wpos.x > zone.x && wpos.x < zone.z && wpos.z > zone.y && wpos.z < zone.w) {
 		float border = step(min(min(wpos.x - zone.x, zone.z - wpos.x), min(wpos.z - zone.y, zone.w - wpos.z)), 1.0);
 		c = mix(c, zone_col, 0.10 + border * 0.6);

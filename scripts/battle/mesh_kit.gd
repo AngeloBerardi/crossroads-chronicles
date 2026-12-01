@@ -227,6 +227,17 @@ static func tree(dark := false, seed := 1) -> ArrayMesh:
 	blob(st, Vector3(-0.7, 3.5, -0.4), Vector3(1.1, 0.9, 1.1), g.darkened(0.05), rng)
 	return st.commit()
 
+static func birch(seed := 3) -> ArrayMesh:
+	var st := _begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	box(st, Vector3(0, 1.5, 0), Vector3(0.25, 3.0, 0.25), Color(0.9, 0.88, 0.82))
+	box(st, Vector3(0, 1.1, 0.13), Vector3(0.26, 0.12, 0.02), DARK)
+	box(st, Vector3(0, 2.1, -0.13), Vector3(0.26, 0.1, 0.02), DARK)
+	blob(st, Vector3(0, 3.5, 0), Vector3(1.2, 1.6, 1.2), Color(0.55, 0.66, 0.3), rng)
+	blob(st, Vector3(0.4, 2.9, 0.3), Vector3(0.8, 0.9, 0.8), Color(0.6, 0.7, 0.32), rng)
+	return st.commit()
+
 static func pine() -> ArrayMesh:
 	var st := _begin()
 	box(st, Vector3(0, 0.6, 0), Vector3(0.3, 1.2, 0.3), Color(0.38, 0.27, 0.18))

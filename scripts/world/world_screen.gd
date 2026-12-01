@@ -7,7 +7,7 @@ var c: Campaign
 var svc: SubViewportContainer
 var cam: Camera3D
 var pivot := Vector3.ZERO
-var dist := 150.0
+var dist := 95.0
 var yaw := 0.0
 var follow := true
 var running := false
@@ -38,7 +38,8 @@ var goal_party := -1
 var site_nodes := {}
 var food_lbl: Label
 var lvl_lbl: Label
-var weather_fx: GPUParticles3D
+var weather_fx: CPUParticles3D
+var weather_now := ""
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -66,17 +67,18 @@ func _build_world() -> void:
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
 	svc.stretch_shrink = clampi(Settings.pixel_scale, 1, 6)
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if Settings.pixel_scale > 1 else CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	var vp := SubViewport.new()
+	vp.msaa_3d = Viewport.MSAA_2X
 	svc.add_child(vp)
 	world3d = Node3D.new()
 	vp.add_child(world3d)
-	world3d.add_child(Look.environment())
-	world3d.add_child(Look.sun(320.0))
+	world3d.add_child(Look.environment("Sereno", true))
+	world3d.add_child(Look.sun(260.0))
 	cam = Camera3D.new()
-	cam.fov = 34
+	cam.fov = 40
 	cam.far = 2000
 	vp.add_child(cam)
 	cam.current = true
@@ -85,17 +87,18 @@ func _build_world() -> void:
 	for t in c.towns:
 		var n := Node3D.new()
 		n.position = Vector3(t["x"], _h(t["x"], t["y"]), t["y"])
+		n.scale = Vector3.ONE * 1.25
 		world3d.add_child(n)
 		town_nodes[int(t["id"])] = n
 		_town_meshes(n, t)
 	for st in c.sites:
 		var n := Node3D.new()
 		n.position = Vector3(st["x"], _h(st["x"], st["y"]), st["y"])
+		n.scale = Vector3.ONE * 0.7
 		world3d.add_child(n)
 		site_nodes[int(st["id"])] = n
 		_site_meshes(n, st)
 	_weather_particles()
-	_clouds()
 	dest = MeshInstance3D.new()
 	var dm := CylinderMesh.new()
 	dm.top_radius = 1.6
@@ -110,105 +113,176 @@ func _build_world() -> void:
 	world3d.add_child(dest)
 
 func _h(x: float, y: float) -> float:
-	return maxf(0.0, c.height(x, y)) * VSCALE
+	return _lift(c.height(x, y))
 
+## land height on screen: gentle plains, mountains that really rise
+func _lift(h: float) -> float:
+	if h <= 0.0:
+		return h * 0.6 * VSCALE
+	var m := maxf(0.0, h - 0.3)
+	return h * VSCALE + m * m * 160.0
+
+## Faceted low-poly land: every triangle has its own flat normal and colour (meadows, fields near
+## towns, woods, rock on the steep slopes, snow on the peaks, beaches, dirt roads).
 func _terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var N := Campaign.NG
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = c.seed
-	var trees: Array = []
+	var RES := 150
+	var step := Campaign.SIZE / RES
 	var fn := FastNoiseLite.new()
 	fn.seed = c.seed + 5
-	fn.frequency = 0.03
+	fn.frequency = 0.025
+	var fields := FastNoiseLite.new()
+	fields.seed = c.seed + 9
+	fields.noise_type = FastNoiseLite.TYPE_CELLULAR
+	fields.frequency = 0.09
+	var rng := RandomNumberGenerator.new()
+	rng.seed = c.seed
+	# roads between nearby towns
 	var roads: Array = []
 	for t in c.towns:
 		var near: Array = c.towns.duplicate()
-		near.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])))
+		near.sort_custom(func(a1, b1): return Vector2(a1["x"], a1["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b1["x"], b1["y"]).distance_to(Vector2(t["x"], t["y"])))
 		for k in range(1, mini(3, near.size())):
 			if Vector2(near[k]["x"], near[k]["y"]).distance_to(Vector2(t["x"], t["y"])) < 120.0:
 				roads.append([Vector2(t["x"], t["y"]), Vector2(near[k]["x"], near[k]["y"])])
-	for j in N:
-		for i in N:
-			var x := i * Campaign.SIZE / (N - 1)
-			var y := j * Campaign.SIZE / (N - 1)
-			var h: float = c.heights[j * N + i]
-			var on_road := false
-			if h > 0.02 and h < 0.5:
-				for rd in roads:
-					var q := Geometry2D.get_closest_point_to_segment(Vector2(x, y), rd[0], rd[1])
-					if q.distance_to(Vector2(x, y)) < 3.4:
-						on_road = true
-						break
-			var col := Color(0.35, 0.55, 0.28)
-			var vy := maxf(h, -0.3) * VSCALE
-			if h < 0.0:
-				col = Color(0.75, 0.7, 0.5).darkened(clampf(-h * 3.0, 0, 0.6))
-			elif h < 0.04:
-				col = Color(0.82, 0.76, 0.54)
-			elif h < 0.3:
-				col = Look.GRASS.lerp(Look.GRASS_HI, fn.get_noise_2d(x, y) * 0.5 + 0.5)
-				if fn.get_noise_2d(x, y) > 0.25 and rng.randf() < 0.6:
-					trees.append(Vector3(x + rng.randf_range(-1.5, 1.5), vy, y + rng.randf_range(-1.5, 1.5)))
-			elif h < 0.45:
-				col = Look.GRASS.darkened(0.15)
-				if rng.randf() < 0.5:
-					trees.append(Vector3(x, vy, y))
-			elif h < 0.62:
-				col = Color(0.5, 0.47, 0.41)
-			else:
-				col = Color(0.8, 0.82, 0.86)
-			if on_road:
-				col = Color(0.72, 0.62, 0.44)
-			verts.append(Vector3(x, vy, y))
-			cols.append(col)
-	for j in N - 1:
-		for i in N - 1:
-			var a := j * N + i
-			for q in [a, a + 1, a + N + 1, a, a + N + 1, a + N]:
-				st.set_color(cols[q])
-				st.add_vertex(verts[q])
-	st.generate_normals()
+	var P := func(i: int, j: int) -> Vector3:
+		var x := i * step
+		var y := j * step
+		var h := c.height(x, y)
+		return Vector3(x, _lift(h), y)
+	var pts: Array = []
+	for j in RES + 1:
+		var row: Array = []
+		for i in RES + 1:
+			row.append(P.call(i, j))
+		pts.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trees: Array = []
+	var pines: Array = []
+	var birches: Array = []
+	var rocks: Array = []
+	for j in RES:
+		for i in RES:
+			var a: Vector3 = pts[j][i]
+			var b: Vector3 = pts[j][i + 1]
+			var cc: Vector3 = pts[j + 1][i]
+			var d: Vector3 = pts[j + 1][i + 1]
+			var tris := [[a, b, d], [a, d, cc]] if (i + j) % 2 == 0 else [[a, b, cc], [b, d, cc]]
+			for tri in tris:
+				var p0: Vector3 = tri[0]
+				var p1: Vector3 = tri[1]
+				var p2: Vector3 = tri[2]
+				var cen := (p0 + p1 + p2) / 3.0
+				var nrm := (p2 - p0).cross(p1 - p0).normalized()
+				if nrm.y < 0.0:
+					nrm = -nrm
+				var col := _land_colour(cen, nrm, fn, fields, roads, rng)
+				for v in [p0, p1, p2]:
+					st.set_color(col)
+					st.set_normal(nrm)
+					st.add_vertex(v)
+			# vegetation and stones for this cell
+			var cx := (i + 0.5) * step
+			var cy := (j + 0.5) * step
+			var h := c.height(cx, cy)
+			var nv := fn.get_noise_2d(cx, cy)
+			if h > 0.05 and h < 0.5 and not _near_road(Vector2(cx, cy), roads, 4.0) and not _near_town(Vector2(cx, cy), 13.0):
+				var wood := nv > 0.15 or h > 0.33
+				var dens := 0.75 if wood else 0.05
+				if rng.randf() < dens:
+					var tx := cx + rng.randf_range(-1.0, 1.0)
+					var ty := cy + rng.randf_range(-1.0, 1.0)
+					var tp := Vector3(tx, _h(tx, ty), ty)
+					if h > 0.32 or rng.randf() < 0.2:
+						pines.append(tp)
+					elif rng.randf() < 0.18:
+						birches.append(tp)
+					else:
+						trees.append(tp)
+			if h > 0.38 and h < 0.62 and rng.randf() < 0.08:
+				rocks.append(Vector3(cx, _h(cx, cy), cy))
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var gm := ShaderMaterial.new()
-	gm.shader = load("res://shaders/ground.gdshader")
+	var gm := StandardMaterial3D.new()
+	gm.vertex_color_use_as_albedo = true
+	gm.roughness = 0.95
+	gm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mi.material_override = gm
 	world3d.add_child(mi)
 	# sea
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
+	pm.subdivide_width = 60
+	pm.subdivide_depth = 60
 	sea.mesh = pm
-	sea.position = Vector3(Campaign.SIZE * 0.5, 0.15, Campaign.SIZE * 0.5)
+	sea.position = Vector3(Campaign.SIZE * 0.5, 0.25, Campaign.SIZE * 0.5)
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/water.gdshader")
 	sea.material_override = sm
-	pm.subdivide_width = 60
-	pm.subdivide_depth = 60
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world3d.add_child(sea)
-	# forests: oaks low, pines up the hills
-	var oaks: Array = []
-	var pines: Array = []
-	for tp in trees:
-		(pines if tp.y > 0.32 * VSCALE or rng.randf() < 0.25 else oaks).append(tp)
-	for pair in [[MeshKit.tree(false, c.seed), oaks, 0.55, 0.85], [MeshKit.pine(), pines, 0.6, 0.95]]:
-		if pair[1].is_empty():
-			continue
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = pair[0]
-		m.instance_count = pair[1].size()
-		for k in pair[1].size():
-			var sc := rng.randf_range(pair[2], pair[3])
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), pair[1][k]))
-		var tm := MultiMeshInstance3D.new()
-		tm.multimesh = m
-		tm.material_override = MeshKit.material(true, 0.1)
-		world3d.add_child(tm)
+	_scatter_map(MeshKit.tree(false, c.seed), trees, rng, 0.55, 0.9)
+	_scatter_map(MeshKit.pine(), pines, rng, 0.6, 1.0)
+	_scatter_map(MeshKit.birch(c.seed), birches, rng, 0.55, 0.85)
+	_scatter_map(MeshKit.rock(), rocks, rng, 0.8, 1.8)
+
+func _land_colour(cen: Vector3, nrm: Vector3, fn: FastNoiseLite, fields: FastNoiseLite, roads: Array, rng: RandomNumberGenerator) -> Color:
+	var h := c.height(cen.x, cen.z)
+	var n := fn.get_noise_2d(cen.x, cen.z)
+	var jit := rng.randf_range(-0.035, 0.035)
+	var col: Color
+	if h < -0.02:
+		col = Color(0.5, 0.48, 0.36)
+	elif h < 0.035:
+		col = Color(0.86, 0.79, 0.58)
+	elif h > 0.66 and nrm.y > 0.55:
+		col = Color(0.9, 0.91, 0.94)
+	elif nrm.y < 0.72 or h > 0.46:
+		col = Color(0.42, 0.39, 0.34).lerp(Color(0.55, 0.52, 0.45), n * 0.5 + 0.5)
+	else:
+		col = Color(0.27, 0.43, 0.15).lerp(Color(0.41, 0.52, 0.19), n * 0.5 + 0.5)
+		if h > 0.3:
+			col = col.lerp(Color(0.28, 0.42, 0.22), 0.5)
+		# fields around the towns: a patchwork of crops
+		if _near_town(Vector2(cen.x, cen.z), 30.0) and h < 0.3:
+			var f := fields.get_noise_2d(cen.x, cen.z)
+			if f > 0.2:
+				col = Color(0.78, 0.68, 0.36)
+			elif f > -0.1:
+				col = Color(0.58, 0.56, 0.28)
+			elif f > -0.35:
+				col = Color(0.55, 0.42, 0.28)
+		if _near_road(Vector2(cen.x, cen.z), roads, 1.6):
+			col = Color(0.64, 0.55, 0.39)
+	return Color(col.r + jit, col.g + jit, col.b + jit * 0.6)
+
+func _near_road(p: Vector2, roads: Array, w: float) -> bool:
+	for rd in roads:
+		if Geometry2D.get_closest_point_to_segment(p, rd[0], rd[1]).distance_to(p) < w:
+			return true
+	return false
+
+func _near_town(p: Vector2, r: float) -> bool:
+	for t in c.towns:
+		if Vector2(t["x"], t["y"]).distance_to(p) < r:
+			return true
+	return false
+
+func _scatter_map(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
+	if pts.is_empty():
+		return
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.mesh = mesh
+	m.instance_count = pts.size()
+	for k in pts.size():
+		var sc := rng.randf_range(s0, s1)
+		m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), pts[k]))
+	var tm := MultiMeshInstance3D.new()
+	tm.multimesh = m
+	tm.material_override = _vc_mat()
+	world3d.add_child(tm)
 
 func _vc_mat() -> StandardMaterial3D:
 	return MeshKit.material(true, 0.07)
@@ -319,43 +393,16 @@ func _clouds() -> void:
 		clouds.append(mi)
 
 func _weather_particles() -> void:
-	weather_fx = GPUParticles3D.new()
-	weather_fx.amount = 400
-	weather_fx.lifetime = 2.5
-	weather_fx.visibility_aabb = AABB(Vector3(-120, -90, -120), Vector3(240, 120, 240))
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(110, 1, 110)
-	pm.direction = Vector3(0.1, -1, 0)
-	pm.spread = 4.0
-	pm.initial_velocity_min = 30.0
-	pm.initial_velocity_max = 40.0
-	pm.gravity = Vector3(0, -10, 0)
-	weather_fx.process_material = pm
-	var q := BoxMesh.new()
-	q.size = Vector3(0.12, 1.6, 0.12)
-	var qm := StandardMaterial3D.new()
-	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qm.albedo_color = Color(0.75, 0.82, 0.95, 0.6)
-	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = qm
-	weather_fx.draw_pass_1 = q
-	weather_fx.emitting = false
-	world3d.add_child(weather_fx)
+	pass
 
 func _weather_update() -> void:
-	var w := c.weather
-	var on := w == "Pioggia" or w == "Neve"
-	weather_fx.emitting = on
-	if on:
-		weather_fx.position = pivot + Vector3(0, 70, 0)
-		var pm: ParticleProcessMaterial = weather_fx.process_material
-		var snow := w == "Neve"
-		pm.initial_velocity_min = 8.0 if snow else 30.0
-		pm.initial_velocity_max = 12.0 if snow else 40.0
-		var q: BoxMesh = weather_fx.draw_pass_1
-		q.size = Vector3(0.4, 0.4, 0.4) if snow else Vector3(0.12, 1.6, 0.12)
-		(q.material as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.9) if snow else Color(0.75, 0.82, 0.95, 0.6)
+	if c.weather != weather_now:
+		weather_now = c.weather
+		if weather_fx:
+			weather_fx.queue_free()
+		weather_fx = Look.precipitation(c.weather, 110.0)
+		world3d.add_child(weather_fx)
+	weather_fx.position = pivot + Vector3(0, 70, 0)
 
 func _party_node(p: Dictionary) -> Node3D:
 	var id := int(p["id"])
@@ -448,14 +495,12 @@ func _process(delta: float) -> void:
 			tn.set_meta("f", t["f"])
 			_town_meshes(tn, t)
 	_weather_update()
-	for cl in clouds:
-		cl.position.x = fposmod(cl.position.x + delta * (1.5 + speed), Campaign.SIZE + 80.0) - 40.0
 	dest.visible = moving
 	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
-	var pitch := deg_to_rad(lerpf(38.0, 62.0, clampf((dist - 30.0) / 260.0, 0, 1)))
+	var pitch := deg_to_rad(lerpf(30.0, 60.0, clampf((dist - 30.0) / 260.0, 0, 1)))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.look_at(pivot, Vector3.UP)
 	_hud_update(delta)
