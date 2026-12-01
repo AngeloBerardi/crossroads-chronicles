@@ -129,6 +129,70 @@ func _initialize() -> void:
 	t3["f"] = "player"
 	c.gold += 5000
 	check(Regno.build(c, 3, "mercato") == "" and Regno.rent(c, t3) > 0, "fief: build a market")
+	# the hero: skills grow by doing, perks change the numbers
+	var s0 := Eroe.sk(c, "commercio")
+	Eroe.practice(c, "commercio", 300.0)
+	check(Eroe.sk(c, "commercio") > s0, "hero: trading teaches Commercio (%d -> %d)" % [s0, Eroe.sk(c, "commercio")])
+	c.hero["sk"]["tattica"] = 40
+	check(Eroe.pick_perk(c, "tattica", 0, 0) and Eroe.fx(c, "hit") >= 0.02, "hero: a perk at 30 adds to the hit chance")
+	check(not Eroe.pick_perk(c, "tattica", 0, 1), "hero: one perk per tier")
+	# gear: a bow and arrows make the captain shoot; armour adds life
+	var m0 := Armeria.captain_mods(c)
+	Armeria.add(c, "arco_lungo")
+	Armeria.add(c, "frecce")
+	Armeria.add(c, "piastre")
+	Armeria.equip(c, "arco_lungo")
+	Armeria.equip(c, "frecce")
+	Armeria.equip(c, "piastre")
+	var m1 := Armeria.captain_mods(c)
+	check(m1.has("rng") and float(m1["hp"]) > float(m0["hp"]), "gear: bow gives range, plate gives life")
+	var shop := Armeria.shop(c, 0)
+	var gb := c.gold
+	if not shop.is_empty():
+		var it: String = shop.keys()[0]
+		Armeria.buy(c, 0, it)
+		check(c.gold < gb and int(c.inv.get(it, 0)) > 0, "gear: buy from the armourer")
+	check(not Armeria.loot(c, [{"type": "knights", "men": 30}], 60).is_empty(), "gear: loot after a battle")
+	# the captain with a bow shoots in battle
+	var cb := BattleSim.new()
+	cb.setup({"seed": 21, "max_per_side": 200, "mods": [{"cap": m1}, {}], "armies": [army([["spears", 40]], true, 1), army([["swords", 40]], false, 1)]})
+	cb.run_to_end()
+	check(int(cb.results()["cap_shots"]) > 0, "battle: the captain shoots (%d shots)" % int(cb.results()["cap_shots"]))
+	# formations: a circle has no flank, a square holds horse better than a line
+	var fr := BattleSim.new()
+	fr.setup({"seed": 22, "max_per_side": 300, "armies": [army([["spears", 60]], false, 1), army([["knights", 16]], false, 1)]})
+	fr.order_form(0, "quadrato")
+	var slots := {}
+	for k in fr.regs[0].alive:
+		slots[str(fr.regs[0].slot(k, Vector2(100, 100), Vector2(0, -1)).snapped(Vector2(0.1, 0.1)))] = true
+	check(slots.size() > fr.regs[0].alive * 0.8 and fr.regs[0].form_fx()["flank"], "formation: square slots are distinct, no flanks")
+	var losses := []
+	for f in ["linea", "quadrato"]:
+		var sq := BattleSim.new()
+		sq.setup({"seed": 23, "max_per_side": 300, "armies": [army([["spears", 60]], false, 1), army([["knights", 32]], false, 2)]})
+		sq.order_form(0, f)
+		sq.run_to_end()
+		losses.append(sq.results()["lost"][0].values().reduce(func(a, b): return a + b, 0))
+	check(losses[1] <= losses[0] * 1.15 + 3, "formation: square vs knights (our losses: line %d, square %d)" % [losses[0], losses[1]])
+	# siege engines: a ram breaks the gate sooner
+	var gates := []
+	for ram in [0, 1]:
+		var se := BattleSim.new()
+		se.setup({"seed": 24, "max_per_side": 300, "siege": 0, "engines": {"ariete": ram}, "armies": [army([["swords", 80], ["spears", 60]], true, 2), army([["spears", 40]], true, 2)]})
+		se.start()
+		se.step(2400)
+		gates.append(se.gate_hp)
+	check(gates[1] < gates[0] or gates[1] <= 0.0, "siege: the ram hits harder (gate %d vs %d)" % [int(gates[0]), int(gates[1])])
+	# politics: a ruler's law passes; influence pays
+	c.influence = 500
+	c.towns[4]["f"] = "player"
+	check(Politica.propose(c, "corvee") != "" and Politica.has(c, "player", "corvee"), "politics: the ruler enacts a law")
+	check(Politica.clan_tier(c) >= 0 and not Politica.accounts(c).is_empty(), "clan: tier and accounts")
+	# save and load keep the new state
+	var dd := c.to_dict()
+	var cl := Campaign.new()
+	cl.from_dict(JSON.parse_string(JSON.stringify(dd)))
+	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

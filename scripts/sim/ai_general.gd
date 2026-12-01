@@ -21,7 +21,7 @@ func _init(p_sim: BattleSim, p_side: int, p_level: int) -> void:
 func _mine() -> Array:
 	var a: Array = []
 	for r: Regiment in sim.regs:
-		if r.side == side and r.is_active() and not r.captain and (not only_allies or r.ally):
+		if r.side == side and r.is_active() and not r.captain and (not only_allies or r.ally or r.ai_ctrl):
 			a.append(r)
 	return a
 

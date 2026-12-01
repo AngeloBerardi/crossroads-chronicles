@@ -32,6 +32,12 @@ static func rent(c: Campaign, t: Dictionary) -> int:
 	r *= 1.0 + 0.2 * int(t["build"]["mercato"])
 	if str(t["gov"]) != "":
 		r *= 1.2
+	r *= 1.0 + Eroe.fx(c, "tax") + Eroe.sk(c, "amministrare") / 1000.0
+	var f := Politica.my_realm(c)
+	if Politica.has(c, f, "mercato"):
+		r *= 1.15
+	if Politica.has(c, f, "borghi"):
+		r *= 0.95
 	return int(r)
 
 static func garrison_cap(t: Dictionary) -> int:
@@ -235,7 +241,7 @@ static func woo(c: Campaign) -> Dictionary:
 	if c.feast.get("wooed", false):
 		return {"say": "Avete già parlato con lei a questa festa."}
 	c.feast["wooed"] = true
-	var chance := 0.45 + 0.08 * int(c.hero["sk"]["carisma"]) + 0.002 * c.renown
+	var chance := 0.45 + 0.08 * Eroe.old_level(c, "carisma") + 0.002 * c.renown
 	if c.rng.randf() < chance:
 		c.court["prog"] = int(c.court["prog"]) + 1
 		return {"say": "Sorride, e vi concede un ballo. «Tornate alla prossima festa, capitano.»", "ok": true}

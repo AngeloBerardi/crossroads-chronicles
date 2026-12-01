@@ -15,6 +15,18 @@ func _ready() -> void:
 	p.add_child(v)
 	v.add_child(UI.label(L.t("Impostazioni"), 38, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
 	rows = v
+	var qh := UI.hbox(8)
+	qh.add_child(UI.label(L.t("Qualità grafica"), 22))
+	var qs := Control.new()
+	qs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qh.add_child(qs)
+	for k in 3:
+		var kk: int = k
+		qh.add_child(UI.pill(L.t(Settings.QUALITY[k]["name"]), func():
+			Settings.apply_quality(kk)
+			Game.goto("settings"), Settings.quality == k, 130, 48))
+	v.add_child(qh)
+	v.add_child(UI.label(L.t("Leggera: niente ombre, meno figure e alberi. Se il telefono si chiude in battaglia, la qualità scende da sola."), 16, UI.MUTED))
 	_slider(L.t("Soldati per schieramento"), 100, 1500, 50, Settings.max_per_side, func(x): Settings.max_per_side = int(x), L.t("Oltre questo numero ogni figura vale più uomini. Più basso = più fluido."))
 	_slider(L.t("Dimensione dei pixel"), 1, 5, 1, Settings.pixel_scale, func(x): Settings.pixel_scale = int(x), L.t("1 = nitido, 5 = pixel grandi."))
 	_toggle(L.t("Contorni"), Settings.outline, func(x): Settings.outline = x)
@@ -29,6 +41,7 @@ func _ready() -> void:
 	lang.add_child(UI.button("Italiano", func(): _lang("it"), 140, 48))
 	lang.add_child(UI.button("English", func(): _lang("en"), 140, 48))
 	v.add_child(lang)
+	v.add_child(UI.button(L.t("Registro dell'ultima sessione"), _show_log, 0, 48))
 	v.add_child(UI.primary(L.t("Salva e torna"), back))
 	var sc := ScrollContainer.new()
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -72,6 +85,25 @@ func _toggle(name: String, val: bool, cb: Callable) -> void:
 	c.add_theme_font_size_override("font_size", 22)
 	c.toggled.connect(func(x): cb.call(x))
 	rows.add_child(c)
+
+func _show_log() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(1100, 600))
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	var v := UI.vbox(8)
+	p.add_child(v)
+	v.add_child(UI.label(L.t("Registro (fai uno screenshot se l'app si è chiusa da sola)"), 20, UI.BRASS))
+	var t := TextEdit.new()
+	t.text = Settings.last_log()
+	t.editable = false
+	t.custom_minimum_size = Vector2(1060, 480)
+	t.add_theme_font_size_override("font_size", 13)
+	v.add_child(t)
+	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free(), 0, 48))
+	box.add_child(UI.center(p))
 
 func _lang(l: String) -> void:
 	Settings.lang = l

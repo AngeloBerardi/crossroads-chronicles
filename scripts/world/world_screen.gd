@@ -56,7 +56,9 @@ func _ready() -> void:
 		_toast(Game.note_text(c.chron[-1]))
 		Game.last_report = ""
 	Sfx.music("camp")
-	if c.pending >= 0 and not c.party_by_id(c.pending).is_empty():
+	if not c.last_loot.is_empty():
+		_loot_panel()
+	elif c.pending >= 0 and not c.party_by_id(c.pending).is_empty():
 		_on_encounter(c.pending)
 	elif c.event >= 0:
 		_on_road_event(c.event)
@@ -582,7 +584,7 @@ func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 func _process(delta: float) -> void:
 	var m := c.me()
 	var moving := Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) > 0.6
-	running = (moving or camping) and modal == null
+	running = (moving or camping) and modal == null and not paused
 	if running:
 		var dh := delta * 2.2 * speed
 		if c.advance(dh):
@@ -641,6 +643,14 @@ func _process(delta: float) -> void:
 	_hud_update(delta)
 
 # ---------------------------------------------------------------- hud
+var paused := false
+var inf_lbl: Label
+var mor_lbl: Label
+var date_lbl: Label
+var nav_box: HBoxContainer
+var time_btns: Array = []
+var nav_t := 0.0
+
 func _build_hud() -> void:
 	var hud := Control.new()
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -651,77 +661,145 @@ func _build_hud() -> void:
 	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	names.draw.connect(_draw_names)
 	hud.add_child(names)
-	var top := UI.hbox(14)
-	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 12; top.offset_right = -12; top.offset_top = 10
-	hud.add_child(top)
-	var bar := UI.panel()
-	var bh := UI.hbox(14)
-	bar.add_child(bh)
-	gold_lbl = _stat(bh, "coin")
-	men_lbl = _stat(bh, "men")
-	food_lbl = _stat(bh, "food")
-	day_lbl = _stat(bh, "flag")
-	lvl_lbl = _stat(bh, "crown")
-	top.add_child(bar)
-	con_lbl = UI.label("", 18, UI.PARCH)
-	con_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(con_lbl)
+	# top left: the company at a glance
+	var card := UI.card(10, Color(0.07, 0.06, 0.05, 0.82))
+	card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	card.offset_left = 12; card.offset_top = 10
+	hud.add_child(card)
+	var v := UI.vbox(4)
+	card.add_child(v)
+	var title := UI.hbox(10)
+	title.add_child(UI.label(str(c.hero["name"]), 20, UI.BRASS))
+	lvl_lbl = UI.label("", 16, UI.MUTED)
+	title.add_child(lvl_lbl)
+	v.add_child(title)
+	var row := UI.hbox(12)
+	gold_lbl = _stat(row, "coin")
+	inf_lbl = _stat(row, "crown")
+	men_lbl = _stat(row, "men")
+	food_lbl = _stat(row, "food")
+	mor_lbl = _stat(row, "flag")
+	v.add_child(row)
+	con_lbl = UI.label("", 15, UI.MUTED)
+	v.add_child(con_lbl)
+	# top right: centre on the company, menu
+	var tr := UI.hbox(8)
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.offset_left = -136; tr.offset_top = 10; tr.offset_right = -12
+	tr.alignment = BoxContainer.ALIGNMENT_END
+	hud.add_child(tr)
+	tr.add_child(UI.icon_button("target", func():
+		follow = true
+		var m := c.me()
+		pivot = Vector3(m["x"], 0, m["y"]), 56, L.t("Centra")))
+	tr.add_child(UI.icon_button("gear", _menu, 56, L.t("Menu")))
+	# bottom left: time
+	var tc := UI.card(8, Color(0.07, 0.06, 0.05, 0.82))
+	tc.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	tc.offset_left = 12; tc.offset_bottom = -10; tc.offset_top = -112
+	tc.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hud.add_child(tc)
+	var tv := UI.vbox(4)
+	tc.add_child(tv)
+	date_lbl = UI.label("", 16, UI.PARCH)
+	tv.add_child(date_lbl)
+	var th := UI.hbox(6)
+	tv.add_child(th)
+	time_btns = []
+	for k in [["pause", "Pausa"], ["play", "Avanti"], ["fast", "Veloce"]]:
+		var key: String = k[0]
+		var b := UI.icon_button(key, func(): _time(key), 52, L.t(k[1]))
+		th.add_child(b)
+		time_btns.append(b)
 	camp_btn = UI.icon_button("tent", func():
 		camping = not camping
-		camp_btn.modulate = UI.BRASS if camping else Color.WHITE, 56, L.t("Accampati"))
-	top.add_child(camp_btn)
-	speed_btn = UI.button("x1", func():
-		speed = 3.0 if speed == 1.0 else 1.0
-		speed_btn.text = "x%d" % int(speed), 64, 56)
-	top.add_child(speed_btn)
-	top.add_child(UI.icon_button("save", _menu, 56, L.t("Menu")))
+		if camping:
+			paused = false
+		_time_marks(), 52, L.t("Aspetta qui"))
+	th.add_child(camp_btn)
+	# bottom centre: the book
+	nav_box = UI.hbox(6)
+	nav_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	nav_box.offset_left = -370; nav_box.offset_right = 470; nav_box.offset_top = -90; nav_box.offset_bottom = -8
+	nav_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	hud.add_child(nav_box)
+	_nav()
 	toast = UI.label("", 22, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast.offset_top = 80; toast.offset_left = -360; toast.offset_right = 360
+	toast.offset_top = 96; toast.offset_left = -360; toast.offset_right = 360
 	toast.autowrap_mode = TextServer.AUTOWRAP_WORD
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(toast)
-	var comp := _medallion("people", L.t("Compagnia"), _company)
-	comp.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	comp.offset_left = 14; comp.offset_top = -124; comp.offset_right = 124; comp.offset_bottom = -14
-	hud.add_child(comp)
-	var chron := _medallion("map", L.t("Cronaca"), _chronicle)
-	chron.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	chron.offset_left = -124; chron.offset_top = -124; chron.offset_right = -14; chron.offset_bottom = -14
-	hud.add_child(chron)
+	_time_marks()
+
+func _nav() -> void:
+	for ch in nav_box.get_children():
+		ch.queue_free()
+	var perks := Eroe.open_perks(c) + int(c.hero.get("fp", 0)) + int(c.hero.get("ap", 0))
+	var promo := 0
+	for r in c.me()["regs"]:
+		if Mondo.can_promote(r):
+			promo += 1
+	var items := [["person", "Personaggio", "personaggio", str(perks) if perks > 0 else ""], ["bag", "Inventario", "inventario", ""],
+		["people", "Truppe", "truppe", str(promo) if promo > 0 else ""], ["scroll", "Missioni", "missioni", str(c.quests.size()) if c.quests.size() > 0 else ""],
+		["flag", "Clan", "clan", ""], ["castle", "Regno", "regno", ""], ["book", "Enciclopedia", "enciclopedia", ""]]
+	for it in items:
+		var key: String = it[2]
+		nav_box.add_child(UI.tile(it[0], L.t(it[1]), func(): open_book(key), 112, 82, it[3]))
+
+func _time(k: String) -> void:
+	match k:
+		"pause":
+			paused = true
+		"play":
+			paused = false
+			speed = 1.0
+		"fast":
+			paused = false
+			speed = 3.0
+	_time_marks()
+
+func _time_marks() -> void:
+	if time_btns.is_empty():
+		return
+	var act := 0 if paused else (2 if speed > 1.0 else 1)
+	for k in 3:
+		(time_btns[k] as Button).modulate = UI.BRASS.lightened(0.3) if k == act else Color(1, 1, 1, 0.75)
+	camp_btn.modulate = UI.BRASS.lightened(0.3) if camping else Color(1, 1, 1, 0.75)
 
 func _stat(box: HBoxContainer, g: String) -> Label:
 	var gl := Glyph.new()
 	gl.kind = g
-	gl.custom_minimum_size = Vector2(30, 30)
+	gl.custom_minimum_size = Vector2(24, 24)
+	gl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(gl)
-	var l := UI.label("", 22)
+	var l := UI.label("", 19)
 	box.add_child(l)
 	return l
 
-func _medallion(glyph: String, tip: String, cb: Callable) -> Button:
-	var m := Button.new()
-	m.custom_minimum_size = Vector2(110, 110)
-	var st := UI.sb(UI.WOOD_L, UI.BRASS, 4, 55, 0)
-	m.add_theme_stylebox_override("normal", st)
-	m.add_theme_stylebox_override("hover", st)
-	m.add_theme_stylebox_override("pressed", UI.sb(UI.BRASS_D, UI.BRASS, 4, 55, 0))
-	m.pressed.connect(func():
-		Sfx.play("click")
-		cb.call())
-	var g := Glyph.new()
-	g.kind = glyph
-	g.set_anchors_preset(Control.PRESET_FULL_RECT)
-	g.offset_left = 28; g.offset_top = 22; g.offset_right = -28; g.offset_bottom = -32
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_child(g)
-	var l := UI.label(tip, 16, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
-	l.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	l.offset_top = -30; l.offset_bottom = -8
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_child(l)
-	return m
+## the book over the map: character, inventory, troops, quests, clan, realm, encyclopedia
+func open_book(tab: String, sub := "", town := -1) -> void:
+	_close()
+	var b := Libro.new()
+	b.setup(self, tab, sub, town)
+	modal = b
+	add_child(b)
+
+func close_book() -> void:
+	_close()
+	_nav()
+
+func say(t: String) -> void:
+	_toast(t)
+
+func go_to_town(tid: int) -> void:
+	_close()
+	var t: Dictionary = c.towns[tid]
+	c.move_to(t["x"], t["y"] + 4.0)
+	goal_town = tid
+	follow = true
+	paused = false
+	_time_marks()
 
 func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	if cam.is_position_behind(w):
@@ -772,16 +850,27 @@ func _hud_update(delta: float) -> void:
 	names.queue_redraw()
 	var m := c.me()
 	gold_lbl.text = str(c.gold)
+	inf_lbl.text = str(c.influence)
 	men_lbl.text = "%d" % c.men(m)
 	var days_food := c.food / maxi(1, Cronache.food_per_day(c))
 	food_lbl.text = str(days_food) + L.t("g")
 	food_lbl.add_theme_color_override("font_color", UI.RED.lightened(0.3) if days_food < 3 else UI.PARCH)
-	day_lbl.text = L.t("G%d %s · %s") % [c.day(), L.t(Cronache.season(c)), L.t(c.weather)]
-	lvl_lbl.text = L.t("Liv. %d") % int(c.hero["lvl"]) + ("+" if int(c.hero["pts"]) > 0 else "")
-	if c.contract.is_empty():
-		con_lbl.text = L.t("Nessuna condotta")
+	mor_lbl.text = str(int(c.morale))
+	mor_lbl.add_theme_color_override("font_color", UI.RED.lightened(0.3) if c.morale < 30 else UI.PARCH)
+	date_lbl.text = L.t("Giorno %d  ·  %s  ·  %s") % [c.day(), L.t(Cronache.season(c)), L.t(c.weather)] + ("  ·  " + L.t("in pausa") if paused else "")
+	lvl_lbl.text = L.t("Liv. %d") % int(c.hero["lvl"])
+	if not c.army.is_empty():
+		con_lbl.text = L.t("Esercito: %d signori  ·  coesione %d") % [c.army["lords"].size(), int(c.army["cohesion"])]
+	elif c.vassal_of != "":
+		con_lbl.text = L.t("Vassallo di %s") % L.faction_name(c.vassal_of)
+	elif c.contract.is_empty():
+		con_lbl.text = L.t("Compagnia libera  ·  nessuna condotta")
 	else:
 		con_lbl.text = L.t("Condotta: %s fino al giorno %d") % [L.faction_name(c.contract["f"]), int(c.contract["until"])]
+	nav_t -= delta
+	if nav_t <= 0.0 and modal == null:
+		nav_t = 2.0
+		_nav()
 	if toast_t > 0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0, 1)
@@ -848,7 +937,9 @@ func _tap(screen: Vector2) -> void:
 	var p := _ground(screen)
 	follow = true
 	camping = false
-	camp_btn.modulate = Color.WHITE
+	if paused:
+		paused = false
+	_time_marks()
 	goal_town = -1
 	goal_site = -1
 	for st in c.sites:
@@ -983,48 +1074,240 @@ func _say(t: String) -> void:
 	else:
 		Sfx.play("drum", 0.4)
 
-func _open_town(tid: int, tab := "reclute") -> void:
+const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Notabili", "condotta": "Condotta",
+	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca"}
+const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odore di cuoio e di ferro battuto.",
+	"Bandiere sulle torri, carri alle porte, e la guardia che vi squadra dall'alto.",
+	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
+	"Sulla piazza si gioca a dadi e si arruolano gli uomini: qui si trova sempre chi cerca paga."]
+
+func _side_modal(title: String, sub: String) -> VBoxContainer:
+	_close()
+	modal = Control.new()
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(modal)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.35)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(shade)
+	var p := UI.card(18, Color(0.06, 0.05, 0.045, 0.95))
+	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	p.offset_left = 14; p.offset_top = 14; p.offset_bottom = -14; p.offset_right = 560
+	modal.add_child(p)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var v := UI.vbox(8)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	v.add_child(UI.label(title, 34, UI.BRASS))
+	if sub != "":
+		v.add_child(UI.label(sub, 18, UI.MUTED))
+	return v
+
+## one big menu entry, like the town menus of the great sandbox games: icon, text, a line of detail
+func _entry(v: VBoxContainer, glyph: String, text: String, detail: String, cb: Callable, enabled := true) -> void:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 64 if detail != "" else 54)
+	b.disabled = not enabled
+	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.04), UI.LINE, 1, 10, 0))
+	b.add_theme_stylebox_override("hover", UI.sb(Color(UI.BRASS, 0.18), UI.BRASS, 1, 10, 0))
+	b.add_theme_stylebox_override("pressed", UI.sb(Color(UI.BRASS, 0.35), UI.BRASS, 1, 10, 0))
+	b.add_theme_stylebox_override("disabled", UI.sb(Color(0, 0, 0, 0.2), Color(UI.LINE, 0.15), 1, 10, 0))
+	b.pressed.connect(func():
+		Sfx.play("click")
+		cb.call())
+	var h := UI.hbox(12)
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 12; h.offset_right = -12
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var g := Glyph.new()
+	g.kind = glyph
+	g.custom_minimum_size = Vector2(32, 32)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(g)
+	var tv := UI.vbox(0)
+	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(UI.label(text, 20, UI.PARCH if enabled else UI.MUTED))
+	if detail != "":
+		tv.add_child(UI.label(detail, 14, UI.MUTED))
+	h.add_child(tv)
+	v.add_child(b)
+
+func _town_menu(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
-	var v := _modal(t["name"], 760)
 	var own: bool = t["f"] == "player"
-	v.add_child(UI.label((L.t("Il tuo feudo") if own else L.faction_name(t["f"])) + "  ·  " + L.t("Guarnigione") + " " + str(t["garrison"]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var castle: bool = t.get("kind", "town") == "castle"
+	var who := L.t("Il tuo feudo") if own else L.faction_name(t["f"])
+	if str(t.get("owner", "")) != "" and not own:
+		who += "  ·  " + L.t("signore: ") + str(t["owner"])
+	if t.has("capital") and t["f"] == t["capital"]:
+		who += "  ·  " + L.t("capitale")
+	var v := _side_modal(t["name"], (L.t("Castello") if castle else L.t("Città")) + "  ·  " + who)
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 6)
+	chips.add_child(UI.chip(L.t("Guarnigione %d") % int(t["garrison"]), UI.PARCH, 14))
+	if own:
+		Regno.fief(t)
+		chips.add_child(UI.chip(L.t("Lealtà %d") % int(t["loyal"]), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED, 14))
+		chips.add_child(UI.chip(L.t("Rendita %d") % Regno.rent(c, t), UI.BRASS, 14))
+	if int(t.get("tourney", 0)) >= c.day():
+		chips.add_child(UI.chip(L.t("Torneo"), UI.BRASS, 14))
+	if Regno.feast_here(c, tid):
+		chips.add_child(UI.chip(L.t("Festa"), UI.BRASS, 14))
+	var rel := int(c.rep.get(t["f"], 0))
+	if not own and t["f"] != "bandits":
+		chips.add_child(UI.chip(L.t("Stima %d") % rel, UI.GREEN if rel >= 0 else UI.RED, 14))
+	v.add_child(chips)
+	# wanted man
 	if not c.hostile_to_player(t["f"]) and Regno.wanted(c, t["f"]):
-		v.add_child(UI.label(L.t("Le guardie vi riconoscono: c'è una taglia sulla vostra testa."), 22, UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.wrap(L.t("Le guardie vi riconoscono: c'è una taglia sulla vostra testa."), 19, UI.RED.lightened(0.3)))
 		var bt := Regno.bounty(c, t["f"])
-		v.add_child(UI.primary(L.t("Paga la taglia") + " (%d)" % bt, func():
+		_entry(v, "coin", L.t("Paga la taglia") + " (%d)" % bt, "", func():
 			_say(Regno.pay_bounty(c, t["f"]))
-			_open_town(tid)))
-		v.add_child(UI.button(L.t("Vai via"), _close))
+			_open_town(tid), c.gold >= bt)
+		v.add_child(UI.primary(L.t("Vai via"), _close))
 		return
+	# enemy walls: the siege camp
 	if not c.can_enter(t):
-		v.add_child(UI.label(L.t("Le porte restano chiuse: qui sei un nemico."), 22, UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
 		var est := Cronache.garrison_army(c, t)
 		var gm := 0
 		for r in est:
 			gm += int(r["men"])
-		v.add_child(UI.label(L.t("Difensori: circa %d uomini dietro le mura.") % gm, 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-		v.add_child(UI.primary(L.t("Assedia la città"), func():
+		v.add_child(UI.wrap(L.t("Le porte restano chiuse: qui sei un nemico. Difensori: circa %d uomini dietro le mura.") % gm, 18, UI.PARCH))
+		var camp: Dictionary = c.siege_camp if int(c.siege_camp.get("town", -1)) == tid else {}
+		if not camp.is_empty():
+			var have: Array = []
+			for k in Campaign.ENGINES:
+				if int(camp.get(k, 0)) > 0:
+					have.append(L.t(Campaign.ENGINES[k]["name"]) + (" x%d" % int(camp[k]) if int(camp[k]) > 1 else ""))
+			v.add_child(UI.label(L.t("Campo d'assedio: giorno %d  ·  ") % int(camp.get("days", 0)) + (", ".join(have) if not have.is_empty() else L.t("nessuna macchina")), 16, UI.BRASS))
+		v.add_child(UI.section(L.t("Campo d'assedio")))
+		for k in Campaign.ENGINES:
+			var kk: String = k
+			var cost := c.engine_cost(k)
+			_entry(v, "anvil", L.t("Costruisci: %s") % L.t(Campaign.ENGINES[k]["name"]) + "  (%d)" % cost, L.t(Campaign.ENGINES[k]["desc"]) + "  " + L.t("Tempo: %d ore") % int(c.engine_hours(k)), func():
+				_say(c.build_engine(tid, kk))
+				_open_town(tid), c.gold >= cost)
+		_entry(v, "hourglass", L.t("Stringi l'assedio per un giorno"), L.t("La guarnigione patisce la fame; ma servono viveri anche a voi."), func():
+			_toast(L.t(c.starve(tid)))
+			_open_town(tid))
+		v.add_child(UI.primary(L.t("Assalta le mura"), func():
 			_close()
 			Game.save_campaign()
 			Game.start_battle(c.siege_cfg(tid, Settings.max_per_side), "campaign")))
-		v.add_child(UI.button(L.t("Vai via"), _close))
+		_entry(v, "retreat", L.t("Togli l'assedio"), "", func():
+			c.siege_camp = {}
+			_close())
 		return
-	var tabs := [["reclute", "Reclute"], ["mercato", "Mercato"], ["bottega", "Bottega"], ["incarichi", "Incarichi"], ["condotta", "Condotta"]]
-	if t.get("kind", "town") == "castle":
-		tabs = [["reclute", "Reclute"]]
-		if str(t.get("owner", "")) != "" and t["f"] != "player":
-			v.add_child(UI.label(L.t("Castello di %s") % t["owner"], 19, Color(UI.PARCH, 0.85), HORIZONTAL_ALIGNMENT_CENTER))
-	if not c.prisoners.is_empty():
-		tabs.insert(1, ["prigionieri", "Prigionieri"])
 	Mondo.progress(c, "town", tid)
-	if int(t.get("tourney", 0)) >= c.day():
-		tabs.insert(3, ["torneo", "Torneo"])
-	if own:
-		tabs.append(["feudo", "Feudo"])
+	v.add_child(UI.wrap(L.t(TOWN_LINES[(tid + c.day() / 5) % TOWN_LINES.size()]), 17, UI.PARCH))
 	if Regno.feast_here(c, tid):
-		tabs.insert(0, ["festa", "Festa"])
-	_tabs(v, tabs, tab, func(k): _open_town(tid, k))
+		_entry(v, "crown", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
+	_entry(v, "people", L.t("Recluta truppe"), L.t("Reparti %d / %d  ·  volontari: %d tipi") % [c.me()["regs"].size(), c.max_regs(), t["pool"].size()], func(): _open_town(tid, "reclute"))
+	if not castle:
+		_entry(v, "coin", L.t("Mercato"), L.t("Viveri, merci da commerciare, carovane"), func(): _open_town(tid, "mercato"))
+	_entry(v, "sword", L.t("Armaiolo e fucina"), L.t("Armi, armature, cavalli. Vendi il bottino, forgia"), func(): open_book("inventario", "", tid))
+	if not castle:
+		_entry(v, "food", L.t("Taverna"), L.t("Mercenari, compagni, voci, riscatti dei prigionieri"), func(): _open_town(tid, "taverna"))
+	_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo del signore"), L.t("Condotte, incarichi dei notabili") + (", " + L.t("governo del feudo") if own else ""), func(): _open_town(tid, "rocca"))
+	if not castle:
+		_entry(v, "shield", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Allenamento con i campioni del posto"), func(): _open_town(tid, "torneo"))
+		_entry(v, "anvil", L.t("Botteghe"), L.t("Comprane una: rende ogni giorno"), func(): _open_town(tid, "bottega"))
+	_entry(v, "hourglass", L.t("Aspetta qui un giorno"), L.t("Riposo per gli uomini; arrivano nuovi volontari e nuove merci"), func():
+		c.advance(24.0)
+		c.morale = minf(100.0, c.morale + 3.0)
+		_open_town(tid))
+	v.add_child(UI.primary(L.t("Esci"), func():
+		Game.save_campaign()
+		_close()))
+
+func _open_town(tid: int, tab := "menu") -> void:
+	var t: Dictionary = c.towns[tid]
+	if tab == "menu" or not c.can_enter(t) or (not c.hostile_to_player(t["f"]) and Regno.wanted(c, t["f"])):
+		_town_menu(tid)
+		return
+	var own: bool = t["f"] == "player"
+	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 780)
 	match tab:
+		"rocca":
+			v.add_child(UI.wrap(L.t("Il castellano vi riceve nella sala grande. Chi governa qui decide condotte e incarichi."), 19))
+			_row(v, "flag", L.t("Condotta: servire il regno da mercenari"), L.t("Apri"), func(): _open_town(tid, "condotta"))
+			_row(v, "scroll", L.t("Notabili: incarichi e favori"), L.t("Apri"), func(): _open_town(tid, "incarichi"))
+			if own:
+				_row(v, "castle", L.t("Governo del feudo: tasse, edifici, guarnigione"), L.t("Apri"), func(): _open_town(tid, "feudo"))
+			if c.vassal_of == "" and not own and t["f"] != "player" and c.contract.is_empty() and int(c.rep.get(t["f"], 0)) >= 20 and Politica.clan_tier(c) >= 1:
+				_row(v, "crown", L.t("Giura fedeltà a %s (diventi vassallo: influenza, leggi, eserciti)") % L.faction_name(t["f"]), L.t("Giura"), func():
+					c.vassal_of = t["f"]
+					c.influence += 30
+					c._note("Il capitano giura fedeltà a %s.", [DB.FACTIONS[t["f"]]["name"]])
+					_open_town(tid, "rocca"))
+			elif c.vassal_of == "" and not own:
+				v.add_child(UI.label(L.t("Per giurare fedeltà servono stima 20 con il regno e rango del clan 1."), 15, UI.MUTED))
+		"taverna":
+			v.add_child(UI.wrap(L.t("Fumo, vino, dadi sul tavolo. Qui si compra di tutto: spade, notizie, uomini."), 19))
+			# mercenaries: a ready platoon, dearer than volunteers
+			var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
+			var pool: Array = DB.CULTURES[cul]
+			var mt: String = pool[(tid * 7 + c.day() / 3) % pool.size()]
+			var mn := int(DB.unit(mt)["men"]) * 3 / 4
+			var mc := int(DB.unit(mt)["cost"] * mn / 10.0 * 1.6)
+			_row(v, Glyph.for_unit(mt), L.t("Mercenari: %d %s, già addestrati") % [mn, L.unit_name(mt)], "%d" % mc, func():
+				if c.gold >= mc and c.me()["regs"].size() < c.max_regs():
+					c.gold -= mc
+					c.me()["regs"].append({"type": mt, "men": mn, "xp": 2})
+					Eroe.practice(c, "comando", 3.0)
+					_toast(L.t("I mercenari si uniscono alla compagnia."))
+				else:
+					_toast(L.t("Non è possibile adesso."))
+				_open_town(tid, "taverna"), c.gold >= mc, 120)
+			# a companion looking for work
+			var free: Array = []
+			for k in Cronache.COMPANIONS:
+				if not c.companions.has(k["id"]):
+					free.append(k)
+			if not free.is_empty():
+				var k: Dictionary = free[(tid + c.day() / 7) % free.size()]
+				_row(v, "person", L.t(k["name"]) + ": «" + L.t(k["join"]) + "»\n" + L.t(k["desc"]) + "  " + L.t("Paga: %d al giorno.") % int(k["wage"]), L.t("Ingaggia") + " %d" % int(k["cost"]), func():
+					if c.gold >= int(k["cost"]):
+						c.gold -= int(k["cost"])
+						c.companions.append(k["id"])
+						c._note("%s si unisce alla compagnia.", [k["name"]])
+					_open_town(tid, "taverna"), c.gold >= int(k["cost"]), 150)
+			if not c.prisoners.is_empty():
+				_row(v, "chain", L.t("Il mercante di riscatti compra i prigionieri"), L.t("Apri"), func(): _open_town(tid, "prigionieri"))
+			_row(v, "food", L.t("Offri da bere a tutti (morale, generosità)"), "40", func():
+				if c.gold >= 40:
+					c.gold -= 40
+					c.morale = minf(100.0, c.morale + 6.0)
+					Eroe.deed(c, "generosita", 1)
+					_toast(L.t("Gli uomini brindano al capitano."))
+				_open_town(tid, "taverna"), c.gold >= 40, 110)
+			v.add_child(UI.section(L.t("Voci")))
+			var rumours: Array = []
+			for tt in c.towns:
+				if int(tt.get("tourney", 0)) >= c.day():
+					rumours.append(L.t("A %s c'è un torneo.") % tt["name"])
+					break
+			for k in c.wars:
+				if c.wars[k] and rumours.size() < 4:
+					var parts: PackedStringArray = str(k).split("|")
+					rumours.append(L.t("%s e %s sono in guerra.") % [L.faction_name(parts[0]), L.faction_name(parts[1])])
+			for p in c.parties:
+				if p.get("king", false) and rumours.size() < 6:
+					var bd := 1e9
+					var near := ""
+					for tt in c.towns:
+						var d := Vector2(p["x"], p["y"]).distance_to(Vector2(tt["x"], tt["y"]))
+						if d < bd:
+							bd = d
+							near = tt["name"]
+					rumours.append(L.t("%s è stato visto vicino a %s.") % [L.t(p["name"]), near])
+			for r in rumours:
+				v.add_child(UI.wrap("· " + r, 17, UI.MUTED))
 		"reclute":
 			if t["pool"].is_empty():
 				v.add_child(UI.label(L.t("Nessuno da arruolare. Torna fra qualche giorno."), 20))
@@ -1098,6 +1381,16 @@ func _open_town(tid: int, tab := "reclute") -> void:
 					_row(v, "sword" if slot == "arma" else ("hold" if slot == "armatura" else "horse"), L.t(it["name"]) + "  ·" + stats, "%d" % int(it["cost"]), func():
 						_say(Cronache.buy_equip(c, ss, kk))
 						_open_town(tid, "bottega"), c.gold >= int(it["cost"]), 120)
+		"torneo" when int(t.get("tourney", 0)) < c.day():
+			v.add_child(UI.wrap(L.t("Nessun torneo, oggi. I campioni del posto si allenano con chi paga: una sfida in persona, con armi smussate. Il capitano impara."), 19))
+			v.add_child(UI.primary(L.t("Allenati (20 fiorini)"), func():
+				if c.gold < 20:
+					_toast(L.t("Oro insufficiente."))
+					return
+				c.gold -= 20
+				_close()
+				Game.save_campaign()
+				Game.start_battle(Cronache.arena_cfg(c, 1, randi() % 99999), "practice")))
 		"torneo":
 			v.add_child(UI.label(L.t("Tre sfide contro campioni sempre più forti, in persona. Il vincitore prende il premio e la fama."), 20))
 			v.add_child(UI.label(L.t("Iscrizione: 50 fiorini  ·  premio: %d") % (350 + 50 * c.diff), 20, UI.BRASS))
@@ -1211,9 +1504,7 @@ func _open_town(tid: int, tab := "reclute") -> void:
 						_open_town(tid, "festa")))
 			if c.spouse != "":
 				v.add_child(UI.label(L.t("Siete sposato con %s.") % L.t(c.spouse), 19, Color(UI.PARCH, 0.85)))
-	v.add_child(UI.primary(L.t("Esci dalla città"), func():
-		Game.save_campaign()
-		_close()))
+	v.add_child(UI.primary(L.t("Indietro"), func(): _open_town(tid, "menu")))
 
 func _open_site(sid: int) -> void:
 	var st: Dictionary = c.sites[sid]
@@ -1318,75 +1609,8 @@ func _on_road_event(ev: int) -> void:
 				_toast(L.t("Vi è andata bene.") if good else L.t("Non è andata come speravate."))
 		v.add_child(UI.button(L.t(ch["t"]), pick, 0, 54))
 
-func _company(tab := "reparti") -> void:
-	var v := _modal(L.t("La Compagnia"), 760)
-	_tabs(v, [["reparti", "Reparti"], ["capitano", "Capitano"], ["compagni", "Compagni"]], tab, func(k): _company(k))
-	var m := c.me()
-	match tab:
-		"reparti":
-			v.add_child(UI.label(L.t("Paga giornaliera: %d fiorini") % _upkeep() + "  ·  " + L.t("Reparti: %d / %d") % [m["regs"].size(), c.max_regs()], 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-			for k in m["regs"].size():
-				var r: Dictionary = m["regs"][k]
-				var stars := ""
-				for s in int(r["xp"]):
-					stars += "*"
-				var idx: int = k
-				_row(v, Glyph.for_unit(r["type"]), "%s  ·  %d  %s" % [L.unit_name(r["type"]), int(r["men"]), stars], L.t("Congeda"), func():
-					c.dismiss(idx)
-					_company("reparti"), true, 140)
-				if Mondo.can_promote(r):
-					for to in Mondo.UPGRADE[r["type"]]:
-						var tt: String = to
-						var pc := Mondo.promote_cost(r, to)
-						_row(v, "", "      " + L.t("Promuovi a %s") % L.unit_name(to), "%d" % pc, func():
-							_say(Mondo.promote(c, idx, tt))
-							_company("reparti"), c.gold >= pc, 140)
-			if not c.prisoners.is_empty():
-				v.add_child(UI.label(L.t("Prigionieri al seguito: %d (si vendono o si arruolano in città)") % Mondo.prisoner_count(c), 19, Color(UI.PARCH, 0.85)))
-		"capitano":
-			var h: Dictionary = c.hero
-			v.add_child(UI.label("%s  ·  %s %d  ·  %s %d  ·  %s %d" % [h["name"], L.t("livello"), int(h["lvl"]), L.t("fama"), c.renown, L.t("rango del clan"), Regno.tier(c)], 24, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
-			var bar := ProgressBar.new()
-			bar.max_value = c.xp_next()
-			bar.value = int(h["xp"])
-			bar.show_percentage = false
-			bar.custom_minimum_size = Vector2(0, 16)
-			v.add_child(bar)
-			v.add_child(UI.label(L.t("Esperienza %d / %d  ·  punti da spendere: %d") % [int(h["xp"]), c.xp_next(), int(h["pts"])], 18, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-			var desc := {"comando": "Più reparti al seguito e più morale in campo.", "tattica": "I tuoi uomini colpiscono più spesso.",
-				"commercio": "Paghi meno e vendi meglio.", "carisma": "Reclute meno care, regni più ben disposti.",
-				"forza": "Il capitano ha più vita e colpisce più forte.", "cavalcare": "Il capitano è più veloce, la compagnia marcia meglio."}
-			for sk in Campaign.SKILLS:
-				var kk: String = sk
-				var lv := int(h["sk"][sk])
-				var dots := ""
-				for q in 6:
-					dots += "|" if q < lv else "."
-				var tl := ""
-				for ti in 2:
-					tl += ("\n  " + ("[x] " if lv >= 3 * (ti + 1) else "[ ] ") + L.t(Campaign.TALENTS[sk][ti]))
-				_row(v, "", "%s  %s\n%s%s" % [L.t(sk.capitalize()), dots, L.t(desc[sk]), tl], "+", func():
-					c.raise_skill(kk)
-					_company("capitano"), int(h["pts"]) > 0 and lv < 6, 60)
-			var kit := ""
-			for slot in Cronache.EQUIP:
-				kit += L.t(Cronache.EQUIP[slot][int(c.equip.get(slot, 0))]["name"]) + "   "
-			v.add_child(UI.label(L.t("Equipaggiamento: ") + kit, 18, Color(UI.PARCH, 0.85)))
-		"compagni":
-			if c.companions.is_empty():
-				v.add_child(UI.label(L.t("Nessun compagno. Cercali nelle locande."), 20))
-			v.add_child(UI.label(L.t("Squadre del clan: %d / %d") % [c.parties.filter(func(x): return x["kind"] == "clan").size(), Regno.max_bands(c)], 19, Color(UI.PARCH, 0.85)))
-			for id in c.companions:
-				var k := Cronache.companion(id)
-				var cid: String = id
-				_row(v, "people", "%s\n%s" % [L.t(k["name"]), L.t(k["desc"])], L.t("Affida una squadra"), func():
-					_say(Regno.send_band(c, cid))
-					_company("compagni"), Regno.max_bands(c) > 0, 210)
-			if c.parties.filter(func(x): return x["kind"] == "clan").size() > 0:
-				v.add_child(UI.button(L.t("Richiama le squadre"), func():
-					Regno.recall_bands(c)
-					_company("compagni")))
-	v.add_child(UI.primary(L.t("Chiudi"), _close))
+func _company(_tab := "") -> void:
+	open_book("truppe")
 
 func _upkeep() -> int:
 	var cost := 0
@@ -1396,76 +1620,27 @@ func _upkeep() -> int:
 		cost += int(Cronache.companion(id).get("wage", 0))
 	return cost
 
-func _chronicle(tab := "cronaca") -> void:
-	var v := _modal(L.t("Cronaca"), 760)
-	_tabs(v, [["cronaca", "Cronaca"], ["incarichi", "Incarichi"], ["signori", "Signori"], ["regni", "Regni"]], tab, func(k): _chronicle(k))
-	if tab == "incarichi":
-		if c.quests.is_empty():
-			v.add_child(UI.label(L.t("Nessun incarico. Chiedi nelle città e ai signori."), 20))
-		for q in c.quests:
-			_row(v, "flag", "%s\n%s %d  ·  %s %d" % [L.t(q["title"]), L.t("ricompensa"), int(q["reward"]), L.t("entro il giorno"), int(q["until"])], "", func(): pass)
-	elif tab == "signori":
-		for k in c.lords:
-			var lk: Dictionary = c.lords[k]
-			if not lk.get("met", false):
-				continue
-			var nm: PackedStringArray = k.split("|")
-			_row(v, "knight", "%s  ·  %s  ·  %s  ·  %s %d" % [nm[0], L.faction_name(nm[1]), L.t(Mondo.TRAIT_TXT[lk["trait"]]), L.t("rapporto"), int(lk["rel"])], "", func(): pass)
-		if c.lords.values().filter(func(x): return x.get("met", false)).is_empty():
-			v.add_child(UI.label(L.t("Non avete ancora parlato con nessun signore. Raggiungili sulla mappa."), 20))
-	elif tab == "cronaca":
-		var notes: Array = c.chron.duplicate()
-		notes.reverse()
-		for n in notes:
-			var l := UI.label(L.t("Giorno") + " %d  ·  %s" % [int(n["d"]), Game.note_text(n)], 19)
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD
-			v.add_child(l)
-	else:
-		if c.vassal_of != "":
-			v.add_child(UI.label(L.t("Siete vassallo di %s.") % L.faction_name(c.vassal_of), 22, UI.BRASS))
-		var mine := c.towns.filter(func(t): return t["f"] == "player").size()
-		if mine > 0 and c.vassal_of == "":
-			var lords_mine := c.parties.filter(func(p): return p["kind"] == "lord" and p["f"] == "player").size()
-			v.add_child(UI.label(L.t(Regno.realm_name(c)) + "  ·  " + L.t("signori al tuo servizio: %d") % lords_mine, 22, UI.BRASS))
-		if mine > 0:
-			v.add_child(UI.label(L.t("I tuoi feudi: %d città") % mine, 22, UI.BRASS))
-		for f in DB.REALMS:
-			var ff: String = f
-			if c.fallen.has(f):
-				v.add_child(UI.label(L.faction_name(f) + "  ·  " + L.t("caduto"), 20, Color(UI.PARCH, 0.5)))
-				continue
-			var kings := c.parties.filter(func(p): return p.get("king", false) and p["f"] == ff)
-			var nl := c.parties.filter(func(p): return p["kind"] == "lord" and p["f"] == ff).size()
-			var cap := c.towns.filter(func(t): return t.get("capital", "") == ff and t["f"] == ff)
-			var foes: Array = []
-			for g in DB.REALMS:
-				if c.wars.get(c._wk(f, g), false):
-					foes.append(L.faction_name(g))
-			var info := "%s  ·  %s  ·  %d %s  ·  %s %d" % [(kings[0]["name"] if not kings.is_empty() else L.t("trono vacante")), (cap[0]["name"] if not cap.is_empty() else L.t("capitale perduta")), nl, L.t("signori"), L.t("forza"), int(c.realm_power(f) / 100.0)]
-			var il := UI.label(info + ("\n" + L.t("In guerra con: ") + ", ".join(foes) if not foes.is_empty() else ""), 17, DB.faction_color(f).lerp(UI.PARCH, 0.55))
-			il.autowrap_mode = TextServer.AUTOWRAP_WORD
-			v.add_child(il)
-			var n := c.towns.filter(func(t): return t["f"] == ff).size()
-			var st := L.t("alleato") if c.allies.has(f) else (L.t("ostile") if c.hostile_to_player(f) else L.t("in pace"))
-			var txt := "%s  ·  %d %s  ·  %s  ·  %s %d" % [L.faction_name(f), n, L.t("città"), st, L.t("stima"), int(c.rep.get(f, 0))]
-			if c.hostile_to_player(f) and not (not c.contract.is_empty() and c.wars.get(c._wk(c.contract["f"], f), false)):
-				var cost := Cronache.peace_cost(c, f)
-				_row(v, "flag", txt, L.t("Pace") + " %d" % cost, func():
-					_say(Cronache.propose_peace(c, ff))
-					_chronicle("regni"), c.gold >= cost, 170)
-			elif not c.allies.has(f) and not c.hostile_to_player(f):
-				if Cronache.alliance_ok(c, f) or c.towns.filter(func(t): return t["f"] == "player").is_empty():
-					_row(v, "flag", txt, L.t("Alleanza"), func():
-						_say(Cronache.propose_alliance(c, ff))
-						_chronicle("regni"), Cronache.alliance_ok(c, f), 170)
-				else:
-					_row(v, "flag", txt, L.t("Guerra"), func():
-						Regno.declare_war(c, ff)
-						_chronicle("regni"), true, 170)
-			else:
-				_row(v, "flag", txt, "", func(): pass)
-		v.add_child(UI.label(L.t("Le alleanze chiedono stima (25) e fama (20). La pace si compra."), 17, Color(UI.PARCH, 0.75)))
-	v.add_child(UI.primary(L.t("Chiudi"), _close))
+func _chronicle(_tab := "") -> void:
+	open_book("missioni")
+
+## after a won battle: what was picked up on the field
+func _loot_panel() -> void:
+	var items: Array = c.last_loot
+	c.last_loot = []
+	var v := _modal(L.t("Dopo la battaglia"), 640)
+	v.add_child(UI.label(Game.note_text(c.chron[-1]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.section(L.t("Raccolto sul campo, ora nelle salmerie")))
+	var count := {}
+	for id in items:
+		count[id] = int(count.get(id, 0)) + 1
+	for id in count:
+		var it := Armeria.item(id)
+		_row(v, "bag", "%s  x%d  ·  %s" % [L.t(it.get("n", id)), int(count[id]), Armeria.stat_line(id)], "", func(): pass)
+	var h := UI.hbox(10)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_child(UI.button(L.t("Apri l'inventario"), func(): open_book("inventario"), 260, 54))
+	h.add_child(UI.primary(L.t("Avanti"), _close, 200, 54))
+	v.add_child(h)
 
 func _menu() -> void:
 	var v := _modal(L.t("Menu"), 460)

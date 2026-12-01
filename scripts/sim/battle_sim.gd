@@ -40,6 +40,10 @@ var gate_hp := 0.0
 var sclimb := PackedInt32Array()
 const CLIMB := 45            # ticks on the ladders
 var ally_ai: AiGeneral = null
+var gate_mult := 1.0
+var climb_need := 45
+var cap_kills := [0, 0]
+var cap_shots := [0, 0]
 
 # soldiers (structure of arrays)
 var n := 0
@@ -84,6 +88,12 @@ func setup(cfg: Dictionary) -> void:
 		gate0 = W * 0.5 - 7.0
 		gate1 = W * 0.5 + 7.0
 		gate_hp = 450.0
+		var eng: Dictionary = cfg.get("engines", {})
+		var sfx_: Dictionary = cfg.get("siege_fx", {})
+		gate_mult = float(sfx_.get("gate", 1.0)) * (2.6 if int(eng.get("ariete", 0)) > 0 else 1.0)
+		climb_need = int(CLIMB / (float(sfx_.get("climb", 1.0)) * (1.0 + 0.8 * int(eng.get("torre", 0)))))
+		if int(eng.get("trabucco", 0)) > 0:
+			gate_hp *= 0.6
 	var armies: Array = cfg["armies"]
 	for side in 2:
 		var a: Dictionary = armies[side]
@@ -150,7 +160,9 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 		r.u = r.u.duplicate()
 		for k in md["cap"]:
 			if r.u.has(k):
-				r.u[k] = float(r.u[k]) + float(md["cap"][k])
+				r.u[k] = maxf(0.5, float(r.u[k]) + float(md["cap"][k])) if k in ["hp", "spd", "dmg"] else float(r.u[k]) + float(md["cap"][k])
+			else:
+				r.u[k] = float(md["cap"][k])
 	elif r.u["kind"] == "cav" and float(md.get("charge", 1.0)) != 1.0:
 		r.u = r.u.duplicate()
 		r.u["charge"] = float(r.u["charge"]) * float(md["charge"])
@@ -332,6 +344,51 @@ func order_retreat(ri: int) -> void:
 
 func order_loose(ri: int, on: bool) -> void:
 	regs[ri].loose = on
+	regs[ri].form = "sparsa" if on else "linea"
+
+func order_form(ri: int, f: String) -> void:
+	var r := regs[ri]
+	r.form = f
+	r.loose = f == "sparsa"
+
+## move the platoon some metres toward (or away from) the nearest enemy
+func order_advance(ri: int, metres: float) -> void:
+	var r := regs[ri]
+	if not r.is_active():
+		return
+	var best := -1
+	var bd := 1e9
+	for o in regs:
+		if o.side != r.side and o.is_active():
+			var d := o.pos.distance_to(r.pos)
+			if d < bd:
+				bd = d
+				best = o.id
+	var dir := r.face
+	if best >= 0:
+		dir = (regs[best].pos - r.pos).normalized()
+	order_move(ri, r.pos + dir * metres, dir if metres > 0 else r.face, false)
+
+func order_follow(ri: int) -> void:
+	var r := regs[ri]
+	if r.is_active() and phase == "battle":
+		r.order = "follow"
+		r.target = -1
+
+func order_face(ri: int, f: Vector2) -> void:
+	var r := regs[ri]
+	if r.is_active() and f.length() > 0.01:
+		r.tface = f.normalized()
+		if phase == "deploy":
+			_place(r, r.pos, r.tface)
+
+func delegate(ri: int, on: bool) -> void:
+	regs[ri].ai_ctrl = on
+	if on and ally_ai == null:
+		ally_ai = AiGeneral.new(self, 0, 2)
+		ally_ai.only_allies = true
+		if phase == "battle":
+			ally_ai.on_start()
 
 ## Captain's cry: rallies and steadies nearby platoons (cooldown 40 s)
 func captain_cry(side: int) -> bool:
@@ -413,7 +470,7 @@ func _nearest_enemy(x: float, y: float, side: int, radius: float) -> int:
 	return best
 
 func _speed(r: Regiment) -> float:
-	var s := float(r.u["spd"]) * (1.6 if r.run else 1.0)
+	var s := float(r.u["spd"]) * (1.6 if r.run else 1.0) * float(r.form_fx()["spd"])
 	s *= 1.0 - r.fatigue * 0.004
 	if weather == "Neve":
 		s *= 0.9
@@ -480,6 +537,18 @@ func _update_reg(r: Regiment) -> void:
 			r.tface = g.face
 			r.order = "move"
 			r.run = g.run
+	if r.order == "follow":
+		var ci: int = captain_reg[r.side]
+		if ci >= 0 and not captain_dead[r.side]:
+			var cr := regs[ci]
+			var cp := Vector2(sx[cr.members[0]], sy[cr.members[0]])
+			var cf := Vector2(sfx[cr.members[0]], sfy[cr.members[0]])
+			var want := cp - cf * (6.0 + (r.id % 3) * 7.0) + Vector2(-cf.y, cf.x) * ((r.id % 5) - 2) * 9.0
+			r.tpos = Vector2(clampf(want.x, 2, W - 2), clampf(want.y, 2, H - 2))
+			r.tface = cf if cf.length() > 0.1 else r.face
+			r.run = cr.pos.distance_to(r.pos) > 25.0
+		else:
+			r.order = "hold"
 	if r.order == "attack":
 		var t: Regiment = null
 		if r.target >= 0:
@@ -562,9 +631,10 @@ func _rout(r: Regiment) -> void:
 # ---------------------------------------------------------------- missiles
 func _fire() -> void:
 	for r in regs:
-		if r.kind() != "archer" or not r.is_active() or r.ammo <= 0 or r.reload > 0:
+		var cap_bow := r.captain and r.u.has("rng")
+		if (r.kind() != "archer" and not cap_bow) or not r.is_active() or r.ammo <= 0 or r.reload > 0:
 			continue
-		if _enemy_close(r, 9.0) >= 0:
+		if _enemy_close(r, 9.0 if not cap_bow else 5.0) >= 0:
 			continue
 		var rng_m := float(r.u["rng"]) * (0.65 if weather == "Nebbia" else 1.0)
 		var t: Regiment = null
@@ -572,7 +642,7 @@ func _fire() -> void:
 			t = regs[r.target]
 			if t.pos.distance_to(r.pos) > rng_m:
 				t = null
-		elif r.fire_at_will and r.order != "move":
+		elif r.fire_at_will and (r.order != "move" or cap_bow):
 			var bd := rng_m
 			for o in regs:
 				if o.side != r.side and o.alive > 0 and o.mstate != Regiment.M.GONE:
@@ -586,12 +656,15 @@ func _fire() -> void:
 		var d := t.pos.distance_to(r.pos)
 		var dens := 0.55 + 0.45 * float(t.alive) / t.n0
 		var cover := 0.55 if terrain.is_forest(t.pos.x, t.pos.y) else 1.0
-		var spread := 0.65 if t.loose else 1.0
+		var spread := (0.65 if t.loose else 1.0) * float(t.form_fx()["miss"])
 		var armor := maxf(0.0, float(t.u["armor"]) - float(r.u.get("pierce", 0)))
 		var wmul := 0.75 if weather == "Pioggia" else (0.85 if weather == "Neve" else 1.0)
 		var p := 0.24 * wmul * float(mods[r.side].get("ranged", 1.0)) * dens * cover * spread * (1.0 - d / rng_m * 0.45) * (1.0 - armor * 0.06)
 		if terrain.height(r.pos.x, r.pos.y) > terrain.height(t.pos.x, t.pos.y) + 1.5:
 			p *= 1.15
+		if cap_bow:
+			cap_shots[r.side] += 1
+			p = minf(0.9, p * 2.2)
 		var ft := 8 + int(d / 14.0)
 		var vis := 0
 		for i in r.members:
@@ -742,14 +815,14 @@ func _soldiers() -> void:
 				# at the foot of the wall: hit the gate or climb a ladder
 				if x > gate0 - 2.0 and x < gate1 + 2.0 and gate_hp > 0.0 and r.kind() == "foot":
 					if (tick + i) % 8 == 0:
-						gate_hp -= 1.0 + float(r.u["dmg"]) * 0.15
+						gate_hp -= (1.0 + float(r.u["dmg"]) * 0.15) * gate_mult
 						satk[i] = tick
 						if gate_hp <= 0.0:
 							event.emit("gate", {})
 					y = wall_y + 1.0
 				elif r.kind() != "cav":
 					sclimb[i] += 1
-					if sclimb[i] >= CLIMB:
+					if sclimb[i] >= climb_need:
 						y = wall_y - 1.3
 						sclimb[i] = 0
 					else:
@@ -777,7 +850,9 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	# where am I relative to the enemy front?
 	var rel := Vector2(sx[i] - t.pos.x, sy[i] - t.pos.y)
 	var front := true
-	if rel.length() > 0.5:
+	var tf := t.form_fx()
+	p -= float(tf["def"])
+	if rel.length() > 0.5 and not tf["flank"]:
 		var dd := rel.normalized().dot(t.face)
 		var fl: float = float(mods[r.side].get("flank", 0.0)) if r.side < mods.size() else 0.0
 		if dd < -0.3:
@@ -790,7 +865,9 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 			front = false
 	var chg := 0.0
 	if r.charge_t > 0:
-		chg = float(r.u["charge"]) * 0.01
+		chg = float(r.u["charge"]) * 0.01 * float(r.form_fx()["chg"])
+		if r.kind() == "cav" and tf.has("anti_cav"):
+			chg *= 0.5
 		if t.kind() == "foot" and front:
 			chg *= maxf(0.0, 1.0 - float(t.u["anti_cav"]) * 2.5) if r.kind() == "cav" else 1.0
 		p += chg * 0.3
@@ -819,6 +896,8 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 		var dmg := float(r.u["dmg"]) * (1.0 + chg * 0.6) * rng.randf_range(0.7, 1.3) - float(t.u["armor"]) * 0.6
 		if _killed(foe, maxf(1.0, dmg), i):
 			r.kills += 1
+			if r.captain:
+				cap_kills[r.side] += 1
 	# a strong charge throws enemies back
 	if chg > 0.4:
 		var push := Vector2(sx[foe] - sx[i], sy[foe] - sy[i]).normalized() * 0.6
@@ -882,7 +961,13 @@ func _check_end() -> void:
 
 ## Losses in real men per army regiment: {side: {army_idx: men_lost}}, plus kills
 func results() -> Dictionary:
-	var out := {"winner": winner, "lost": [{}, {}], "kills": [0, 0], "captain_dead": captain_dead.duplicate(), "ticks": tick}
+	var out := {"winner": winner, "lost": [{}, {}], "kills": [0, 0], "captain_dead": captain_dead.duplicate(), "ticks": tick,
+		"cap_kills": cap_kills[0], "cap_shots": cap_shots[0], "per_reg": []}
+	if siege:
+		out["siege"] = true
+	for r in regs:
+		if r.side == 0 and not r.captain:
+			out["per_reg"].append([r.type, int(round(r.n0 * r.ratio)), int(round(r.alive * r.ratio)), int(round(r.kills * r.ratio)), r.ally])
 	for r in regs:
 		var dead := 0
 		var fled := 0

@@ -297,34 +297,150 @@ func _medallion(glyph: String, tip: String, cb: Callable) -> Control:
 	m.add_child(l)
 	return m
 
+const ORDER_CATS := [["muovi", "Muovi"], ["fronte", "Fronte"], ["schiera", "Schiera"], ["tiro", "Tiro"]]
+var order_cat := "muovi"
+var order_grid: HFlowContainer
+var minimap: Control
+
 func _build_fan() -> void:
-	fan = Control.new()
+	fan = UI.card(10, Color(0.06, 0.05, 0.045, 0.92))
 	fan.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	fan.offset_left = 0; fan.offset_top = -360; fan.offset_right = 360; fan.offset_bottom = 0
-	fan.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fan.offset_left = 14; fan.offset_top = -384; fan.offset_right = 600; fan.offset_bottom = -132
 	fan.visible = false
 	hud.add_child(fan)
-	var items := [
-		["charge", L.t("Carica"), _o_charge],
-		["hold", L.t("Tieni"), _o_hold],
-		["run", L.t("Corsa"), _o_run],
-		["loose", L.t("Larga"), _o_loose],
-		["fire", L.t("Tiro libero"), _o_fire],
-		["retreat", L.t("Ripiega"), _o_retreat],
-	]
-	var c := Vector2(69, 291)
-	for k in items.size():
-		var a := deg_to_rad(-95.0 + k * (85.0 / (items.size() - 1)))
-		var p := c + Vector2(cos(a), sin(a)) * 190.0
-		var b := UI.icon_button(items[k][0], items[k][2], 62, items[k][1])
-		b.position = p - Vector2(31, 31)
-		b.name = items[k][0]
-		fan.add_child(b)
-		var l := UI.label(items[k][1], 15, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
-		l.position = p + Vector2(-50, 30)
-		l.size = Vector2(100, 20)
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fan.add_child(l)
+	var v := UI.vbox(8)
+	fan.add_child(v)
+	var cats := UI.hbox(6)
+	cats.name = "cats"
+	v.add_child(cats)
+	order_grid = HFlowContainer.new()
+	order_grid.add_theme_constant_override("h_separation", 6)
+	order_grid.add_theme_constant_override("v_separation", 6)
+	v.add_child(order_grid)
+	var hint := UI.label("", 14, UI.MUTED)
+	hint.name = "hint"
+	v.add_child(hint)
+	_fill_orders()
+	# the whole field at a glance, top right
+	minimap = Control.new()
+	minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	var mw := 190.0
+	var mh := mw * sim.H / sim.W
+	minimap.offset_left = -mw - 14; minimap.offset_right = -14; minimap.offset_top = 72; minimap.offset_bottom = 72 + mh
+	minimap.mouse_filter = Control.MOUSE_FILTER_STOP
+	minimap.draw.connect(_draw_minimap)
+	minimap.gui_input.connect(func(e: InputEvent):
+		var pos := Vector2(-1, -1)
+		if e is InputEventScreenTouch and e.pressed:
+			pos = e.position
+		elif e is InputEventScreenDrag:
+			pos = e.position
+		elif e is InputEventMouseButton and e.pressed:
+			pos = e.position
+		if pos.x >= 0.0:
+			pivot.x = pos.x / minimap.size.x * sim.W
+			pivot.z = pos.y / minimap.size.y * sim.H
+			minimap.accept_event())
+	hud.add_child(minimap)
+
+func _fill_orders() -> void:
+	var cats: HBoxContainer = fan.get_child(0).get_node("cats")
+	for ch in cats.get_children():
+		ch.queue_free()
+	for ct in ORDER_CATS:
+		var key: String = ct[0]
+		cats.add_child(UI.pill(L.t(ct[1]), func():
+			order_cat = key
+			_fill_orders(), key == order_cat, 0, 42))
+	for ch in order_grid.get_children():
+		ch.queue_free()
+	var items: Array = []
+	match order_cat:
+		"muovi":
+			items = [["charge", "Carica", _o_charge], ["up", "Avanza", _o_step.bind(22.0)], ["retreat", "Arretra", _o_step.bind(-18.0)],
+				["hold", "Tieni", _o_hold], ["captain", "Seguimi", _o_follow], ["run", "Corsa", _o_run], ["x", "Ritirata", _o_retreat]]
+		"fronte":
+			items = [["target", "Verso il nemico", _o_face_enemy], ["face", "Gira a sinistra", _o_turn.bind(-PI / 4.0)],
+				["face", "Gira a destra", _o_turn.bind(PI / 4.0)], ["face", "Dietro front", _o_turn.bind(PI)]]
+		"schiera":
+			items = [["line", "Linea", _form.bind("linea")], ["tight", "Serrata", _form.bind("serrata")], ["loose", "Sparsa", _form.bind("sparsa")],
+				["ring", "Cerchio", _form.bind("cerchio")], ["square", "Quadrato", _form.bind("quadrato")], ["wedge", "Cuneo", _form.bind("cuneo")],
+				["column", "Colonna", _form.bind("colonna")]]
+		"tiro":
+			items = [["fire", "A volontà", _o_fire_mode.bind(true)], ["hold", "A comando", _o_fire_mode.bind(false)],
+				["ai", "Affida al campo", _o_ai.bind(true)], ["captain", "Riprendi", _o_ai.bind(false)]]
+	for it in items:
+		var cb: Callable = it[2]
+		order_grid.add_child(UI.tile(it[0], L.t(it[1]), func():
+			cb.call()
+			Sfx.play("order"), 84, 74))
+	var hint: Label = fan.get_child(0).get_node("hint")
+	hint.text = L.t("Gli ordini valgono per i reparti scelti nelle carte (o per tutti, se non ne scegli nessuno).")
+
+## the platoons an order goes to: the selection, or all of yours
+func _targets(include_ai := false) -> Array:
+	var a: Array = sel.duplicate() if not sel.is_empty() else _mine()
+	return a.filter(func(id): return include_ai or not sim.regs[id].ai_ctrl)
+
+func _o_step(m: float) -> void:
+	for id in _targets():
+		sim.order_advance(id, m)
+
+func _o_follow() -> void:
+	for id in _targets():
+		sim.order_follow(id)
+
+func _o_face_enemy() -> void:
+	for id in _targets():
+		var r: Regiment = sim.regs[id]
+		var t := _nearest_enemy(r.pos)
+		if t >= 0:
+			sim.order_face(id, sim.regs[t].pos - r.pos)
+
+func _o_turn(a: float) -> void:
+	for id in _targets():
+		sim.order_face(id, sim.regs[id].face.rotated(a))
+
+func _o_fire_mode(on: bool) -> void:
+	for id in _targets():
+		sim.regs[id].fire_at_will = on
+	_toast(L.t("Tiro a volontà") if on else L.t("Si tira solo a comando"))
+
+func _o_ai(on: bool) -> void:
+	for id in _targets(true):
+		sim.delegate(id, on)
+	_toast(L.t("I reparti scelti combattono da soli") if on else L.t("Di nuovo ai vostri ordini"))
+
+func _form(f: String) -> void:
+	for id in _targets():
+		sim.order_form(id, f)
+	_toast(L.t("Formazione: ") + L.t(f.capitalize()))
+
+func _draw_minimap() -> void:
+	var s := minimap.size
+	var k := Vector2(s.x / sim.W, s.y / sim.H)
+	minimap.draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.16, 0.08, 0.82))
+	if sim.phase == "deploy":
+		var z := sim.deploy_zone(0)
+		minimap.draw_rect(Rect2(z.position * k, z.size * k), Color(UI.BRASS, 0.18))
+	if sim.siege:
+		minimap.draw_line(Vector2(0, sim.wall_y * k.y), Vector2(s.x, sim.wall_y * k.y), UI.PARCH, 2.0)
+	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
+	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
+	for r in sim.regs:
+		if r.alive <= 0 or r.mstate == Regiment.M.GONE:
+			continue
+		var p := view.centroid(r) * k
+		var col := c0 if r.side == 0 else c1
+		if r.mstate == Regiment.M.ROUTING:
+			col = col.darkened(0.5)
+		var rad := 3.0 if r.captain else clampf(sqrt(float(r.alive)) * 0.7, 3.0, 7.0)
+		minimap.draw_circle(p, rad + 1.0, Color(0, 0, 0, 0.7))
+		minimap.draw_circle(p, rad, col)
+		if sel.has(r.id):
+			minimap.draw_arc(p, rad + 3.0, 0, TAU, 12, UI.BRASS, 2.0)
+	minimap.draw_arc(Vector2(pivot.x, pivot.z) * k, maxf(6.0, dist * k.x * 0.5), 0, TAU, 16, Color(1, 1, 1, 0.6), 1.5)
+	minimap.draw_rect(Rect2(Vector2.ZERO, s), UI.LINE, false, 1.5)
 
 func _build_direct() -> void:
 	direct_box = Control.new()
@@ -433,8 +549,8 @@ func _hud_update(delta: float) -> void:
 	if toast_t > 0.0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0.0, 1.0)
-	if fan.visible:
-		(fan.get_node("run") as Button).modulate = UI.BRASS if run_mode else Color.WHITE
+	if minimap:
+		minimap.queue_redraw()
 	if direct_box.visible:
 		joy.queue_redraw()
 	if sim.captain_reg[0] >= 0 and sim.captain_dead[0]:
@@ -470,7 +586,7 @@ func _toggle_fan() -> void:
 	fan.visible = not fan.visible
 
 func _o_charge() -> void:
-	for id in sel:
+	for id in _targets():
 		var r: Regiment = sim.regs[id]
 		var t := _nearest_enemy(r.pos)
 		if t >= 0:
@@ -478,13 +594,14 @@ func _o_charge() -> void:
 	Sfx.play("horn", 0.6)
 
 func _o_hold() -> void:
-	for id in sel:
+	for id in _targets():
 		sim.order_hold(id)
 
 func _o_run() -> void:
 	run_mode = not run_mode
-	for id in sel:
+	for id in _targets():
 		sim.regs[id].run = run_mode
+	_toast(L.t("Di corsa") if run_mode else L.t("Al passo"))
 
 func _o_loose() -> void:
 	var on := true
@@ -505,7 +622,7 @@ func _o_fire() -> void:
 	_toast(L.t("Tiro libero") if on else L.t("Tiro a comando"))
 
 func _o_retreat() -> void:
-	for id in sel:
+	for id in _targets():
 		sim.order_retreat(id)
 
 func _nearest_enemy(p: Vector2) -> int:
@@ -692,8 +809,6 @@ func _two_move() -> void:
 	twist0 = ang
 
 func _tap(screen: Vector2) -> void:
-	if fan.visible:
-		fan.visible = false
 	if sim.direct:
 		return
 	var p := _field_point(screen)
@@ -809,8 +924,8 @@ func _show_end() -> void:
 	end_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(end_panel)
 	end_panel.add_child(UI.dim())
-	var p := UI.panel(Vector2(520, 0))
-	var v := UI.vbox(12)
+	var p := UI.panel(Vector2(760, 0))
+	var v := UI.vbox(10)
 	p.add_child(v)
 	var won: bool = res["winner"] == 0
 	v.add_child(UI.label(L.t("Vittoria") if won else L.t("Sconfitta"), 44, UI.BRASS if won else UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
@@ -820,10 +935,33 @@ func _show_end() -> void:
 	var lost1 := 0
 	for x in res["lost"][1].values():
 		lost1 += x
-	v.add_child(UI.label(L.t("Nemici caduti: ") + str(lost1), 24, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(UI.label(L.t("Nostre perdite: ") + str(lost0), 24, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var sh := UI.hbox(30)
+	sh.alignment = BoxContainer.ALIGNMENT_CENTER
+	sh.add_child(UI.stat("sword", str(lost1), L.t("nemici caduti")))
+	sh.add_child(UI.stat("people", str(lost0), L.t("nostre perdite")))
+	sh.add_child(UI.stat("hourglass", "%d:%02d" % [int(res["ticks"]) / 600, (int(res["ticks"]) / 10) % 60], L.t("durata")))
+	if sim.captain_reg[0] >= 0:
+		sh.add_child(UI.stat("captain", str(int(res["cap_kills"])), L.t("colpi a segno del capitano")))
+	v.add_child(sh)
+	v.add_child(UI.section(L.t("I reparti")))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 26)
+	for hd in ["Reparto", "Schierati", "In piedi", "Nemici abbattuti"]:
+		g.add_child(UI.label(L.t(hd), 15, UI.MUTED))
+	for row in res["per_reg"]:
+		g.add_child(UI.label(L.unit_name(row[0]) + ("  (" + L.t("alleati") + ")" if row[4] else ""), 17))
+		g.add_child(UI.label(str(row[1]), 17))
+		g.add_child(UI.label(str(row[2]), 17, UI.PARCH if int(row[2]) > int(row[1]) / 2 else UI.RED.lightened(0.3)))
+		g.add_child(UI.label(str(row[3]), 17, UI.BRASS))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(720, mini(260, 30 + 26 * res["per_reg"].size()))
+	sc.add_child(g)
+	v.add_child(sc)
 	if res["captain_dead"][0]:
 		v.add_child(UI.label(L.t("Il capitano è ferito gravemente"), 20, UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
+	if Game.battle_from == "campaign":
+		v.add_child(UI.label(L.t("Bottino, prigionieri ed esperienza si contano sulla mappa."), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var b := UI.primary(L.t("Continua"), func(): Game.battle_finished(res))
 	v.add_child(b)
 	end_panel.add_child(UI.center(p))

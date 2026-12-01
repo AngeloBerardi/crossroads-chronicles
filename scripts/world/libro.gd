@@ -1,0 +1,861 @@
+class_name Libro
+extends Control
+## The captain's book: character, inventory, troops, quests, clan, realm and encyclopedia,
+## full screen over the campaign map with a tab bar on top. Built in code, rebuilt after every action.
+
+const TABS := [["personaggio", "person", "Personaggio"], ["inventario", "bag", "Inventario"], ["truppe", "people", "Truppe"],
+	["missioni", "scroll", "Missioni"], ["clan", "flag", "Clan"], ["regno", "castle", "Regno"], ["enciclopedia", "book", "Enciclopedia"]]
+
+var c: Campaign
+var ws: Node
+var tab := "personaggio"
+var sub := ""
+var town := -1              # armourer / forge of this town when opened from a town
+var sel_skill := "comando"
+var sel_item := ""
+var filter := "tutto"
+var search := ""
+var scroll_keep := {}
+
+func setup(p_ws: Node, p_tab: String, p_sub := "", p_town := -1) -> void:
+	ws = p_ws
+	c = Game.campaign
+	tab = p_tab
+	sub = p_sub
+	town = p_town
+
+func _ready() -> void:
+	theme = UI.theme()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_refresh()
+
+func _refresh() -> void:
+	for ch in get_children():
+		ch.queue_free()
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.045, 0.04, 0.97)
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var root := UI.vbox(10)
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.offset_left = 18; root.offset_right = -18; root.offset_top = 12; root.offset_bottom = -12
+	# --- top bar: tabs, purse, close
+	var top := UI.hbox(6)
+	root.add_child(top)
+	for t in TABS:
+		var key: String = t[0]
+		var badge := ""
+		if key == "personaggio" and (Eroe.open_perks(c) > 0 or int(c.hero.get("fp", 0)) > 0 or int(c.hero.get("ap", 0)) > 0):
+			badge = "!"
+		if key == "truppe" and _promotable() > 0:
+			badge = str(_promotable())
+		var b := _tab_button(t[1], L.t(t[2]), key == tab, badge, func():
+			tab = key
+			sub = ""
+			_refresh())
+		top.add_child(b)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	top.add_child(UI.stat("coin", str(c.gold)))
+	var x := UI.icon_button("x", func(): ws.close_book(), 56, L.t("Chiudi"))
+	top.add_child(x)
+	var body := Control.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(body)
+	match tab:
+		"personaggio": _personaggio(body)
+		"inventario": _inventario(body)
+		"truppe": _truppe(body)
+		"missioni": _missioni(body)
+		"clan": _clan(body)
+		"regno": _regno(body)
+		"enciclopedia": _enciclopedia(body)
+
+func _tab_button(glyph: String, text: String, active: bool, badge: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(146, 56)
+	b.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.85) if active else Color(0, 0, 0, 0.35), UI.BRASS if active else UI.LINE, 1, 10, 0))
+	b.add_theme_stylebox_override("hover", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 10, 0))
+	b.pressed.connect(func():
+		Sfx.play("click")
+		cb.call())
+	var h := UI.hbox(6)
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 10; h.offset_right = -6
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	b.add_child(h)
+	var g := Glyph.new()
+	g.kind = glyph
+	g.col = UI.INK if active else UI.PARCH
+	g.custom_minimum_size = Vector2(24, 24)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(g)
+	var l := UI.label(text, 15, UI.INK if active else UI.PARCH)
+	if active:
+		l.add_theme_constant_override("outline_size", 0)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(l)
+	if badge != "":
+		var bd := UI.chip(badge, UI.RED, 13)
+		bd.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		bd.offset_left = -26; bd.offset_top = -6; bd.offset_right = 4
+		bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(bd)
+	return b
+
+## columns that share the body; widths in px (0 = fill)
+func _columns(body: Control, widths: Array) -> Array:
+	var h := UI.hbox(12)
+	body.add_child(h)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var out: Array = []
+	for w in widths:
+		var card := UI.card(12)
+		if float(w) > 0.0:
+			card.custom_minimum_size = Vector2(w, 0)
+		else:
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(card)
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		card.add_child(sc)
+		var v := UI.vbox(8)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(v)
+		out.append(v)
+	return out
+
+func _row(v: VBoxContainer, glyph: String, title: String, detail: String, btn: String, cb: Callable, enabled := true, bw := 150.0, title_col := UI.PARCH) -> HBoxContainer:
+	var h := UI.hbox(10)
+	if glyph != "":
+		var g := Glyph.new()
+		g.kind = glyph
+		g.custom_minimum_size = Vector2(30, 30)
+		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(g)
+	var tv := UI.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tl := UI.label(title, 19, title_col)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.add_child(tl)
+	if detail != "":
+		tv.add_child(UI.wrap(detail, 15, UI.MUTED))
+	h.add_child(tv)
+	if btn != "":
+		var b := UI.button(btn, cb, bw, 46)
+		b.disabled = not enabled
+		b.add_theme_font_size_override("font_size", 17)
+		h.add_child(b)
+	v.add_child(h)
+	return h
+
+func _say(t: String) -> void:
+	if t != "":
+		ws.say(L.t(t))
+	else:
+		Sfx.play("drum", 0.4)
+
+func _sub_tabs(v: Control, tabs: Array, cur: String, cb: Callable) -> void:
+	var h := UI.hbox(6)
+	for t in tabs:
+		var key: String = t[0]
+		h.add_child(UI.pill(L.t(t[1]), func(): cb.call(key), key == cur, 0, 42))
+	v.add_child(h)
+
+func _promotable() -> int:
+	var n := 0
+	for r in c.me()["regs"]:
+		if Mondo.can_promote(r):
+			n += 1
+	return n
+
+# ================================================================ character
+func _personaggio(body: Control) -> void:
+	var cols := _columns(body, [400, 0])
+	var left: VBoxContainer = cols[0]
+	var right: VBoxContainer = cols[1]
+	var h := c.hero
+	left.add_child(UI.label(str(h["name"]), 30, UI.BRASS))
+	left.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]) + "  ·  " + L.t(str(h.get("origin", "")).capitalize()), 19, UI.MUTED))
+	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 10))
+	left.add_child(UI.label(L.t("Esperienza %d / %d") % [int(h["xp"]), c.xp_next()], 15, UI.MUTED))
+	var pts := UI.hbox(8)
+	pts.add_child(UI.chip(L.t("Punti attributo: %d") % int(h.get("ap", 0)), UI.BRASS if int(h.get("ap", 0)) > 0 else UI.MUTED))
+	pts.add_child(UI.chip(L.t("Punti focus: %d") % int(h.get("fp", 0)), UI.BRASS if int(h.get("fp", 0)) > 0 else UI.MUTED))
+	left.add_child(pts)
+	left.add_child(UI.wrap(L.t("Le abilità crescono facendo: combattere, viaggiare, commerciare, governare. Il focus alza il limite e la velocità di apprendimento; ogni tre livelli arriva un punto attributo."), 15, UI.MUTED))
+	left.add_child(UI.section(L.t("Tratti")))
+	for t in Eroe.TRAITS:
+		var tv := Eroe.trait_val(c, t)
+		left.add_child(UI.label(L.t(Eroe.trait_label(c, t)), 17, UI.GREEN.lightened(0.3) if tv > 0 else (UI.RED.lightened(0.3) if tv < 0 else UI.MUTED)))
+	# selected skill: description and perks
+	var sk := sel_skill
+	left.add_child(UI.section(L.t(Eroe.SKILL_NAME[sk])))
+	left.add_child(UI.wrap(L.t(Eroe.SKILL_DESC[sk]), 16, UI.PARCH))
+	left.add_child(UI.label(L.t("Livello %d  ·  limite di apprendimento %d  ·  ritmo x%.1f") % [Eroe.sk(c, sk), Eroe.limit(c, sk), Eroe.rate(c, sk)], 15, UI.MUTED))
+	for t in Eroe.TIERS.size():
+		var tier: int = t
+		var chosen := int(h["perks"].get("%s|%d" % [sk, t], -1))
+		left.add_child(UI.label(L.t("Talento a %d") % Eroe.TIERS[t], 16, UI.BRASS if Eroe.sk(c, sk) >= Eroe.TIERS[t] else UI.MUTED))
+		var ph := UI.hbox(6)
+		for which in 2:
+			var wh: int = which
+			var pk: Array = Eroe.PERKS[sk][t][which]
+			var b := UI.button(L.t(pk[0]) + "\n" + L.t(pk[1]), func():
+				if Eroe.pick_perk(c, sk, tier, wh):
+					Sfx.play("horn", 0.6)
+				_refresh(), 0, 74)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.add_theme_font_size_override("font_size", 14)
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b.disabled = not Eroe.perk_open(c, sk, t)
+			if chosen == which:
+				b.disabled = false
+				b.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.8), UI.BRASS, 1, 8))
+				b.add_theme_color_override("font_color", UI.INK)
+			elif chosen >= 0:
+				b.modulate = Color(1, 1, 1, 0.4)
+			ph.add_child(b)
+		left.add_child(ph)
+	# attributes and skills
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(grid)
+	for at in Eroe.ATTR:
+		var a: String = at
+		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+		var v := UI.vbox(6)
+		card.add_child(v)
+		var hh := UI.hbox(8)
+		hh.add_child(UI.label(L.t(Eroe.ATTR_NAME[a]), 21, UI.BRASS))
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hh.add_child(sp)
+		hh.add_child(UI.label(str(Eroe.attr(c, a)), 24, UI.PARCH))
+		if int(h.get("ap", 0)) > 0 and Eroe.attr(c, a) < 10:
+			hh.add_child(UI.icon_button("plus", func():
+				Eroe.add_attr(c, a)
+				_refresh(), 40))
+		v.add_child(hh)
+		for s in Eroe.ATTR[a]:
+			var sn: String = s
+			var row := UI.hbox(6)
+			var nb := UI.button(L.t(Eroe.SKILL_NAME[s]), func():
+				sel_skill = sn
+				_refresh(), 150, 40)
+			nb.add_theme_font_size_override("font_size", 16)
+			if sn == sel_skill:
+				nb.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 8))
+			var open := 0
+			for t in Eroe.TIERS.size():
+				if Eroe.perk_open(c, s, t):
+					open += 1
+			if open > 0:
+				nb.text += "  !"
+			row.add_child(nb)
+			var bv := UI.vbox(2)
+			bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bv.add_child(UI.bar(Eroe.sk(c, s), 300, UI.BRASS, 8))
+			var fd := ""
+			for k in 5:
+				fd += "|" if k < Eroe.focus(c, s) else "."
+			bv.add_child(UI.label("%d   focus %s" % [Eroe.sk(c, s), fd], 14, UI.MUTED))
+			row.add_child(bv)
+			if int(h.get("fp", 0)) > 0 and Eroe.focus(c, s) < mini(5, Eroe.attr(c, a) + 1):
+				row.add_child(UI.icon_button("plus", func():
+					Eroe.add_focus(c, sn)
+					_refresh(), 38))
+			v.add_child(row)
+
+# ================================================================ inventory
+func _inventario(body: Control) -> void:
+	if sub == "":
+		sub = "bottega" if town >= 0 else "salmerie"
+	var cols := _columns(body, [470, 360, 0])
+	var left: VBoxContainer = cols[0]
+	var mid: VBoxContainer = cols[1]
+	var right: VBoxContainer = cols[2]
+	var tabs := [["salmerie", "Salmerie"]]
+	if town >= 0:
+		tabs = [["bottega", "Armaiolo"], ["salmerie", "Salmerie"], ["fucina", "Fucina"]]
+	_sub_tabs(left, tabs, sub, func(k):
+		sub = k
+		_refresh())
+	var fh := UI.hbox(4)
+	for f in [["tutto", "Tutto"], ["armi", "Mischia"], ["tiro", "Tiro"], ["armature", "Armature"], ["cavalli", "Cavalli"]]:
+		var fk: String = f[0]
+		fh.add_child(UI.pill(L.t(f[1]), func():
+			filter = fk
+			_refresh(), filter == fk, 0, 36))
+	left.add_child(fh)
+	match sub:
+		"bottega":
+			var t: Dictionary = c.towns[town]
+			var st := Armeria.shop(c, town)
+			left.add_child(UI.label(L.t("Armaiolo di %s  ·  merce nuova ogni settimana") % t["name"], 15, UI.MUTED))
+			var ids := st.keys()
+			ids.sort_custom(func(a, b): return int(Armeria.item(a)["p"]) < int(Armeria.item(b)["p"]))
+			for id in ids:
+				if not _pass_filter(id):
+					continue
+				var iid: String = id
+				var pr := Armeria.buy_price(c, t, id)
+				var hrow := _row(left, _item_glyph(id), _item_title(id) + ("  x%d" % int(st[id]) if int(st[id]) > 1 else ""), Armeria.stat_line(id), L.t("Compra") + " %d" % pr, func():
+					_say(Armeria.buy(c, town, iid))
+					sel_item = iid
+					_refresh(), c.gold >= pr, 140)
+				_selectable(hrow, iid)
+			if ids.is_empty():
+				left.add_child(UI.label(L.t("Bottega vuota."), 18, UI.MUTED))
+		"fucina":
+			left.add_child(UI.wrap(L.t("Con ferro (dal mercato) e fiorini il capitano forgia armi. Più sale Forgiare, meno costa e più si può fare. Le armi vecchie si fondono in ferro."), 15, UI.MUTED))
+			left.add_child(UI.label(L.t("Ferro nei carri: %d  ·  Forgiare %d") % [int(c.cargo.get("ferro", 0)), Eroe.sk(c, "forgiare")], 17, UI.BRASS))
+			for id in Armeria.forgeable(c):
+				var iid: String = id
+				var fc := Armeria.forge_cost(c, id)
+				_row(left, "anvil", _item_title(id), Armeria.stat_line(id) + "\n" + L.t("Costo: %d fiorini e %d ferro") % [int(fc["gold"]), int(fc["ferro"])], L.t("Forgia"), func():
+					_say(Armeria.forge(c, iid))
+					_refresh(), c.gold >= int(fc["gold"]) and int(c.cargo.get("ferro", 0)) >= int(fc["ferro"]), 120)
+			left.add_child(UI.section(L.t("Fondi")))
+			for id in c.inv.keys():
+				if Armeria.is_weapon(id):
+					var iid: String = id
+					_row(left, "anvil", _item_title(id) + "  x%d" % int(c.inv[id]), L.t("Rende %d ferro") % maxi(1, int(Armeria.item(id)["t"])), L.t("Fondi"), func():
+						_say(Armeria.smelt(c, iid))
+						_refresh(), true, 110)
+		_:
+			left.add_child(UI.label(L.t("Peso %.0f / %.0f kg") % [Armeria.stores_weight(c), Armeria.carry(c)], 16, UI.RED.lightened(0.3) if Armeria.load_mult(c) < 1.0 else UI.MUTED))
+			if c.inv.is_empty():
+				left.add_child(UI.wrap(L.t("Le salmerie sono vuote. Il bottino delle battaglie e gli acquisti dall'armaiolo finiscono qui."), 17, UI.MUTED))
+			var ids := c.inv.keys()
+			ids.sort_custom(func(a, b): return int(Armeria.item(a).get("p", 0)) > int(Armeria.item(b).get("p", 0)))
+			for id in ids:
+				if not _pass_filter(id):
+					continue
+				var iid: String = id
+				var hrow := _row(left, _item_glyph(id), _item_title(id) + "  x%d" % int(c.inv[id]), Armeria.stat_line(id), L.t("Indossa"), func():
+					_say(Armeria.equip(c, iid))
+					sel_item = iid
+					_refresh(), true, 110)
+				if town >= 0:
+					var sp := Armeria.sell_price(c, id)
+					var sb := UI.button(L.t("Vendi") + " %d" % sp, func():
+						_say(Armeria.sell(c, town, iid))
+						_refresh(), 110, 46)
+					sb.add_theme_font_size_override("font_size", 17)
+					hrow.add_child(sb)
+				_selectable(hrow, iid)
+	# --- paper doll
+	mid.add_child(UI.label(L.t("Equipaggiamento"), 22, UI.BRASS))
+	mid.add_child(UI.label(L.t("Tocca uno slot per togliere il pezzo."), 14, UI.MUTED))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	mid.add_child(g)
+	for s in Armeria.SLOTS:
+		var sl: String = s
+		var id := str(c.gear.get(s, ""))
+		var it := Armeria.item(id)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(166, 62)
+		b.clip_text = true
+		b.text = (L.t(Armeria.SLOT_NAME[s]) + "\n" + (L.t(it["n"]) if not it.is_empty() else "—"))
+		b.add_theme_font_size_override("font_size", 15)
+		b.add_theme_stylebox_override("normal", UI.sb(Color(0, 0, 0, 0.35) if it.is_empty() else Color(UI.BRASS, 0.15 + 0.05 * int(it["t"])), UI.LINE, 1, 8, 6))
+		b.pressed.connect(func():
+			Sfx.play("click")
+			Armeria.unequip(c, sl)
+			_refresh())
+		g.add_child(b)
+	# --- stats
+	var m := Armeria.captain_mods(c)
+	var cap: Dictionary = DB.CAPTAIN
+	var arm := Armeria.armour(c)
+	right.add_child(UI.label(L.t("Il capitano in battaglia"), 22, UI.BRASS))
+	var sg := GridContainer.new()
+	sg.columns = 2
+	sg.add_theme_constant_override("h_separation", 18)
+	right.add_child(sg)
+	var stats := [["Vita", int(float(cap["hp"]) + float(m["hp"]))], ["Armatura", "%.1f" % (float(cap["armor"]) + float(m["armor"]))],
+		["Attacco", "%.1f" % (float(cap["atk"]) + float(m["atk"]))], ["Difesa", "%.1f" % (float(cap["def"]) + float(m["def"]))],
+		["Danno", "%.1f" % (float(cap["dmg"]) + float(m["dmg"]))], ["Velocità", "%.1f" % (float(cap["spd"]) + float(m["spd"]))],
+		["Carica", int(float(cap["charge"]) + float(m["charge"]))], ["Tiro", ("%d  ·  %d m" % [int(m["mdmg"]), int(m["rng"])]) if m.has("rng") else "—"],
+		["Testa", arm["testa"]], ["Corpo", arm["corpo"]], ["Mani", arm["mani"]], ["Gambe", arm["gambe"]],
+		["Peso addosso", "%.1f kg" % Armeria.gear_weight(c)]]
+	for st in stats:
+		sg.add_child(UI.label(L.t(st[0]), 17, UI.MUTED))
+		sg.add_child(UI.label(str(st[1]), 18, UI.PARCH))
+	if sel_item != "" and Armeria.ITEMS.has(sel_item):
+		right.add_child(UI.section(L.t("Pezzo scelto")))
+		right.add_child(UI.label(_item_title(sel_item), 20, UI.BRASS))
+		right.add_child(UI.wrap(Armeria.stat_line(sel_item), 16))
+		var slot := Armeria.slot_for(sel_item)
+		var cur := str(c.gear.get(slot if slot != "arma" else "arma1", ""))
+		if cur != "" and cur != sel_item:
+			right.add_child(UI.wrap(L.t("Ora indossi: ") + _item_title(cur) + "\n" + Armeria.stat_line(cur), 15, UI.MUTED))
+	right.add_child(UI.section(L.t("Carri")))
+	right.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 16))
+	var goods := ""
+	for gk in c.cargo:
+		goods += "%s %d   " % [L.t(str(gk).capitalize()), int(c.cargo[gk])]
+	right.add_child(UI.wrap(L.t("Merci: ") + (goods if goods != "" else L.t("nessuna")) + "  (%d / %d)" % [Cronache.cargo_count(c), Cronache.capacity(c)], 16))
+
+func _pass_filter(id: String) -> bool:
+	if filter == "tutto":
+		return true
+	return Armeria.item(id).get("k", "") in Armeria.CAT.get(filter, [])
+
+func _item_title(id: String) -> String:
+	var it := Armeria.item(id)
+	var stars := ""
+	for k in int(it.get("t", 1)):
+		stars += "*"
+	return L.t(it.get("n", id)) + "  " + stars
+
+func _item_glyph(id: String) -> String:
+	match Armeria.item(id).get("k", ""):
+		"spada", "ascia", "mazza", "spadone": return "sword"
+		"lancia", "alabarda": return "spear"
+		"arco", "balestra", "frecce", "dardi", "giavellotto": return "bow"
+		"scudo": return "shield"
+		"elmo": return "helm"
+		"cavallo", "bardatura": return "horse"
+	return "hold"
+
+func _selectable(row: Control, id: String) -> void:
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.gui_input.connect(func(e: InputEvent):
+		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
+			sel_item = id
+			_refresh())
+
+# ================================================================ troops
+func _truppe(body: Control) -> void:
+	var cols := _columns(body, [0, 420])
+	var left: VBoxContainer = cols[0]
+	var right: VBoxContainer = cols[1]
+	var m := c.me()
+	left.add_child(UI.label(L.t("Reparti  %d / %d") % [m["regs"].size(), c.max_regs()], 22, UI.BRASS))
+	for k in m["regs"].size():
+		var r: Dictionary = m["regs"][k]
+		var idx: int = k
+		var u := DB.unit(r["type"])
+		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		left.add_child(card)
+		var v := UI.vbox(4)
+		card.add_child(v)
+		var hh := UI.hbox(10)
+		var g := Glyph.new()
+		g.kind = Glyph.for_unit(r["type"])
+		g.custom_minimum_size = Vector2(38, 38)
+		hh.add_child(g)
+		var tv := UI.vbox(2)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var stars := ""
+		for s in int(u.get("tier", 1)):
+			stars += "*"
+		tv.add_child(UI.label("%s  %s" % [L.unit_name(r["type"]), stars], 20))
+		tv.add_child(UI.label(L.t("%d / %d uomini  ·  paga %d al giorno  ·  vita %d  att %d  dif %d  danno %d") % [int(r["men"]), int(u["men"]), int(ceil(u["upkeep"] * float(r["men"]) / 10.0)), int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"])], 14, UI.MUTED))
+		var xb := UI.bar(int(r["xp"]), Mondo.XP_TO_PROMOTE, UI.GREEN, 6)
+		tv.add_child(xb)
+		hh.add_child(tv)
+		var db := UI.button(L.t("Congeda"), func():
+			c.dismiss(idx)
+			_refresh(), 110, 42)
+		db.add_theme_font_size_override("font_size", 16)
+		hh.add_child(db)
+		v.add_child(hh)
+		if Mondo.UPGRADE.has(r["type"]):
+			var uh := UI.hbox(6)
+			for to in Mondo.UPGRADE[r["type"]]:
+				var tt: String = to
+				var pc := Mondo.promote_cost(r, to)
+				var ub := UI.button(L.t("Promuovi a %s  (%d)") % [L.unit_name(to), pc], func():
+					_say(Mondo.promote(c, idx, tt))
+					_refresh(), 0, 40)
+				ub.add_theme_font_size_override("font_size", 15)
+				ub.disabled = not Mondo.can_promote(r) or c.gold < pc
+				uh.add_child(ub)
+			if not Mondo.can_promote(r):
+				uh.add_child(UI.label(L.t("serve esperienza"), 14, UI.MUTED))
+			v.add_child(uh)
+	# summary
+	right.add_child(UI.label(L.t("La compagnia"), 22, UI.BRASS))
+	var wages := 0
+	for row in Politica.accounts(c):
+		if str(row[0]).begins_with("Paga"):
+			wages -= int(row[1])
+	var info := [["men", "%d" % c.men(m), "Uomini"], ["coin", "%d" % wages, "Paga al giorno"], ["food", "%d g" % (c.food / maxi(1, Cronache.food_per_day(c))), "Viveri"],
+		["run", "%.1f" % c.speed(m), "Velocità"]]
+	var ig := GridContainer.new()
+	ig.columns = 2
+	ig.add_theme_constant_override("h_separation", 22)
+	ig.add_theme_constant_override("v_separation", 8)
+	for i in info:
+		ig.add_child(UI.stat(i[0], i[1], L.t(i[2])))
+	right.add_child(ig)
+	right.add_child(UI.label(L.t("Morale %d") % int(c.morale), 18, UI.PARCH))
+	right.add_child(UI.bar(c.morale, 100, UI.GREEN if c.morale >= 50 else (UI.BRASS if c.morale >= 25 else UI.RED), 10))
+	right.add_child(UI.wrap(L.t("Il morale sale con le vittorie, i viveri vari (grano, vino, sale, spezie nei carri), la paga puntuale e un capitano che sa comandare. Sotto 18 gli uomini disertano. In battaglia vale come coraggio dei reparti."), 14, UI.MUTED))
+	right.add_child(UI.section(L.t("Prigionieri")))
+	if c.prisoners.is_empty():
+		right.add_child(UI.label(L.t("Nessuno."), 16, UI.MUTED))
+	for k in c.prisoners:
+		right.add_child(UI.label("%s  %d" % [L.unit_name(k), int(c.prisoners[k])], 17))
+	if not c.prisoners.is_empty():
+		right.add_child(UI.button(L.t("Offri di passare con voi"), func():
+			_say(Mondo.recruit_prisoners(c))
+			Eroe.practice(c, "comando", 4.0)
+			_refresh(), 0, 46))
+		right.add_child(UI.button(L.t("Liberali (misericordia)"), func():
+			c.prisoners = {}
+			Eroe.deed(c, "misericordia", 2)
+			Eroe.deed(c, "generosita", 1)
+			ws.say(L.t("I prigionieri tornano a casa e raccontano di voi."))
+			_refresh(), 0, 46))
+		right.add_child(UI.label(L.t("I riscatti si vendono nelle taverne delle città."), 14, UI.MUTED))
+
+# ================================================================ quests and diary
+func _missioni(body: Control) -> void:
+	var cols := _columns(body, [0, 0])
+	var left: VBoxContainer = cols[0]
+	var right: VBoxContainer = cols[1]
+	left.add_child(UI.label(L.t("Incarichi in corso"), 22, UI.BRASS))
+	if c.quests.is_empty():
+		left.add_child(UI.wrap(L.t("Nessun incarico. I notabili li danno nelle città (Rocca e Taverna), i signori quando ci parlate."), 17, UI.MUTED))
+	for q in c.quests:
+		var town_n := ""
+		if q.has("town") and int(q["town"]) >= 0 and int(q["town"]) < c.towns.size():
+			town_n = c.towns[int(q["town"])]["name"]
+		var left_days := int(q["until"]) - c.day()
+		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		left.add_child(card)
+		var v := UI.vbox(4)
+		card.add_child(v)
+		v.add_child(UI.label(L.t(q["title"]), 19, UI.PARCH))
+		v.add_child(UI.label(L.t("Da %s  ·  ricompensa %d  ·  restano %d giorni") % [town_n, int(q["reward"]), left_days], 15, UI.RED.lightened(0.3) if left_days < 3 else UI.MUTED))
+		if q.has("dest") and int(q["dest"]) >= 0 and int(q["dest"]) < c.towns.size():
+			var dt: int = int(q["dest"])
+			v.add_child(UI.button(L.t("Traccia la rotta per %s") % c.towns[dt]["name"], func(): ws.go_to_town(dt), 0, 42))
+	right.add_child(UI.label(L.t("Diario"), 22, UI.BRASS))
+	var notes: Array = c.chron.duplicate()
+	notes.reverse()
+	for k in mini(notes.size(), 80):
+		var n: Dictionary = notes[k]
+		right.add_child(UI.wrap(L.t("Giorno") + " %d  ·  %s" % [int(n["d"]), Game.note_text(n)], 16))
+
+# ================================================================ clan
+func _clan(body: Control) -> void:
+	var cols := _columns(body, [440, 0])
+	var left: VBoxContainer = cols[0]
+	var right: VBoxContainer = cols[1]
+	var tier := Politica.clan_tier(c)
+	left.add_child(UI.label(L.t("Clan del capitano"), 24, UI.BRASS))
+	left.add_child(UI.label(L.t("Rango %d  ·  fama %d / %d") % [tier, c.renown, Politica.next_tier_renown(c)], 18))
+	left.add_child(UI.bar(c.renown, Politica.next_tier_renown(c), UI.BRASS, 10))
+	left.add_child(UI.wrap(L.t("Il rango del clan porta più reparti al seguito, più squadre guidate dai compagni e il rispetto dei signori. Si sale con la fama: battaglie, tornei, incarichi."), 14, UI.MUTED))
+	left.add_child(UI.label(L.t("Influenza: %d") % c.influence, 18, UI.BLUE.lerp(UI.PARCH, 0.4)))
+	if c.spouse != "":
+		left.add_child(UI.label(L.t("Coniuge: %s") % L.t(c.spouse), 18))
+	left.add_child(UI.section(L.t("Compagni e ruoli")))
+	if c.companions.is_empty():
+		left.add_child(UI.wrap(L.t("Nessun compagno. Si trovano nelle locande e nelle taverne."), 16, UI.MUTED))
+	var roles: Dictionary = c.hero.get("roles", {})
+	for id in c.companions:
+		var cid: String = id
+		var k := Cronache.companion(id)
+		var card := UI.card(8, Color(0, 0, 0, 0.25))
+		left.add_child(card)
+		var v := UI.vbox(4)
+		card.add_child(v)
+		var role := ""
+		for rk in roles:
+			if roles[rk] == id:
+				role = rk
+		v.add_child(UI.label(L.t(k["name"]) + ("  ·  " + L.t(Eroe.ROLES[role]["name"]) if role != "" else ""), 18, UI.PARCH))
+		v.add_child(UI.wrap(L.t(k["desc"]), 14, UI.MUTED))
+		var rh := HFlowContainer.new()
+		rh.add_theme_constant_override("h_separation", 4)
+		for rk in Eroe.ROLES:
+			var rkk: String = rk
+			rh.add_child(UI.pill(L.t(Eroe.ROLES[rk]["name"]), func():
+				var rr: Dictionary = c.hero.get("roles", {})
+				if rr.get(rkk, "") == cid:
+					rr.erase(rkk)
+				else:
+					for q in rr.keys():
+						if rr[q] == cid:
+							rr.erase(q)
+					rr[rkk] = cid
+				c.hero["roles"] = rr
+				_refresh(), role == rk, 0, 34))
+		v.add_child(rh)
+	left.add_child(UI.section(L.t("Ruoli")))
+	for rk in Eroe.ROLES:
+		left.add_child(UI.wrap(L.t(Eroe.ROLES[rk]["name"]) + ": " + L.t(Eroe.ROLES[rk]["desc"]), 14, UI.MUTED))
+	# fiefs, parties, accounts
+	right.add_child(UI.label(L.t("Feudi"), 22, UI.BRASS))
+	var mine := c.towns.filter(func(t): return t["f"] == "player")
+	if mine.is_empty():
+		right.add_child(UI.wrap(L.t("Nessun feudo. Si conquistano assediando città e castelli, o si ricevono servendo un regno."), 16, UI.MUTED))
+	for t in mine:
+		Regno.fief(t)
+		var tid: int = int(t["id"])
+		_row(right, "castle", t["name"], L.t("Rendita %d al giorno  ·  lealtà %d  ·  guarnigione %d / %d") % [Regno.rent(c, t), int(t["loyal"]), int(t["garrison"]), Regno.garrison_cap(t)], L.t("Vai"), func(): ws.go_to_town(tid), true, 90)
+	right.add_child(UI.section(L.t("Squadre e carovane")))
+	var groups := c.parties.filter(func(p): return p["kind"] == "clan" or (p["kind"] == "caravan" and p.get("own", false)))
+	if groups.is_empty():
+		right.add_child(UI.label(L.t("Nessuna. I compagni possono guidare squadre (Truppe dei compagni) e le carovane si fondano al mercato."), 15, UI.MUTED))
+	for p in groups:
+		_row(right, "horse" if p["kind"] == "caravan" else "people", L.t(p["name"]), "%d %s" % [c.men(p), L.t("uomini")], "", func(): pass)
+	if c.companions.size() > 0:
+		var bh := UI.hbox(6)
+		bh.add_child(UI.button(L.t("Affida una squadra"), func():
+			for id in c.companions:
+				var r := Regno.send_band(c, id)
+				if r == "":
+					break
+			_refresh(), 0, 44))
+		bh.add_child(UI.button(L.t("Richiama le squadre"), func():
+			Regno.recall_bands(c)
+			_refresh(), 0, 44))
+		right.add_child(bh)
+	right.add_child(UI.section(L.t("Conti del giorno")))
+	var tot := 0
+	for row in Politica.accounts(c):
+		var amount := int(row[1])
+		tot += amount
+		var h := UI.hbox(8)
+		var l := UI.label(L.t(row[0]), 17)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(UI.label("%+d" % amount, 17, UI.GREEN.lightened(0.3) if amount >= 0 else UI.RED.lightened(0.3)))
+		right.add_child(h)
+	var th := UI.hbox(8)
+	var tl := UI.label(L.t("Saldo"), 19, UI.BRASS)
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	th.add_child(tl)
+	th.add_child(UI.label("%+d" % tot, 19, UI.GREEN.lightened(0.3) if tot >= 0 else UI.RED.lightened(0.3)))
+	right.add_child(th)
+
+# ================================================================ realm
+func _regno(body: Control) -> void:
+	if sub == "":
+		sub = "regni"
+	var cols := _columns(body, [0])
+	var v: VBoxContainer = cols[0]
+	_sub_tabs(v, [["regni", "Regni e diplomazia"], ["politiche", "Politiche"], ["esercito", "Esercito"]], sub, func(k):
+		sub = k
+		_refresh())
+	var mine := Politica.my_realm(c)
+	match sub:
+		"regni":
+			if c.vassal_of != "":
+				v.add_child(UI.label(L.t("Siete vassallo di %s.") % L.faction_name(c.vassal_of), 20, UI.BRASS))
+			elif mine == "player":
+				v.add_child(UI.label(L.t(Regno.realm_name(c)) + "  ·  " + L.t("regno vostro"), 20, UI.BRASS))
+			elif not c.contract.is_empty():
+				v.add_child(UI.label(L.t("Mercenari al soldo di %s fino al giorno %d.") % [L.faction_name(c.contract["f"]), int(c.contract["until"])], 20, UI.BRASS))
+			else:
+				v.add_child(UI.wrap(L.t("Compagnia libera. Firmate una condotta in città per servire un regno da mercenari, giurate fedeltà parlando con un signore, o conquistate un castello per fondare un regno vostro."), 16, UI.MUTED))
+			for f in DB.REALMS:
+				var ff: String = f
+				var card := UI.card(10, Color(DB.faction_color(f), 0.12), Color(DB.faction_color(f), 0.5))
+				v.add_child(card)
+				var cv := UI.vbox(4)
+				card.add_child(cv)
+				if c.fallen.has(f):
+					cv.add_child(UI.label(L.faction_name(f) + "  ·  " + L.t("caduto"), 19, UI.MUTED))
+					continue
+				var kings := c.parties.filter(func(p): return p.get("king", false) and p["f"] == ff)
+				var nl := c.parties.filter(func(p): return p["kind"] == "lord" and p["f"] == ff).size()
+				var cap := c.towns.filter(func(t): return t.get("capital", "") == ff and t["f"] == ff)
+				var n := c.towns.filter(func(t): return t["f"] == ff).size()
+				var foes: Array = []
+				for g in DB.REALMS:
+					if c.wars.get(c._wk(f, g), false):
+						foes.append(L.faction_name(g))
+				var hh := UI.hbox(8)
+				hh.add_child(UI.label(L.faction_name(f), 21, DB.faction_color(f).lerp(UI.PARCH, 0.5)))
+				var st := L.t("alleato") if c.allies.has(f) else (L.t("in guerra con voi") if c.hostile_to_player(f) else L.t("in pace"))
+				hh.add_child(UI.chip(st, UI.GREEN if c.allies.has(f) else (UI.RED if c.hostile_to_player(f) else UI.MUTED), 14))
+				var sp := Control.new()
+				sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				hh.add_child(sp)
+				if c.hostile_to_player(f) and not (not c.contract.is_empty() and c.wars.get(c._wk(c.contract["f"], f), false)):
+					var cost := Cronache.peace_cost(c, f)
+					hh.add_child(UI.button(L.t("Pace") + " %d" % cost, func():
+						_say(Cronache.propose_peace(c, ff))
+						_refresh(), 140, 42))
+				elif not c.allies.has(f) and not c.hostile_to_player(f):
+					if Cronache.alliance_ok(c, f):
+						hh.add_child(UI.button(L.t("Alleanza"), func():
+							_say(Cronache.propose_alliance(c, ff))
+							_refresh(), 140, 42))
+					elif mine == "player":
+						hh.add_child(UI.button(L.t("Dichiara guerra"), func():
+							Regno.declare_war(c, ff)
+							_refresh(), 160, 42))
+				cv.add_child(hh)
+				cv.add_child(UI.label(L.t("%s  ·  capitale %s  ·  %d città e castelli  ·  %d signori  ·  forza %d  ·  stima %d") % [(kings[0]["name"] if not kings.is_empty() else L.t("trono vacante")), (cap[0]["name"] if not cap.is_empty() else L.t("perduta")), n, nl, int(c.realm_power(f) / 100.0), int(c.rep.get(f, 0))], 15, UI.MUTED))
+				if not foes.is_empty():
+					cv.add_child(UI.label(L.t("In guerra con: ") + ", ".join(foes), 15, UI.RED.lightened(0.35)))
+				var pol: Array = c.policies.get(f, [])
+				if not pol.is_empty():
+					var pn: Array = []
+					for p in pol:
+						pn.append(L.t(Politica.POLICIES[p]["name"]))
+					cv.add_child(UI.label(L.t("Leggi: ") + ", ".join(pn), 14, UI.MUTED))
+		"politiche":
+			if mine == "":
+				v.add_child(UI.wrap(L.t("Solo i vassalli e chi regna votano le leggi. Giurate fedeltà a un regno o conquistate un feudo."), 17, UI.MUTED))
+				return
+			v.add_child(UI.label(L.t("Leggi di %s  ·  proporre costa %d influenza (ne avete %d)") % [L.faction_name(mine) if mine != "player" else L.t(Regno.realm_name(c)), Politica.propose_cost(c), c.influence], 18, UI.BRASS))
+			for p in Politica.POLICIES:
+				var pp: String = p
+				var on := Politica.has(c, mine, p)
+				var sup := Politica.vote_support(c, mine, p, not on)
+				_row(v, "check" if on else "scroll", L.t(Politica.POLICIES[p]["name"]) + ("  ·  " + L.t("in vigore") if on else ""), L.t(Politica.POLICIES[p]["desc"]) + "  " + L.t("Consenso stimato: %d%%") % int(sup * 100.0),
+					L.t("Abolisci") if on else L.t("Proponi"), func():
+						_say(Politica.propose(c, pp))
+						_refresh(), c.influence >= Politica.propose_cost(c), 130, UI.GREEN.lightened(0.3) if on else UI.PARCH)
+		"esercito":
+			if mine == "":
+				v.add_child(UI.wrap(L.t("Per radunare un esercito serve un regno: da vassallo o da sovrano, i signori del regno rispondono alla vostra chiamata in cambio di influenza."), 17, UI.MUTED))
+				return
+			if not c.army.is_empty():
+				v.add_child(UI.label(L.t("Il vostro esercito: %d signori, %d uomini oltre ai vostri") % [c.army["lords"].size(), Politica.army_men(c)], 20, UI.BRASS))
+				v.add_child(UI.label(L.t("Coesione %d") % int(c.army["cohesion"]), 16))
+				v.add_child(UI.bar(int(c.army["cohesion"]), 100, UI.BLUE, 10))
+				var ah := UI.hbox(8)
+				ah.add_child(UI.button(L.t("Rinsalda (20 influenza)"), func():
+					_say(Politica.boost_cohesion(c))
+					_refresh(), 0, 44))
+				ah.add_child(UI.button(L.t("Sciogli l'esercito"), func():
+					Politica.disband(c)
+					_refresh(), 0, 44))
+				v.add_child(ah)
+				for pid in c.army["lords"]:
+					var p := c.party_by_id(int(pid))
+					if not p.is_empty():
+						_row(v, "knight", L.t(p["name"]), "%d %s" % [c.men(p), L.t("uomini")], "", func(): pass)
+			v.add_child(UI.section(L.t("Chiama i signori del regno (in battaglia combattono al vostro fianco)")))
+			var cands := Politica.army_candidates(c)
+			if cands.is_empty():
+				v.add_child(UI.label(L.t("Nessun signore disponibile."), 16, UI.MUTED))
+			for p in cands:
+				var pid: int = int(p["id"])
+				var cost := Politica.army_cost(c, p)
+				_row(v, "knight", L.t(p["name"]), "%d %s  ·  %d m" % [c.men(p), L.t("uomini"), int(Vector2(p["x"], p["y"]).distance_to(Vector2(c.me()["x"], c.me()["y"])))],
+					L.t("Chiama") + " %d" % cost, func():
+						_say(Politica.call_lord(c, pid))
+						_refresh(), c.influence >= cost, 130)
+
+# ================================================================ encyclopedia
+func _enciclopedia(body: Control) -> void:
+	if sub == "":
+		sub = "insediamenti"
+	var cols := _columns(body, [0])
+	var v: VBoxContainer = cols[0]
+	var top := UI.hbox(8)
+	v.add_child(top)
+	for t in [["insediamenti", "Insediamenti"], ["signori", "Signori"], ["truppe", "Truppe"], ["oggetti", "Oggetti"]]:
+		var key: String = t[0]
+		top.add_child(UI.pill(L.t(t[1]), func():
+			sub = key
+			_refresh(), key == sub, 0, 42))
+	var le := LineEdit.new()
+	le.placeholder_text = L.t("Cerca...")
+	le.text = search
+	le.custom_minimum_size = Vector2(260, 42)
+	le.text_submitted.connect(func(tx):
+		search = tx
+		_refresh())
+	le.focus_exited.connect(func():
+		if le.text != search:
+			search = le.text
+			_refresh())
+	top.add_child(le)
+	var q := search.to_lower()
+	var me := Vector2(c.me()["x"], c.me()["y"])
+	match sub:
+		"insediamenti":
+			var list := c.towns.duplicate()
+			list.sort_custom(func(a, b): return me.distance_to(Vector2(a["x"], a["y"])) < me.distance_to(Vector2(b["x"], b["y"])))
+			for t in list:
+				if q != "" and not str(t["name"]).to_lower().contains(q) and not L.faction_name(t["f"]).to_lower().contains(q):
+					continue
+				var tid: int = int(t["id"])
+				var kind := L.t("Castello") if t.get("kind", "town") == "castle" else L.t("Città")
+				var extra := ""
+				if t.has("capital") and t["f"] == t["capital"]:
+					extra = "  ·  " + L.t("capitale")
+				if str(t.get("owner", "")) != "":
+					extra += "  ·  " + L.t("signore: ") + str(t["owner"])
+				_row(v, "castle", "%s  ·  %s" % [t["name"], kind], "%s%s  ·  %s %d  ·  %d m" % [L.faction_name(t["f"]) if t["f"] != "player" else L.t("vostro"), extra, L.t("guarnigione"), int(t["garrison"]), int(me.distance_to(Vector2(t["x"], t["y"])))],
+					L.t("Vai"), func(): ws.go_to_town(tid), true, 90, DB.faction_color(t["f"]).lerp(UI.PARCH, 0.55))
+			for st in c.sites:
+				if q != "" and not str(st["name"]).to_lower().contains(q):
+					continue
+				_row(v, "tent", L.t(st["name"]), L.t(str(st["kind"]).capitalize()) + "  ·  %d m" % int(me.distance_to(Vector2(st["x"], st["y"]))), "", func(): pass)
+		"signori":
+			for p in c.parties:
+				if p["kind"] != "lord":
+					continue
+				if q != "" and not str(p["name"]).to_lower().contains(q) and not L.faction_name(p["f"]).to_lower().contains(q):
+					continue
+				var lk: Dictionary = c.lords.get(Mondo.lord_key(p), {})
+				var ltrait := L.t(Mondo.TRAIT_TXT.get(lk.get("trait", ""), "")) if lk.get("met", false) else L.t("non conosciuto")
+				var rel := int(lk.get("rel", 0))
+				var where := ""
+				var bd := 1e9
+				for t in c.towns:
+					var d := Vector2(p["x"], p["y"]).distance_to(Vector2(t["x"], t["y"]))
+					if d < bd:
+						bd = d
+						where = t["name"]
+				var title := L.t(p["name"]) + ("  ·  " + L.t("re") if p.get("king", false) else "")
+				_row(v, "crown" if p.get("king", false) else "knight", title, "%s  ·  %s  ·  %s %d  ·  %d %s  ·  %s %s" % [L.faction_name(p["f"]), ltrait, L.t("rapporto"), rel, c.men(p), L.t("uomini"), L.t("presso"), where], "", func(): pass, true, 0, DB.faction_color(p["f"]).lerp(UI.PARCH, 0.55))
+		"truppe":
+			for t in DB.UNITS:
+				if t == "guard":
+					continue
+				if q != "" and not L.unit_name(t).to_lower().contains(q):
+					continue
+				var u: Dictionary = DB.UNITS[t]
+				var up := ""
+				if Mondo.UPGRADE.has(t):
+					var names: Array = []
+					for x in Mondo.UPGRADE[t]:
+						names.append(L.unit_name(x))
+					up = "  ·  " + L.t("diventa: ") + ", ".join(names)
+				var cults: Array = []
+				for cu in DB.CULTURES:
+					if t in DB.CULTURES[cu]:
+						cults.append(cu)
+				var stars := ""
+				for k in int(u.get("tier", 1)):
+					stars += "*"
+				var line := L.t("vita %d  att %d  dif %d  danno %d  armatura %d  vel %.1f  carica %d  morale %d") % [int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"]), int(u["armor"]), float(u["spd"]), int(u["charge"]), int(u["morale"])]
+				if u.has("rng"):
+					line += "  ·  " + L.t("tiro %d a %d m") % [int(u["mdmg"]), int(u["rng"])]
+				_row(v, Glyph.for_unit(t), "%s  %s" % [L.unit_name(t), stars], line + up + "\n" + L.t("costo %d  ·  paga %d per 10 uomini") % [int(u["cost"]), int(u["upkeep"])], "", func(): pass)
+		"oggetti":
+			var ids := Armeria.ITEMS.keys()
+			ids.sort_custom(func(a, b): return int(Armeria.ITEMS[a]["p"]) < int(Armeria.ITEMS[b]["p"]))
+			for id in ids:
+				if q != "" and not L.t(Armeria.ITEMS[id]["n"]).to_lower().contains(q):
+					continue
+				_row(v, _item_glyph(id), _item_title(id), Armeria.stat_line(id) + "  ·  " + L.t("prezzo %d") % int(Armeria.ITEMS[id]["p"]), "", func(): pass)

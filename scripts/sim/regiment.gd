@@ -24,6 +24,8 @@ var tpos := Vector2.ZERO
 var tface := Vector2(0, -1)
 var width := 10                     # files
 var loose := false
+var form := "linea"                 # linea | serrata | sparsa | cerchio | quadrato | cuneo | colonna
+var ai_ctrl := false                # the player handed this platoon to the AI
 
 var order := "hold"                 # hold | move | attack | retreat
 var run := false
@@ -56,9 +58,22 @@ func spacing() -> Vector2:
 	var s := Vector2(1.05, 1.3)
 	if u["kind"] == "archer":
 		s = Vector2(1.4, 1.5)
-	if loose:
+	if loose or form == "sparsa":
 		s *= 1.7
+	elif form == "serrata":
+		s *= 0.78
 	return s
+
+## combat effects of the formation
+func form_fx() -> Dictionary:
+	match form:
+		"serrata": return {"def": 0.07, "chg": 0.9, "spd": 0.85, "miss": 1.15, "flank": false}
+		"sparsa": return {"def": -0.06, "chg": 0.8, "spd": 1.0, "miss": 0.6, "flank": false}
+		"cerchio": return {"def": 0.03, "chg": 0.5, "spd": 0.5, "miss": 1.1, "flank": true}
+		"quadrato": return {"def": 0.05, "chg": 0.6, "spd": 0.45, "miss": 1.1, "flank": true, "anti_cav": 0.15}
+		"cuneo": return {"def": -0.04, "chg": 1.35, "spd": 1.0, "miss": 1.0, "flank": false}
+		"colonna": return {"def": -0.08, "chg": 0.8, "spd": 1.15, "miss": 1.0, "flank": false}
+	return {"def": 0.0, "chg": 1.0, "spd": 1.0, "miss": 1.0, "flank": false}
 
 func default_width() -> int:
 	var n := maxi(alive, 1)
@@ -72,10 +87,24 @@ func default_width() -> int:
 	return clampi(int(ceil(n / 4.0)), 1, 40)
 
 func front_width() -> float:
-	return (mini(width, maxi(alive, 1)) - 1) * spacing().x
+	if form == "cerchio" or form == "quadrato":
+		return ring_radius() * 2.0
+	if form == "cuneo":
+		return sqrt(float(maxi(alive, 1))) * 2.0 * spacing().x
+	return (mini(_files(), maxi(alive, 1)) - 1) * spacing().x
+
+func _files() -> int:
+	if form == "colonna":
+		return 2 if u["kind"] == "cav" else 4
+	return width
+
+func ring_radius() -> float:
+	return maxf(2.0, sqrt(float(maxi(alive, 1))) * spacing().x * 0.75)
 
 func depth() -> float:
-	var ranks := int(ceil(float(maxi(alive, 1)) / maxi(1, mini(width, maxi(alive, 1)))))
+	if form == "cerchio" or form == "quadrato":
+		return ring_radius() * 2.0
+	var ranks := int(ceil(float(maxi(alive, 1)) / maxi(1, mini(_files(), maxi(alive, 1)))))
 	return (ranks - 1) * spacing().y
 
 func right() -> Vector2:
@@ -83,7 +112,40 @@ func right() -> Vector2:
 
 ## Slot of the k-th living soldier, in field coordinates, for a formation at p facing f.
 func slot(k: int, p: Vector2, f: Vector2) -> Vector2:
-	var cols := maxi(1, mini(width, maxi(alive, 1)))
+	var sp0 := spacing()
+	var rt0 := Vector2(-f.y, f.x)
+	if form == "cerchio" or form == "quadrato":
+		# rings around a centre behind the anchor, the outer ring first
+		var R := ring_radius()
+		var cen := p - f * R
+		var left := k
+		var rr := R
+		while rr >= sp0.y * 0.5:
+			var cap := maxi(4, int(TAU * rr / sp0.x))
+			if left < cap:
+				if form == "quadrato":
+					var side := 2.0 * rr
+					var d := 4.0 * side * float(left) / float(cap)
+					var q := Vector2.ZERO
+					if d < side: q = Vector2(-rr + d, -rr)
+					elif d < 2.0 * side: q = Vector2(rr, -rr + d - side)
+					elif d < 3.0 * side: q = Vector2(rr - (d - 2.0 * side), rr)
+					else: q = Vector2(-rr, rr - (d - 3.0 * side))
+					return cen + rt0 * q.x + f * q.y
+				var a := TAU * float(left) / float(cap)
+				return cen + rt0 * (cos(a) * rr) + f * (sin(a) * rr)
+			left -= cap
+			rr -= sp0.y
+		return cen
+	if form == "cuneo":
+		# rank r holds 2r+1 men, apex at the front
+		var rk := 0
+		var lf := k
+		while lf >= 2 * rk + 1:
+			lf -= 2 * rk + 1
+			rk += 1
+		return p + rt0 * ((lf - rk) * sp0.x) - f * (rk * sp0.y)
+	var cols := maxi(1, mini(_files(), maxi(alive, 1)))
 	var r := k / cols
 	var c := k % cols
 	var in_rank := cols
