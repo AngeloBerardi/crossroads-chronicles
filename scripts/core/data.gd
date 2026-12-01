@@ -37,11 +37,16 @@ const FACTIONS := {
 	"serrata": {"name":"Signoria di Serrata","culture":"south","color":Color(0.70,0.18,0.16)},
 	"lagune":  {"name":"Repubblica delle Lagune","culture":"coast","color":Color(0.15,0.55,0.50)},
 	"orsini":  {"name":"Contea dei Rovi","culture":"north","color":Color(0.45,0.30,0.55)},
+	"aurelia": {"name":"Principato d'Aurelia","culture":"south","color":Color(0.86,0.55,0.14)},
+	"ferro":   {"name":"Lega di Monteferro","culture":"north","color":Color(0.24,0.28,0.32)},
 	"bandits": {"name":"Briganti","culture":"south","color":Color(0.30,0.28,0.24)},
 }
 
-const TOWN_NAMES := ["Altamura","Borgoforte","Castelrosso","Dorvilla","Fontegrigia","Lucerna","Montalto","Pietrasanta","Rocca Nera","San Velio","Torrechiara","Valfonda","Vicolungo","Corvara","Ponte d'Oro","Acquaviva"]
-const LORD_NAMES := ["Ser Ugo","Donna Bice","Ser Lapo","Messer Guido","Ser Manno","Donna Ghita","Ser Nanni","Messer Taddeo","Ser Bindo","Donna Tessa"]
+const REALMS := ["valdor", "serrata", "lagune", "orsini", "aurelia", "ferro"]
+const KINGS := {"valdor": "Marchese Aldobrando", "serrata": "Signore Galeazzo", "lagune": "Doge Ottaviano", "orsini": "Conte Ruggero", "aurelia": "Principessa Matilde", "ferro": "Capitano generale Ezzelino"}
+const CASTLE_NAMES := ["Rocca di Sasso", "Castel Merlo", "Torre del Lupo", "Rocca Alta", "Castel Vento", "Forte Spina", "Rocca Grigia", "Castel Fosco", "Torre Bruna", "Rocca d'Aquila", "Castel Lago", "Forte Gelso", "Rocca Spaccata", "Castel Corvo", "Torre Salda", "Rocca Verde", "Castel Ferrato", "Forte del Passo"]
+const TOWN_NAMES := ["Altamura","Borgoforte","Castelrosso","Dorvilla","Fontegrigia","Lucerna","Montalto","Pietrasanta","Rocca Nera","San Velio","Torrechiara","Valfonda","Vicolungo","Corvara","Ponte d'Oro","Acquaviva","Bellaria","Campomoro","Fiumalbo","Grancia","Lago Scuro","Monterosso","Orvalle","Pescara Vecchia","Roccaforte","Serravalle","Terralba","Vallombrosa","Zara Antica","Belmonte"]
+const LORD_NAMES := ["Ser Ugo","Donna Bice","Ser Lapo","Messer Guido","Ser Manno","Donna Ghita","Ser Nanni","Messer Taddeo","Ser Bindo","Donna Tessa","Ser Corso","Messer Folco","Donna Lapa","Ser Neri","Messer Arrigo","Donna Cia","Ser Vanni","Messer Ranieri","Ser Gherardo","Donna Agnese","Ser Tano","Messer Ubaldo","Ser Bonifazio","Donna Nella"]
 
 static func unit(t: String) -> Dictionary:
 	if t == "captain":

@@ -204,32 +204,47 @@ static func _new_tourney(c: Campaign) -> void:
 static func _sites(c: Campaign) -> void:
 	c.sites = []
 	var used := {}
-	var plan := {"villaggio": 8, "monastero": 3, "locanda": 4, "rovina": 4}
 	var id := 0
+	# every town and castle has its villages around it
+	var vn: Array = SITE_NAMES["villaggio"]
+	for t in c.towns:
+		var nv := 2 if t.get("kind", "town") == "town" else 1
+		for k in nv:
+			for tries in 40:
+				var a := c.rng.randf() * TAU
+				var r := c.rng.randf_range(16.0, 30.0)
+				var x: float = t["x"] + cos(a) * r
+				var y: float = t["y"] + sin(a) * r
+				if not c.passable(x, y) or _crowded(c, x, y, 12.0):
+					continue
+				c.sites.append({"id": id, "kind": "villaggio", "name": "%s di %s" % [vn[id % vn.size()], t["name"]] if k > 0 else vn[id % vn.size()], "x": x, "y": y, "used": -99, "comp": "", "town": int(t["id"])})
+				id += 1
+				break
+	var plan := {"monastero": 6, "locanda": 8, "rovina": 7}
 	for kind in plan:
 		var names: Array = SITE_NAMES[kind]
 		for k in plan[kind]:
-			for tries in 60:
-				var x := c.rng.randf_range(15, Campaign.SIZE - 15)
-				var y := c.rng.randf_range(15, Campaign.SIZE - 15)
-				if not c.passable(x, y):
+			for tries in 80:
+				var x := c.rng.randf_range(20, Campaign.SIZE - 20)
+				var y := c.rng.randf_range(20, Campaign.SIZE - 20)
+				if not c.passable(x, y) or _crowded(c, x, y, 24.0):
 					continue
-				var ok := true
-				for t in c.towns:
-					if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 16.0:
-						ok = false
-				for s in c.sites:
-					if Vector2(s["x"], s["y"]).distance_to(Vector2(x, y)) < 14.0:
-						ok = false
-				if not ok:
-					continue
-				var site := {"id": id, "kind": kind, "name": names[k % names.size()], "x": x, "y": y, "used": -99, "comp": ""}
+				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
 				if kind == "locanda":
 					site["comp"] = _free_companion(c, used)
 					used[site["comp"]] = true
 				c.sites.append(site)
 				id += 1
 				break
+
+static func _crowded(c: Campaign, x: float, y: float, r: float) -> bool:
+	for t in c.towns:
+		if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < maxf(r, 14.0):
+			return true
+	for s in c.sites:
+		if Vector2(s["x"], s["y"]).distance_to(Vector2(x, y)) < r:
+			return true
+	return false
 
 static func _free_companion(c: Campaign, used: Dictionary) -> String:
 	var free: Array = []
@@ -500,5 +515,5 @@ static func arena_cfg(c: Campaign, rnd: int, seed: int) -> Dictionary:
 	var champ := {"hp": 10.0 * rnd, "atk": 1.5 * rnd, "def": 1.5 * rnd, "dmg": 1.5 * rnd, "armor": 1.0 * rnd}
 	return {"seed": seed, "max_per_side": 50, "arena": true, "biome": "green",
 		"armies": [{"regs": [], "captain": true, "guard": false, "faction": "player", "ai": -1},
-			{"regs": [], "captain": true, "guard": false, "faction": ["valdor", "serrata", "lagune", "orsini"][rnd % 4], "ai": 1}],
+			{"regs": [], "captain": true, "guard": false, "faction": DB.REALMS[rnd % DB.REALMS.size()], "ai": 1}],
 		"mods": [battle_mods(c), {"cap": champ}]}

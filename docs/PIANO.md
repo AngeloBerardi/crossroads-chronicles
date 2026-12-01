@@ -70,3 +70,10 @@ Un passo = una sessione = un ramo = una PR. Modello consigliato tra parentesi (S
 
 ## Fuori per ora
 Pagamenti, server, servizi a pagamento, iOS.
+
+## Patch «Regni» (mondo grande)
+- Mappa 720 m con rilievi a creste, coste frastagliate, laghi e fino a 9 fiumi che scavano la valle.
+- Sei regni (Valdora, Serrata, Lagune, Rovi, Aurelia, Monteferro) con re in campo, capitale, castelli con signore, confini colorati visibili da lontano, guerre e paci ogni 5 giorni.
+- 24 città, 14 castelli, villaggi attorno a ogni insediamento, monasteri, locande, rovine.
+- Terreno a 300×300 celle (quattro volte i poligoni), occlusione dai pendii, campi vicino alle città, strade; nebbia che si dirada allontanando la camera.
+- Restano: macchine d'assedio, difesa delle proprie città, eredi e politiche dei regni, armi a distanza del capitano, traduzioni EN delle nuove scritte.

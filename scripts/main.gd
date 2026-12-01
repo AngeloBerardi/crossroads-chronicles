@@ -176,9 +176,19 @@ func shots(dir: String) -> void:
 	b.dist = 22.0
 	await tree.create_timer(1.0).timeout
 	await snap.call("battle_close")
+	var t0 := Time.get_ticks_msec()
 	Game.new_campaign()
+	print("world built in ", Time.get_ticks_msec() - t0, " ms")
 	await tree.create_timer(2.0).timeout
 	await snap.call("world")
+	Game.screen.dist = 560.0
+	Game.screen.follow = false
+	Game.screen.pivot = Vector3(360, 0, 380)
+	await tree.create_timer(1.0).timeout
+	await snap.call("world_far")
+	Game.screen.dist = 95.0
+	Game.screen.follow = true
+	await tree.create_timer(1.0).timeout
 	Game.screen._open_town(0)
 	await tree.create_timer(0.5).timeout
 	await snap.call("town")
