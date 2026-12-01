@@ -34,6 +34,7 @@ var flag_cache := {}
 var world3d: Node3D
 var names: Control
 var goal_site := -1
+var goal_party := -1
 var site_nodes := {}
 var food_lbl: Label
 var lvl_lbl: Label
@@ -363,8 +364,8 @@ func _party_node(p: Dictionary) -> Node3D:
 	var n := Node3D.new()
 	var col := DB.faction_color(p["f"])
 	var fig := MeshInstance3D.new()
-	var kind := "captain" if p["kind"] == "player" else ("knight" if p["kind"] == "lord" else "sword")
-	fig.mesh = _tinted(MeshKit.soldier(kind), col)
+	var kind := "captain" if p["kind"] == "player" else ("knight" if p["kind"] == "lord" else ("militia" if p["kind"] == "villagers" else "sword"))
+	fig.mesh = _tinted(MeshKit.cart() if p["kind"] == "caravan" else MeshKit.soldier(kind), col)
 	fig.scale = Vector3.ONE * 3.2
 	n.add_child(fig)
 	var fl := MeshInstance3D.new()
@@ -416,6 +417,17 @@ func _process(delta: float) -> void:
 		elif not moving and goal_site >= 0 and not camping:
 			_open_site(goal_site)
 			goal_site = -1
+	# catching up with a party you are following: talk to it
+	if goal_party >= 0 and modal == null:
+		var gp := c.party_by_id(goal_party)
+		if gp.is_empty():
+			goal_party = -1
+		else:
+			c.move_to(gp["x"], gp["y"])
+			if Vector2(m["x"], m["y"]).distance_to(Vector2(gp["x"], gp["y"])) < 5.5:
+				goal_party = -1
+				c.move_to(m["x"], m["y"])
+				_talk(int(gp["id"]))
 	# sync nodes
 	var seen := {}
 	for p in c.parties:
@@ -659,9 +671,11 @@ func _tap(screen: Vector2) -> void:
 				goal_town = -1
 			Sfx.play("order")
 			return
+	goal_party = -1
 	for q in c.parties:
 		if q["kind"] != "player" and Vector2(q["x"], q["y"]).distance_to(p) < 5.0:
 			c.move_to(q["x"], q["y"])
+			goal_party = int(q["id"])
 			Sfx.play("order")
 			return
 	if c.passable(p.x, p.y):
@@ -722,6 +736,7 @@ func _on_encounter(pid: int) -> void:
 	var l := UI.label(txt, 18, Color(UI.PARCH, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(l)
+	v.add_child(UI.button(L.t("Parla"), func(): _talk(pid)))
 	v.add_child(UI.primary(L.t("Schierati e combatti"), func():
 		_close()
 		Game.save_campaign()
@@ -788,7 +803,10 @@ func _open_town(tid: int, tab := "reclute") -> void:
 			Game.start_battle(c.siege_cfg(tid, Settings.max_per_side), "campaign")))
 		v.add_child(UI.button(L.t("Vai via"), _close))
 		return
-	var tabs := [["reclute", "Reclute"], ["mercato", "Mercato"], ["bottega", "Bottega"], ["condotta", "Condotta"]]
+	var tabs := [["reclute", "Reclute"], ["mercato", "Mercato"], ["bottega", "Bottega"], ["incarichi", "Incarichi"], ["condotta", "Condotta"]]
+	if not c.prisoners.is_empty():
+		tabs.insert(1, ["prigionieri", "Prigionieri"])
+	Mondo.progress(c, "town", tid)
 	if int(t.get("tourney", 0)) >= c.day():
 		tabs.insert(3, ["torneo", "Torneo"])
 	if own:
@@ -835,6 +853,20 @@ func _open_town(tid: int, tab := "reclute") -> void:
 					_open_town(tid, "mercato"), 70, 46))
 				v.add_child(h)
 		"bottega":
+			var has_ws := c.workshops.filter(func(w): return int(w["town"]) == tid)
+			if has_ws.is_empty():
+				var best := "vino"
+				var bp := 0
+				for g in t["prices"]:
+					if int(t["prices"][g]) > bp:
+						bp = int(t["prices"][g])
+						best = g
+				var bg: String = best
+				_row(v, "coin", L.t("Apri una bottega di %s (rende circa %d al giorno)") % [L.t(best.capitalize()), Mondo.workshop_income(t, best)], "%d" % Mondo.WORKSHOP_COST, func():
+					_say(Mondo.buy_workshop(c, tid, bg))
+					_open_town(tid, "bottega"), c.gold >= Mondo.WORKSHOP_COST, 120)
+			else:
+				v.add_child(UI.label(L.t("La vostra bottega di %s rende %d fiorini al giorno.") % [L.t(str(has_ws[0]["good"]).capitalize()), Mondo.workshop_income(t, has_ws[0]["good"])], 20, UI.BRASS))
 			v.add_child(UI.label(L.t("L'equipaggiamento del capitano conta nei duelli, nei tornei e in mischia."), 18, Color(UI.PARCH, 0.8)))
 			for slot in Cronache.EQUIP:
 				var items: Array = Cronache.EQUIP[slot]
@@ -882,6 +914,33 @@ func _open_town(tid: int, tab := "reclute") -> void:
 						_open_town(tid, "condotta")))
 			else:
 				v.add_child(UI.label(L.t("Sei già sotto condotta con %s.") % L.faction_name(c.contract["f"]), 20))
+		"prigionieri":
+			var txt := ""
+			for k in c.prisoners:
+				txt += "%s %d   " % [L.unit_name(k), int(c.prisoners[k])]
+			var pl := UI.label(txt, 20)
+			pl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			v.add_child(pl)
+			var rv := Mondo.ransom_value(c)
+			_row(v, "coin", L.t("Vendi i prigionieri al mercante di riscatti"), "%d" % rv, func():
+				_toast(L.t("Incassate %d fiorini.") % Mondo.sell_prisoners(c))
+				_open_town(tid, "reclute"), true, 140)
+			_row(v, "people", L.t("Offri ai prigionieri di passare con voi"), L.t("Arruola"), func():
+				_say(Mondo.recruit_prisoners(c))
+				_open_town(tid, "prigionieri" if not c.prisoners.is_empty() else "reclute"), true, 140)
+		"incarichi":
+			var q := Mondo.town_quest(c, tid)
+			var mine := c.quests.filter(func(x): return int(x["town"]) == tid)
+			if not mine.is_empty():
+				v.add_child(UI.label(L.t("In corso: ") + L.t(mine[0]["title"]) + "  ·  " + L.t("entro il giorno %d") % int(mine[0]["until"]), 20))
+			elif q.is_empty():
+				v.add_child(UI.label(L.t("I notabili non hanno nulla per voi, oggi."), 20))
+			else:
+				v.add_child(UI.label(L.t(q["title"]), 22, UI.BRASS))
+				v.add_child(UI.label(L.t("Ricompensa: %d fiorini  ·  tempo: %d giorni") % [int(q["reward"]), int(q["days"])], 20))
+				v.add_child(UI.button(L.t("Accetta l'incarico"), func():
+					Mondo.accept(c, q)
+					_open_town(tid, "incarichi")))
 		"feudo":
 			v.add_child(UI.label(L.t("Rendita: %d fiorini al giorno.") % Cronache.rent(t), 20))
 			_row(v, "hold", L.t("Rinforza la guarnigione (+40 uomini)"), "200", func():
@@ -1010,6 +1069,15 @@ func _company(tab := "reparti") -> void:
 				_row(v, Glyph.for_unit(r["type"]), "%s  ·  %d  %s" % [L.unit_name(r["type"]), int(r["men"]), stars], L.t("Congeda"), func():
 					c.dismiss(idx)
 					_company("reparti"), true, 140)
+				if Mondo.can_promote(r):
+					for to in Mondo.UPGRADE[r["type"]]:
+						var tt: String = to
+						var pc := Mondo.promote_cost(r, to)
+						_row(v, "", "      " + L.t("Promuovi a %s") % L.unit_name(to), "%d" % pc, func():
+							_say(Mondo.promote(c, idx, tt))
+							_company("reparti"), c.gold >= pc, 140)
+			if not c.prisoners.is_empty():
+				v.add_child(UI.label(L.t("Prigionieri al seguito: %d (si vendono o si arruolano in città)") % Mondo.prisoner_count(c), 19, Color(UI.PARCH, 0.85)))
 		"capitano":
 			var h: Dictionary = c.hero
 			v.add_child(UI.label("%s  ·  %s %d  ·  %s %d" % [h["name"], L.t("livello"), int(h["lvl"]), L.t("fama"), c.renown], 24, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
@@ -1054,8 +1122,22 @@ func _upkeep() -> int:
 
 func _chronicle(tab := "cronaca") -> void:
 	var v := _modal(L.t("Cronaca"), 760)
-	_tabs(v, [["cronaca", "Cronaca"], ["regni", "Regni"]], tab, func(k): _chronicle(k))
-	if tab == "cronaca":
+	_tabs(v, [["cronaca", "Cronaca"], ["incarichi", "Incarichi"], ["signori", "Signori"], ["regni", "Regni"]], tab, func(k): _chronicle(k))
+	if tab == "incarichi":
+		if c.quests.is_empty():
+			v.add_child(UI.label(L.t("Nessun incarico. Chiedi nelle città e ai signori."), 20))
+		for q in c.quests:
+			_row(v, "flag", "%s\n%s %d  ·  %s %d" % [L.t(q["title"]), L.t("ricompensa"), int(q["reward"]), L.t("entro il giorno"), int(q["until"])], "", func(): pass)
+	elif tab == "signori":
+		for k in c.lords:
+			var lk: Dictionary = c.lords[k]
+			if not lk.get("met", false):
+				continue
+			var nm: PackedStringArray = k.split("|")
+			_row(v, "knight", "%s  ·  %s  ·  %s  ·  %s %d" % [nm[0], L.faction_name(nm[1]), L.t(Mondo.TRAIT_TXT[lk["trait"]]), L.t("rapporto"), int(lk["rel"])], "", func(): pass)
+		if c.lords.values().filter(func(x): return x.get("met", false)).is_empty():
+			v.add_child(UI.label(L.t("Non avete ancora parlato con nessun signore. Raggiungili sulla mappa."), 20))
+	elif tab == "cronaca":
 		var notes: Array = c.chron.duplicate()
 		notes.reverse()
 		for n in notes:
@@ -1063,6 +1145,8 @@ func _chronicle(tab := "cronaca") -> void:
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD
 			v.add_child(l)
 	else:
+		if c.vassal_of != "":
+			v.add_child(UI.label(L.t("Siete vassallo di %s.") % L.faction_name(c.vassal_of), 22, UI.BRASS))
 		var mine := c.towns.filter(func(t): return t["f"] == "player").size()
 		if mine > 0:
 			v.add_child(UI.label(L.t("I tuoi feudi: %d città") % mine, 22, UI.BRASS))
@@ -1098,3 +1182,87 @@ func _menu() -> void:
 		Game.save_campaign()
 		Game.goto("menu")))
 	v.add_child(UI.primary(L.t("Riprendi"), _close))
+
+
+# ---------------------------------------------------------------- talking
+func _talk(pid: int, say := "") -> void:
+	var p := c.party_by_id(pid)
+	if p.is_empty():
+		_close()
+		return
+	var title := L.t(p["name"])
+	if p["kind"] == "lord":
+		var lk := Mondo.meet(c, p)
+		title += "  ·  " + L.faction_name(p["f"])
+	var v := _modal(title, 760)
+	if p["kind"] == "lord":
+		var lk := Mondo.meet(c, p)
+		v.add_child(UI.label(L.t(Mondo.TRAIT_TXT[lk["trait"]]) + "  ·  " + L.t("rapporto") + " %d" % int(lk["rel"]), 18, Color(UI.PARCH, 0.8), HORIZONTAL_ALIGNMENT_CENTER))
+	var line := say if say != "" else Mondo.greeting(c, p)
+	var q := UI.label("«" + L.t(line) + "»", 22, UI.PARCH)
+	q.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(q)
+	for o in Mondo.talk_options(c, p):
+		var key: String = o[0]
+		var cb := func():
+			var r := Mondo.talk(c, p, key)
+			if r.get("war", false):
+				c.rep[p["f"]] = mini(int(c.rep.get(p["f"], 0)), -30)
+			if r.get("battle", false):
+				_close()
+				_battle_with(pid, L.t(r["say"]))
+				return
+			if r.get("trade", false):
+				_trade_with(pid)
+				return
+			if r.get("flee", false) or r.get("end", false):
+				c.parties = c.parties.filter(func(x): return not x.get("gone", false))
+				if r.get("flee", false):
+					var e := c.party_by_id(pid)
+					if not e.is_empty():
+						var aw := c._land_near(e["x"], e["y"], 25.0)
+						e["tx"] = aw.x
+						e["ty"] = aw.y
+					c.pending = -1
+				_close()
+				_toast(L.t(r["say"]))
+				Game.save_campaign()
+				return
+			_talk(pid, r["say"])
+		v.add_child(UI.button(L.t(o[1]), cb, 0, 54))
+
+func _battle_with(pid: int, line: String) -> void:
+	var v := _modal(L.t("Battaglia!"), 600)
+	var q := UI.label("«" + line + "»", 22)
+	q.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(q)
+	v.add_child(UI.primary(L.t("Schierati e combatti"), func():
+		_close()
+		Game.save_campaign()
+		Game.start_battle(c.battle_cfg(pid, Settings.max_per_side), "campaign")))
+	v.add_child(UI.button(L.t("Lascia fare ai capitani"), func():
+		var res := c.autoresolve(pid)
+		c.apply_battle(pid, res)
+		Game.save_campaign()
+		_close()
+		_toast(Game.note_text(c.chron[-1]))))
+
+func _trade_with(pid: int) -> void:
+	var p := c.party_by_id(pid)
+	var v := _modal(L.t("Commercio"), 700)
+	var g: String = p.get("good", "grano")
+	var price := int(Cronache.GOODS[g]["base"] * (0.8 if Cronache.has(c, "trade") else 0.95))
+	v.add_child(UI.label(L.t("Portano %s. Prezzo: %d il carico.") % [L.t(g.capitalize()), price], 20))
+	_row(v, "coin", L.t("Compra 5 carichi"), "%d" % (price * 5), func():
+		if c.gold >= price * 5 and Cronache.cargo_count(c) + 5 <= Cronache.capacity(c):
+			c.gold -= price * 5
+			c.cargo[g] = int(c.cargo.get(g, 0)) + 5
+		else:
+			_toast(L.t("Non è possibile adesso."))
+		_trade_with(pid), c.gold >= price * 5, 120)
+	if p["kind"] == "villagers":
+		_row(v, "food", L.t("Compra 20 viveri"), "16", func():
+			if not Cronache.buy_food(c, 20, 0.8):
+				_toast(L.t("Oro insufficiente."))
+			_trade_with(pid), c.gold >= 16, 120)
+	v.add_child(UI.primary(L.t("Chiudi"), _close))
