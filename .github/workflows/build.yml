@@ -42,8 +42,10 @@ jobs:
       - name: Setup
         run: |
           mkdir -v -p ~/.local/share/godot/export_templates/ ~/.config/
-          cp -r /root/.config/godot ~/.config/godot || true
-          cp -r /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable || true
+          cp -r /root/.config/godot ~/.config/godot
+          ls ~/.config/godot
+          cp -r /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/
+          ls ~/.local/share/godot/export_templates/
       - name: Build APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE }}

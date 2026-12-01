@@ -10,7 +10,6 @@ var view: BattleView
 var svc: SubViewportContainer
 var svp: SubViewport
 var cam: Camera3D
-var outline: MeshInstance3D
 var acc := 0.0
 var speed := 1.0
 var paused := false
@@ -19,8 +18,8 @@ var paused := false
 var pivot := Vector3(120, 0, 200)
 var yaw := 0.0
 var dist := 70.0
-const DIST_MIN := 12.0
-const DIST_MAX := 170.0
+const DIST_MIN := 18.0
+const DIST_MAX := 240.0
 
 # input
 var touches := {}
@@ -56,6 +55,8 @@ var pause_btn: Button
 var toast: Label
 var toast_t := 0.0
 var clash_t := 0.0
+var tags: Control
+var tag_pos := {}        # reg id -> screen position of its tag
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -66,9 +67,9 @@ func _ready() -> void:
 	sim.event.connect(_on_event)
 	_build_world()
 	_build_hud()
-	pivot = Vector3(sim.W * 0.5, 0, sim.H - 48)
+	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
 	yaw = 0.0
-	dist = 72.0
+	dist = 105.0
 	_cam_update()
 	Sfx.music("battle")
 
@@ -92,22 +93,10 @@ func _build_world() -> void:
 	svp.add_child(view)
 	view.build(sim)
 	cam = Camera3D.new()
-	cam.fov = 50.0
-	cam.far = 900.0
+	cam.fov = 34.0
+	cam.far = 1200.0
 	svp.add_child(cam)
 	cam.current = true
-	if Settings.outline and RenderingServer.get_current_rendering_method() != "gl_compatibility":
-		outline = MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(1, 1)
-		outline.mesh = q
-		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/outline.gdshader")
-		outline.material_override = m
-		outline.extra_cull_margin = 16384.0
-		outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cam.add_child(outline)
-		outline.position = Vector3(0, 0, -1)
 
 func _cam_update() -> void:
 	if sim.direct and sim.captain_reg[0] >= 0 and not sim.captain_dead[0]:
@@ -119,12 +108,12 @@ func _cam_update() -> void:
 		if joy_vec.length() > 0.2:
 			var want := atan2(hd.x, hd.y)
 			yaw = lerp_angle(yaw, want, 0.04)
-		dist = lerpf(dist, 16.0, 0.1)
+		dist = lerpf(dist, 26.0, 0.1)
 	pivot.x = clampf(pivot.x, -20, sim.W + 20)
 	pivot.z = clampf(pivot.z, -20, sim.H + 20)
 	pivot.y = sim.terrain.height(clampf(pivot.x, 0, sim.W), clampf(pivot.z, 0, sim.H))
 	var k := (dist - DIST_MIN) / (DIST_MAX - DIST_MIN)
-	var pitch := deg_to_rad(lerpf(18.0, 58.0, k))
+	var pitch := deg_to_rad(lerpf(26.0, 60.0, k))
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.position = pivot + off + Vector3(0, 2.0, 0)
 	var gh := sim.terrain.height(clampf(cam.position.x, 0, sim.W), clampf(cam.position.z, 0, sim.H))
@@ -205,6 +194,11 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.gui_input.connect(_on_field_input)
 	add_child(hud)
+	tags = Control.new()
+	tags.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tags.draw.connect(_draw_tags)
+	hud.add_child(tags)
 	# top bar
 	var top := UI.hbox(8)
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -368,8 +362,52 @@ func _draw_balance() -> void:
 	balance.draw_rect(Rect2(2 + (r.size.x - 4) * k, 2, (r.size.x - 4) * (1.0 - k), r.size.y - 4), view.soldier_mat.get_shader_parameter("team1"))
 	balance.draw_rect(r, UI.BRASS_D, false, 2.0)
 
+## A small standard above every platoon: team colour, troop icon, morale; selected ones in brass.
+func _draw_tags() -> void:
+	tag_pos.clear()
+	var f := get_theme_default_font()
+	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
+	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
+	for r in sim.regs:
+		if r.alive <= 0 or r.mstate == Regiment.M.GONE:
+			continue
+		var c := view.centroid(r)
+		var w := view.world(c.x, c.y) + Vector3(0, 6.5 if not r.captain else 4.5, 0)
+		if cam.is_position_behind(w):
+			continue
+		var p := cam.unproject_position(w) * float(svc.stretch_shrink)
+		tag_pos[r.id] = p
+		var big := sel.has(r.id)
+		var s := 34.0 if dist < 140.0 else 26.0
+		var rect := Rect2(p - Vector2(s * 0.5, s), Vector2(s, s))
+		var team := c0 if r.side == 0 else c1
+		var border := UI.BRASS if big else Color(0.1, 0.07, 0.05)
+		if r.mstate == Regiment.M.ROUTING:
+			border = UI.RED if (Time.get_ticks_msec() / 250) % 2 == 0 else Color(0.1, 0.07, 0.05)
+		tags.draw_rect(rect.grow(2.0 if big else 1.0), border)
+		tags.draw_rect(rect, team.darkened(0.15))
+		Glyph.paint(tags, "captain" if r.captain else Glyph.for_unit(r.type), rect.position + Vector2(4, 4), s - 8, UI.PARCH)
+		# pennant point
+		tags.draw_colored_polygon(PackedVector2Array([rect.position + Vector2(0, s), rect.position + Vector2(s, s), p + Vector2(0, 7)]), border)
+		var m := clampf(r.morale / maxf(1.0, float(r.u["morale"]) + r.xp * 4), 0.0, 1.0)
+		var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)
+		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s, 4)), Color(0, 0, 0, 0.6))
+		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s * m, 4)), mc)
+		if big and r.side == 0:
+			var men := str(int(round(r.alive * r.ratio)))
+			tags.draw_string_outline(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
+			tags.draw_string(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UI.PARCH)
+
+func _tag_at(screen: Vector2) -> int:
+	for id in tag_pos:
+		var p: Vector2 = tag_pos[id]
+		if Rect2(p - Vector2(22, 40), Vector2(44, 46)).has_point(screen):
+			return id
+	return -1
+
 func _hud_update(delta: float) -> void:
 	balance.queue_redraw()
+	tags.queue_redraw()
 	var secs := sim.tick / 10
 	top_time.text = "%d:%02d" % [secs / 60, secs % 60]
 	if sim.phase == "deploy":
@@ -495,7 +533,7 @@ func _set_direct(on: bool) -> void:
 	cards_box.get_parent().visible = not on
 	fan.visible = false
 	if not on:
-		dist = 70.0
+		dist = 100.0
 		joy_vec = Vector2.ZERO
 
 func _on_joy(e: InputEvent) -> void:
@@ -639,7 +677,11 @@ func _tap(screen: Vector2) -> void:
 	if sim.direct:
 		return
 	var p := _field_point(screen)
-	var on := _reg_at(p)
+	var on := _tag_at(screen)
+	if on < 0:
+		on = _reg_at(p)
+	if on >= 0 and sim.regs[on].captain:
+		on = -1
 	if on >= 0:
 		var r: Regiment = sim.regs[on]
 		if r.side == 0:
