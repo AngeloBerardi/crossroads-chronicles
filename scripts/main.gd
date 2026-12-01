@@ -1,0 +1,109 @@
+extends Control
+## Root: holds the current screen. Screens are plain Controls built in code.
+
+func _ready() -> void:
+	Game.main = self
+	get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	Game.goto("menu")
+	if "--smoke" in OS.get_cmdline_user_args():
+		smoke()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			shots(a.substr(8))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if Game.screen and Game.screen.has_method("back"):
+			Game.screen.back()
+		else:
+			Game.goto("menu")
+
+## `godot --headless --path . -- --smoke`: walks through every screen (used by CI)
+func smoke() -> void:
+	var tree := get_tree()
+	print("smoke: quick")
+	Game.goto("quick")
+	await tree.create_timer(0.3).timeout
+	Game.screen._go()
+	await tree.create_timer(0.3).timeout
+	print("smoke: battle deploy")
+	var b = Game.screen
+	b._on_card(-1)
+	b._start()
+	b.speed = 4.0
+	await tree.create_timer(3.0).timeout
+	b._set_direct(true)
+	b.joy_vec = Vector2(0, -1)
+	await tree.create_timer(1.0).timeout
+	b._set_direct(false)
+	print("smoke: battle ticks ", b.sim.tick)
+	b._show_end()
+	Game.battle_finished(b.sim.results())
+	await tree.create_timer(0.3).timeout
+	print("smoke: campaign")
+	Game.new_campaign()
+	await tree.create_timer(0.5).timeout
+	var w = Game.screen
+	var c: Campaign = Game.campaign
+	w._open_town(0)
+	w._company()
+	w._chronicle()
+	w._close()
+	c.move_to(c.towns[1]["x"], c.towns[1]["y"])
+	for k in 60:
+		c.advance(1.0)
+	var enemy := -1
+	for p in c.parties:
+		if p["kind"] == "bandit":
+			enemy = p["id"]
+	if enemy >= 0:
+		w._on_encounter(enemy)
+		await tree.create_timer(0.2).timeout
+		Game.start_battle(c.battle_cfg(enemy, 200), "campaign")
+		await tree.create_timer(0.5).timeout
+		var bs = Game.screen
+		bs._start()
+		bs.speed = 4.0
+		await tree.create_timer(2.0).timeout
+		Game.battle_finished(bs.sim.results())
+		await tree.create_timer(0.5).timeout
+	Game.goto("settings")
+	await tree.create_timer(0.3).timeout
+	Game.goto("menu")
+	await tree.create_timer(0.5).timeout
+	print("smoke: done")
+	tree.quit()
+
+## `-- --shots=DIR`: screenshots of the main screens (for reviewing the look)
+func shots(dir: String) -> void:
+	var tree := get_tree()
+	var snap := func(n: String):
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir + "/" + n + ".png")
+		print("shot ", n)
+	await tree.create_timer(2.5).timeout
+	await snap.call("menu")
+	Game.goto("quick")
+	await tree.create_timer(0.5).timeout
+	Game.screen._go()
+	await tree.create_timer(1.5).timeout
+	var b = Game.screen
+	b._on_card(-1)
+	await snap.call("deploy")
+	b._start()
+	b.speed = 2.0
+	await tree.create_timer(9.0).timeout
+	b.dist = 45.0
+	b.pivot = Vector3(120, 0, 130)
+	await tree.create_timer(6.0).timeout
+	await snap.call("battle")
+	b.dist = 22.0
+	await tree.create_timer(1.0).timeout
+	await snap.call("battle_close")
+	Game.new_campaign()
+	await tree.create_timer(2.0).timeout
+	await snap.call("world")
+	Game.screen._open_town(0)
+	await tree.create_timer(0.5).timeout
+	await snap.call("town")
+	tree.quit()

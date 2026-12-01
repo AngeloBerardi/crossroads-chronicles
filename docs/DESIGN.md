@@ -1,0 +1,34 @@
+# Progetto: perché è fatto così
+
+## Da dove viene
+La Compagnia di ventura della Taverna (web, three.js r128, ogni soldato un agente, il giocatore guidava il capitano) non poteva diventare una battaglia a plotoni: il modello era sbagliato, non la potenza. Qui si riparte con un motore nativo (Godot 4.5) e un modello a **plotoni**.
+
+## Battaglia (`BattleSim`)
+- Passo fisso di 0,1 s, seme: stessa partenza, stessa battaglia (prove ripetibili; base per la co-op con un telefono che fa da oste).
+- **Plotone** (`Regiment`): ancora (centro della prima fila), fronte, file (`width`), ranghi; ogni soldato ha un posto (`slot`) e lo raggiunge. I posti si ricompattano quando cadono gli uomini.
+- **Scala**: `max_per_side` nelle impostazioni. Se gli uomini sono di più, ogni figura vale `ratio` uomini; perdite e premi tornano in uomini veri.
+- **Mischia** figura contro figura: colpo ogni 1,2–2 s, probabilità da attacco/difesa, **fianco +12%, spalle +25%**, carica (bonus che si spegne contro picche e lance di fronte), altura ±7%, fatica, morale. Le cariche forti respingono.
+- **Tiro**: salve con ricarica e frecce contate; la probabilità dipende da densità, distanza, bosco (copertura), formazione larga, armatura meno perforazione, altura.
+- **Morale** per plotone: cala per le perdite (più in fretta quando il plotone è già decimato), per i colpi sul fianco e alle spalle, per gli amici in rotta, per la morte del capitano; risale lontano dalla mischia e vicino al capitano (aura +10). Sotto 28 vacilla, sotto 10 va in rotta; può riprendersi.
+- **Capitano**: figura unica con guardia. In «comando diretto» si guida col joystick; il grido (ogni 40 s) rianima i plotoni vicini.
+- **Fine**: un lato senza plotoni attivi, oppure 70 s senza sangue dopo i primi 150 s, oppure 15 minuti.
+
+## Generale nemico (`AiGeneral`)
+| Livello | Nome | Cosa fa |
+|---|---|---|
+| 0 | Recluta | tutti alla carica |
+| 1 | Capitano | linea, arcieri che arretrano dietro i fanti, cavalli sui fianchi, risposta ai cavalli nemici |
+| 2 | Veterano | prende l'altura, tiene una riserva, martello e incudine (i cavalli aspettano che i fanti nemici siano impegnati), sceglie i bersagli (vacillanti, impegnati, tiratori) |
+| 3 | Maestro di guerra | in più caccia il capitano scoperto |
+Misurato dai test: a truppe pari il Veterano batte la Recluta in 5 casi su 6 o più.
+
+## Resa
+- Mondo 3D in un `SubViewport` a risoluzione ridotta (`pixel_scale`) ingrandito senza filtro: pixel netti. Contorni da profondità (`outline.gdshader`, solo renderer Mobile/Forward+).
+- Soldati: `MultiMesh` per tipo di modello, modelli a blocchi (`MeshKit`), animazione nello shader (passo, affondo, corsa), colore della squadra al posto del magenta. Caduti a terra. Niente file di modelli: tutto in codice.
+- Bandiere per plotone, anelli di selezione, frecce in arco, anteprima della linea (quadratini dove staranno gli uomini).
+
+## Comandi (telefono)
+Tocco su un plotone = selezione; tocco sul campo = marcia; trascinare con selezione = **disegnare la linea** (lunghezza = fronte, verso = avanti); tocco su un nemico = attacco. Due dita: spostare, avvicinare, ruotare. Medaglione sinistro = ordini a ventaglio (Carica, Tieni, Corsa, Larga, Tiro libero, Ripiega); medaglione destro = capitano in persona.
+
+## Campagna (`Campaign`)
+Mappa 360×360 da rumore con mari e monti, 14 città divise tra 4 regni, signori che pattugliano e assediano, briganti, guerre e paci ogni 9 giorni. La compagnia vive di paghe giornaliere: senza oro diserta. Le **condotte** (contratti) rendono ogni giorno e per ogni nemico battuto, e decidono chi ti è nemico. Scontri tra eserciti del computer risolti al volo; i tuoi sul campo, oppure «lascia fare ai capitani» (simulazione senza grafica).

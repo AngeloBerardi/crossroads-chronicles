@@ -1,0 +1,392 @@
+class_name BattleView
+extends Node3D
+## Draws a BattleSim: terrain, woods, every soldier (MultiMesh, animated on the GPU), banners, arrows,
+## order previews. It never changes the sim.
+
+const MESHES := ["sword", "spear", "pike", "archer", "cav", "knight", "captain"]
+
+var sim: BattleSim
+var mm := {}                 # mesh kind -> MultiMeshInstance3D
+var slot_of := PackedInt32Array()   # soldier -> slot in its multimesh
+var kind_of := PackedStringArray()  # soldier -> mesh kind
+var bufs := {}               # mesh kind -> PackedFloat32Array (20 floats each: transform, colour, custom)
+var counts := {}
+var px := PackedFloat32Array()      # previous tick positions (interpolation)
+var py := PackedFloat32Array()
+var phase := PackedFloat32Array()
+var banners: Array = []      # per regiment Node3D
+var rings: Array = []
+var arrows: MultiMeshInstance3D
+var ghost: MeshInstance3D
+var ground: MeshInstance3D
+var ground_mat: ShaderMaterial
+var soldier_mat: ShaderMaterial
+var selected := {}           # reg id -> true
+var sun: DirectionalLight3D
+
+func build(p_sim: BattleSim) -> void:
+	sim = p_sim
+	_environment()
+	_terrain()
+	soldier_mat = ShaderMaterial.new()
+	soldier_mat.shader = load("res://shaders/soldier.gdshader")
+	soldier_mat.set_shader_parameter("team0", DB.faction_color(sim.factions[0]))
+	var c1 := DB.faction_color(sim.factions[1])
+	if c1.is_equal_approx(DB.faction_color(sim.factions[0])):
+		c1 = Color(0.7, 0.18, 0.16)
+	soldier_mat.set_shader_parameter("team1", c1)
+	slot_of.resize(sim.n)
+	kind_of.resize(sim.n)
+	phase.resize(sim.n)
+	for k in MESHES:
+		counts[k] = 0
+	for i in sim.n:
+		var r: Regiment = sim.regs[sim.sreg[i]]
+		var k: String = r.u["mesh"]
+		kind_of[i] = k
+		slot_of[i] = counts[k]
+		counts[k] += 1
+		phase[i] = fmod(i * 0.6180339, 1.0)
+	for k in MESHES:
+		if counts[k] == 0:
+			continue
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true   # white: some renderers multiply COLOR by the instance colour
+		m.mesh = MeshKit.soldier(k)
+		m.instance_count = counts[k]
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = soldier_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 400.0
+		add_child(mi)
+		mm[k] = mi
+		var b := PackedFloat32Array()
+		b.resize(counts[k] * 20)
+		for q in counts[k]:
+			for z in 4:
+				b[q * 20 + 12 + z] = 1.0
+		bufs[k] = b
+	# banners and selection rings
+	var flags := [_tinted_flag(0), _tinted_flag(1)]
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 2.6
+	ring_mesh.outer_radius = 3.0
+	ring_mesh.rings = 16
+	ring_mesh.ring_segments = 4
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.albedo_color = Color(0.95, 0.8, 0.35)
+	for r in sim.regs:
+		var b := MeshInstance3D.new()
+		b.mesh = flags[r.side]
+		b.scale = Vector3.ONE * 1.7
+		b.visible = not r.captain
+		add_child(b)
+		banners.append(b)
+		var ring := MeshInstance3D.new()
+		ring.mesh = ring_mesh
+		ring.material_override = ring_mat
+		ring.visible = false
+		add_child(ring)
+		rings.append(ring)
+	# arrows
+	var am := MultiMesh.new()
+	am.transform_format = MultiMesh.TRANSFORM_3D
+	am.mesh = MeshKit.arrow()
+	am.instance_count = 900
+	am.visible_instance_count = 0
+	arrows = MultiMeshInstance3D.new()
+	arrows.multimesh = am
+	arrows.extra_cull_margin = 400.0
+	var amat := StandardMaterial3D.new()
+	amat.vertex_color_use_as_albedo = true
+	arrows.material_override = amat
+	add_child(arrows)
+	# order preview
+	ghost = MeshInstance3D.new()
+	ghost.mesh = ImmediateMesh.new()
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.vertex_color_use_as_albedo = true
+	gm.no_depth_test = true
+	ghost.material_override = gm
+	add_child(ghost)
+	snapshot()
+
+func _tinted_flag(side: int) -> ArrayMesh:
+	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
+	var src := MeshKit.flag()
+	var arr := src.surface_get_arrays(0)
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	for k in cols.size():
+		var c := cols[k]
+		if c.r > 0.9 and c.g < 0.1 and c.b > 0.9:
+			cols[k] = col
+	arr[Mesh.ARRAY_COLOR] = cols
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	m.surface_set_material(0, mat)
+	return m
+
+func _environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.38, 0.55, 0.78)
+	sm.sky_horizon_color = Color(0.7, 0.72, 0.68)
+	sm.ground_horizon_color = Color(0.6, 0.58, 0.5)
+	sm.ground_bottom_color = Color(0.3, 0.3, 0.25)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.8, 0.78, 0.7)
+	env.fog_density = 0.0006
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -35, 0)
+	sun.light_color = Color(1.0, 0.92, 0.78)
+	sun.light_energy = 1.25
+	sun.shadow_enabled = Settings.shadows
+	sun.directional_shadow_max_distance = 160.0
+	add_child(sun)
+
+func _terrain() -> void:
+	var t := sim.terrain
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var N := BattleTerrain.N
+	var margin := 60.0
+	# a wider skirt around the field so the horizon is not empty
+	var ext := N + 8
+	var cols := PackedColorArray()
+	var verts := PackedVector3Array()
+	for j in ext:
+		for i in ext:
+			var x := (i - 4) * t.w / (N - 1)
+			var y := (j - 4) * t.h / (N - 1)
+			var hv := t.height(clampf(x, 0, t.w), clampf(y, 0, t.h))
+			var out := x < 0 or y < 0 or x > t.w or y > t.h
+			if out:
+				hv += 2.0 + absf(sin(x * 0.07) * cos(y * 0.05)) * 6.0
+			verts.append(Vector3(x, hv, y))
+			var g := Color(0.42, 0.56, 0.27).lerp(Color(0.56, 0.6, 0.32), clampf(hv / 9.0 + 0.4, 0, 1))
+			if not out and t.is_forest(x, y):
+				g = Color(0.27, 0.4, 0.2)
+			if hv > 6.0:
+				g = g.lerp(Color(0.55, 0.52, 0.42), 0.4)
+			cols.append(g)
+	for j in ext - 1:
+		for i in ext - 1:
+			var a := j * ext + i
+			var quad := [a, a + 1, a + ext + 1, a, a + ext + 1, a + ext]
+			for q in quad:
+				st.set_color(cols[q])
+				st.add_vertex(verts[q])
+	st.generate_normals()
+	ground = MeshInstance3D.new()
+	ground.mesh = st.commit()
+	ground_mat = ShaderMaterial.new()
+	ground_mat.shader = load("res://shaders/ground.gdshader")
+	ground.material_override = ground_mat
+	add_child(ground)
+	var z := sim.deploy_zone(0)
+	ground_mat.set_shader_parameter("zone", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
+	ground_mat.set_shader_parameter("zone_on", 1.0)
+	# woods and rocks
+	var rng := RandomNumberGenerator.new()
+	rng.seed = t.seed + 99
+	var trees: Array = []
+	for j in N:
+		for i in N:
+			if t.forest[j * N + i] == 1:
+				for k in 2:
+					var x := i * t.w / (N - 1) + rng.randf_range(-2.0, 2.0)
+					var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
+					trees.append(Vector3(x, t.height(x, y), y))
+	for k in 70:
+		var x := rng.randf_range(-margin, t.w + margin)
+		var y := rng.randf_range(-margin, t.h + margin)
+		if x < -4 or y < -4 or x > t.w + 4 or y > t.h + 4:
+			trees.append(Vector3(x, t.height(clampf(x, 0, t.w), clampf(y, 0, t.h)) + 2.0, y))
+	_scatter(MeshKit.tree(), trees, rng, 0.8, 1.3)
+	var rocks: Array = []
+	for k in 30:
+		var x := rng.randf_range(5, t.w - 5)
+		var y := rng.randf_range(5, t.h - 5)
+		rocks.append(Vector3(x, t.height(x, y), y))
+	_scatter(MeshKit.rock(), rocks, rng, 0.6, 1.6)
+
+func _scatter(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
+	if pts.is_empty():
+		return
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.mesh = mesh
+	m.instance_count = pts.size()
+	for k in pts.size():
+		var s := rng.randf_range(s0, s1)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
+		m.set_instance_transform(k, Transform3D(b, pts[k]))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = m
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## Copy positions before a sim step, for smooth interpolation between ticks.
+func snapshot() -> void:
+	px = sim.sx.duplicate()
+	py = sim.sy.duplicate()
+
+func world(x: float, y: float) -> Vector3:
+	return Vector3(x, sim.terrain.height(x, y), y)
+
+func update(alpha: float) -> void:
+	ground_mat.set_shader_parameter("zone_on", 1.0 if sim.phase == "deploy" else 0.0)
+	var t := sim.terrain
+	for i in sim.n:
+		var k := kind_of[i]
+		var b: PackedFloat32Array = bufs[k]
+		var o := slot_of[i] * 20
+		var st := sim.sst[i]
+		if st == 2:
+			# fled: hide under the ground
+			b[o + 3] = 0.0; b[o + 7] = -50.0; b[o + 11] = 0.0
+			b[o] = 0.0; b[o + 5] = 0.0; b[o + 10] = 0.0
+			continue
+		var x := lerpf(px[i], sim.sx[i], alpha)
+		var y := lerpf(py[i], sim.sy[i], alpha)
+		var h := t.height(x, y)
+		var fx := sim.sfx[i]
+		var fy := sim.sfy[i]
+		var fl := sqrt(fx * fx + fy * fy)
+		if fl < 0.001:
+			fx = 0.0; fy = -1.0
+		else:
+			fx /= fl; fy /= fl
+		# basis: z = -forward, x = right
+		var zx := -fx
+		var zz := -fy
+		var xx := zz
+		var xz := -zx
+		var r: Regiment = sim.regs[sim.sreg[i]]
+		var team := float(r.side) + (2.0 if selected.has(r.id) else 0.0)
+		if st == 1:
+			# fallen: lying on the back (rotate 90 degrees about x)
+			b[o] = xx; b[o + 1] = zx; b[o + 2] = 0.0; b[o + 3] = x
+			b[o + 4] = 0.0; b[o + 5] = 0.0; b[o + 6] = -1.0; b[o + 7] = h + 0.12
+			b[o + 8] = xz; b[o + 9] = zz; b[o + 10] = 0.0; b[o + 11] = y
+			b[o + 16] = phase[i]; b[o + 17] = 0.0; b[o + 18] = 0.0; b[o + 19] = team
+			continue
+		b[o] = xx; b[o + 1] = 0.0; b[o + 2] = zx; b[o + 3] = x
+		b[o + 4] = 0.0; b[o + 5] = 1.0; b[o + 6] = 0.0; b[o + 7] = h
+		b[o + 8] = xz; b[o + 9] = 0.0; b[o + 10] = zz; b[o + 11] = y
+		var blow := 0.0
+		var since := sim.tick - sim.satk[i]
+		if since >= 0 and since < 6:
+			blow = 1.0 - absf(since - 2.0) / 4.0
+		var mv := 1.0 if sim.smov[i] == 1 else 0.0
+		if r.run and mv > 0.0:
+			mv = 1.6
+		b[o + 16] = phase[i]; b[o + 17] = mv; b[o + 18] = blow; b[o + 19] = team
+	for k in bufs:
+		mm[k].multimesh.buffer = bufs[k]
+	# banners above each platoon
+	for r in sim.regs:
+		var bn: MeshInstance3D = banners[r.id]
+		var ring: MeshInstance3D = rings[r.id]
+		if r.alive <= 0 or r.mstate == Regiment.M.GONE:
+			bn.visible = false
+			ring.visible = false
+			continue
+		var c := centroid(r)
+		var p := world(c.x, c.y)
+		bn.visible = not r.captain
+		bn.position = p + Vector3(0, 0.5, 0)
+		bn.rotation.y = atan2(-r.face.x, -r.face.y)
+		var routing := r.mstate == Regiment.M.ROUTING
+		bn.rotation.z = 0.5 if routing else 0.0
+		ring.visible = selected.has(r.id)
+		if ring.visible:
+			ring.position = p + Vector3(0, 0.3, 0)
+	_update_arrows()
+
+func centroid(r: Regiment) -> Vector2:
+	var c := Vector2.ZERO
+	var k := 0
+	for i in r.members:
+		if sim.sst[i] == 0:
+			c += Vector2(sim.sx[i], sim.sy[i])
+			k += 1
+	return c / k if k > 0 else r.pos
+
+func _update_arrows() -> void:
+	var m := arrows.multimesh
+	var k := 0
+	var now := float(sim.tick)
+	for s in sim.shots:
+		if not s[9] or k >= m.instance_count:
+			continue
+		var t0 := float(s[8])
+		var t1 := float(s[0])
+		var u := clampf((now - t0) / maxf(1.0, t1 - t0), 0.0, 1.0)
+		var a := world(s[4], s[5]) + Vector3(0, 1.6, 0)
+		var b := world(s[6], s[7])
+		var d := a.distance_to(b)
+		var arc := d * 0.22
+		var p := a.lerp(b, u) + Vector3(0, sin(u * PI) * arc, 0)
+		var p2 := a.lerp(b, minf(1.0, u + 0.05)) + Vector3(0, sin(minf(1.0, u + 0.05) * PI) * arc, 0)
+		var dir := p2 - p
+		if dir.length() < 0.001:
+			dir = b - a
+		var tr := Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP), p)
+		m.set_instance_transform(k, tr)
+		k += 1
+	m.visible_instance_count = k
+
+## Order preview: little squares where the soldiers will stand, and an arrow for the facing.
+func draw_ghost(slots: Array, arrows_list: Array) -> void:
+	var im: ImmediateMesh = ghost.mesh
+	im.clear_surfaces()
+	if slots.is_empty() and arrows_list.is_empty():
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c := Color(0.98, 0.84, 0.4)
+	for s in slots:
+		var p := world(s.x, s.y) + Vector3(0, 0.25, 0)
+		var h := 0.28
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, -h))
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, -h))
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, h))
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, -h))
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, h))
+		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, h))
+	for a in arrows_list:
+		var p0: Vector2 = a[0]
+		var f: Vector2 = a[1]
+		var tip := p0 + f * 6.0
+		var rt := Vector2(-f.y, f.x)
+		var pts := [p0 + rt * 0.6, tip - f * 1.5 + rt * 0.6, tip - f * 1.5 + rt * 1.6, tip, tip - f * 1.5 - rt * 1.6, tip - f * 1.5 - rt * 0.6, p0 - rt * 0.6]
+		var w3: Array = []
+		for q in pts:
+			w3.append(world(q.x, q.y) + Vector3(0, 0.35, 0))
+		var tris := [[0, 1, 5], [0, 5, 6], [2, 3, 4]]
+		for tri in tris:
+			for v in tri:
+				im.surface_set_color(c)
+				im.surface_add_vertex(w3[v])
+	im.surface_end()

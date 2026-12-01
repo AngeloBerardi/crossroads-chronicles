@@ -1,0 +1,40 @@
+# Crossroads Chronicles
+
+Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla «Compagnia di ventura» della Taverna dei Giochi. Compagnie di ventura, battaglie a plotoni in stile grande strategia, un mondo di regni che cambiano. Telefono in orizzontale (1280×720 di base).
+
+## Comandi
+| Comando | Cosa fa |
+|---|---|
+| `godot --headless --path . --import` | prima volta dopo il clone (registra le `class_name`) |
+| `godot --headless --path . --script res://tests/test_runner.gd` | test dei motori (battaglia, IA, scala): **prima di ogni commit** |
+| `godot --headless --path . -- --smoke` | passa per ogni schermata; deve stampare `smoke: done` senza `SCRIPT ERROR` |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --shots=/tmp/shots` | screenshot di menu, schieramento, battaglia, mappa, città (solo a fine lavoro) |
+L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barichello/godot-ci`) e lo pubblica nella release `android` a ogni unione in `main`.
+
+## Dove si mette mano
+| Compito | File |
+|---|---|
+| Numeri delle truppe, regni, culture | `scripts/core/data.gd` (`DB`, statico: usabile nei test) |
+| Battaglia (regole) | `scripts/sim/battle_sim.gd` (`BattleSim`), `regiment.gd`, `battle_terrain.gd`, IA `ai_general.gd` |
+| Battaglia (resa e comandi) | `scripts/battle/battle_view.gd` (MultiMesh, bandiere, frecce), `battle_screen.gd` (camera, gesti, HUD), `mesh_kit.gd` (modelli a blocchi), `shaders/` |
+| Campagna (regole) | `scripts/sim/campaign.gd` (`Campaign`: mappa, città, signori, condotte, salvataggio JSON) |
+| Campagna (vista) | `scripts/world/world_screen.gd` |
+| Schermate e stile | `scripts/ui/` (`UI` legno e ottone, `Glyph` icone disegnate), flusso in `scripts/core/game.gd` |
+| Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
+| Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
+
+## Regole (vincolanti)
+- I motori (`scripts/sim/`) sono puri: niente nodi, niente autoload tranne `DB`, niente `randf()` globale (solo il loro `rng` con seme). Stessa partenza = stessa battaglia.
+- Mai nomi di marchi di giochi commerciali nei testi visibili, nel README o nei commenti pubblici; niente grafica o testi copiati. Ispirarsi sì, copiare no.
+- Niente emoji: le icone sono `Glyph`. Un solo bottone d'ottone (`UI.primary`) per schermata. Bersagli di almeno 44 px.
+- Costo zero: nessun servizio a pagamento.
+- `Settings.max_per_side` decide quante figure per lato: oltre, ogni figura vale più uomini (`Regiment.ratio`). Mai un tetto fisso nel codice.
+- Il piano a fasi è in `docs/PIANO.md`; il perché delle scelte in `docs/DESIGN.md`.
+
+## Git
+Rami `feat/…`, `fix/…`, `art/…`; commit brevi in italiano all'imperativo; PR verso `main` (l'unione la fa l'utente). Un push alla volta.
+
+## Risparmio di token
+- `grep -n` e lettura a pezzi; i file grandi sono `battle_sim.gd`, `battle_screen.gd`, `world_screen.gd`, `campaign.gd`.
+- Test mirati: il runner è unico e rapido (~1 min). Screenshot solo a fine lavoro.
+- Skill Godot in `.claude/skills/` (licenza Apache 2.0, vedi i file NOTICE lì): caricale solo se servono.

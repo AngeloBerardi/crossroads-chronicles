@@ -1,0 +1,637 @@
+class_name Campaign
+extends RefCounted
+## The campaign map: realms, towns, lords, brigands and your company. Pure logic, seeded, saved as JSON.
+## You are a condottiero: you sell your sword with contracts (condotte), and the realms rise and fall.
+
+const SIZE := 360.0
+const NG := 91               # height grid
+signal encounter(pid: int)
+signal note(text: String)   # template (Italian key); args in chron
+
+var seed := 1
+var hours := 8.0
+var heights := PackedFloat32Array()
+var towns: Array = []        # {id,name,x,y,f,garrison,pool:{type:men},prosper}
+var parties: Array = []      # {id,kind,f,name,x,y,tx,ty,regs,captain,rank,goal,goal_id,wait}
+var gold := 400
+var rep := {}                # faction -> standing with you
+var wars := {}               # "a|b" -> true
+var contract := {}           # {f, until, pay, bounty}
+var next_id := 1
+var rng := RandomNumberGenerator.new()
+var chron: Array = []   # [{d, t, a}] notes for the chronicle
+var pending := -1            # party id of the encounter waiting for an answer
+var renown := 0
+
+func new_game(p_seed: int) -> void:
+	seed = p_seed
+	rng.seed = p_seed
+	_terrain()
+	_towns()
+	for f in _realms():
+		rep[f] = 0
+	# some wars to begin with
+	var fs := _realms()
+	for k in 3:
+		var a: String = fs[rng.randi_range(0, fs.size() - 1)]
+		var b: String = fs[rng.randi_range(0, fs.size() - 1)]
+		if a != b:
+			wars[_wk(a, b)] = true
+	# your company starts near a random town
+	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
+	var me := _party("player", "player", "La Compagnia", t["x"] + 6.0, t["y"] + 6.0, [
+		{"type": "militia", "men": 40, "xp": 0}, {"type": "swords", "men": 30, "xp": 0},
+		{"type": "archers", "men": 24, "xp": 0}, {"type": "lightcav", "men": 12, "xp": 0}], true, 1)
+	me["id"] = 0
+	for f in fs:
+		for k in 2:
+			_spawn_lord(f)
+	for k in 5:
+		_spawn_bandits()
+	_note("La compagnia è pronta. Cerca una condotta in città.")
+
+func _realms() -> Array:
+	return ["valdor", "serrata", "lagune", "orsini"]
+
+func _wk(a: String, b: String) -> String:
+	return a + "|" + b if a < b else b + "|" + a
+
+func at_war(a: String, b: String) -> bool:
+	if a == b:
+		return false
+	if a == "bandits" or b == "bandits":
+		return true
+	if a == "player":
+		return hostile_to_player(b)
+	if b == "player":
+		return hostile_to_player(a)
+	return wars.get(_wk(a, b), false)
+
+func hostile_to_player(f: String) -> bool:
+	if f == "bandits":
+		return true
+	if not contract.is_empty():
+		if contract["f"] == f:
+			return false
+		if wars.get(_wk(contract["f"], f), false):
+			return true
+	return rep.get(f, 0) < -15
+
+func day() -> int:
+	return int(hours / 24.0) + 1
+
+func me() -> Dictionary:
+	return parties[0]
+
+# ---------------------------------------------------------------- map
+func _terrain() -> void:
+	var n := FastNoiseLite.new()
+	n.seed = seed
+	n.frequency = 0.012
+	n.fractal_octaves = 4
+	heights.resize(NG * NG)
+	for j in NG:
+		for i in NG:
+			var x := i * SIZE / (NG - 1)
+			var y := j * SIZE / (NG - 1)
+			var dx := (x - SIZE * 0.5) / (SIZE * 0.5)
+			var dy := (y - SIZE * 0.5) / (SIZE * 0.5)
+			var edge := sqrt(dx * dx + dy * dy)
+			var h := n.get_noise_2d(x, y) * 0.9 + 0.35 - edge * edge * 0.75
+			heights[j * NG + i] = h
+
+func height(x: float, y: float) -> float:
+	var fx := clampf(x / SIZE * (NG - 1), 0.0, NG - 1.001)
+	var fy := clampf(y / SIZE * (NG - 1), 0.0, NG - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	var tx := fx - i
+	var ty := fy - j
+	return lerpf(lerpf(heights[j * NG + i], heights[j * NG + i + 1], tx), lerpf(heights[(j + 1) * NG + i], heights[(j + 1) * NG + i + 1], tx), ty)
+
+func passable(x: float, y: float) -> bool:
+	if x < 2 or y < 2 or x > SIZE - 2 or y > SIZE - 2:
+		return false
+	var h := height(x, y)
+	return h > 0.0 and h < 0.62
+
+func _towns() -> void:
+	var names: Array = DB.TOWN_NAMES.duplicate()
+	var tries := 0
+	while towns.size() < 14 and tries < 4000:
+		tries += 1
+		var x := rng.randf_range(20, SIZE - 20)
+		var y := rng.randf_range(20, SIZE - 20)
+		var h := height(x, y)
+		if h < 0.06 or h > 0.45:
+			continue
+		var ok := true
+		for t in towns:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 46.0:
+				ok = false
+				break
+		if not ok:
+			continue
+		towns.append({"id": towns.size(), "name": names[towns.size() % names.size()], "x": x, "y": y, "f": "", "garrison": 80, "pool": {}, "prosper": 1.0})
+	# four capitals far apart, the rest to the nearest
+	var fs := _realms()
+	var caps: Array = [towns[0]]
+	while caps.size() < fs.size():
+		var best: Dictionary = towns[0]
+		var bd := -1.0
+		for t in towns:
+			var md := 1e9
+			for c in caps:
+				md = minf(md, Vector2(t["x"], t["y"]).distance_to(Vector2(c["x"], c["y"])))
+			if md > bd:
+				bd = md
+				best = t
+		caps.append(best)
+	for t in towns:
+		var bi := 0
+		var bd := 1e9
+		for k in caps.size():
+			var d := Vector2(t["x"], t["y"]).distance_to(Vector2(caps[k]["x"], caps[k]["y"]))
+			if d < bd:
+				bd = d
+				bi = k
+		t["f"] = fs[bi]
+		_refill(t)
+
+func _refill(t: Dictionary) -> void:
+	var cul: String = DB.FACTIONS[t["f"]]["culture"]
+	var pool := {}
+	for u in DB.CULTURES[cul]:
+		if rng.randf() < 0.75:
+			pool[u] = int(DB.UNITS[u]["men"])
+	t["pool"] = pool
+
+# ---------------------------------------------------------------- parties
+func _party(kind: String, f: String, name: String, x: float, y: float, regs: Array, captain: bool, rank: int) -> Dictionary:
+	var p := {"id": next_id, "kind": kind, "f": f, "name": name, "x": x, "y": y, "tx": x, "ty": y,
+		"regs": regs, "captain": captain, "rank": rank, "goal": "idle", "goal_id": -1, "wait": 0.0}
+	next_id += 1
+	parties.append(p)
+	return p
+
+func _land_near(x: float, y: float, r: float) -> Vector2:
+	for k in 40:
+		var p := Vector2(x + rng.randf_range(-r, r), y + rng.randf_range(-r, r))
+		if passable(p.x, p.y):
+			return p
+	return Vector2(x, y)
+
+func _spawn_lord(f: String) -> void:
+	var mine := towns.filter(func(t): return t["f"] == f)
+	if mine.is_empty():
+		return
+	var t: Dictionary = mine[rng.randi_range(0, mine.size() - 1)]
+	var cul: String = DB.FACTIONS[f]["culture"]
+	var pool: Array = DB.CULTURES[cul]
+	var regs: Array = []
+	var nr := rng.randi_range(4, 7)
+	for k in nr:
+		var u: String = pool[rng.randi_range(0, pool.size() - 1)]
+		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * rng.randf_range(0.7, 1.3)), "xp": rng.randi_range(0, 2)})
+	var p := _land_near(t["x"], t["y"], 8.0)
+	var lord := _party("lord", f, DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)], p.x, p.y, regs, true, rng.randi_range(1, 3))
+	lord["goal"] = "patrol"
+
+func _spawn_bandits() -> void:
+	for k in 30:
+		var x := rng.randf_range(20, SIZE - 20)
+		var y := rng.randf_range(20, SIZE - 20)
+		if not passable(x, y):
+			continue
+		var far := true
+		for t in towns:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 25.0:
+				far = false
+		if not far:
+			continue
+		var regs: Array = [{"type": "bandits", "men": rng.randi_range(25, 60), "xp": 0}]
+		if rng.randf() < 0.7:
+			regs.append({"type": "brigands", "men": rng.randi_range(10, 30), "xp": 0})
+		if rng.randf() < 0.4:
+			regs.append({"type": "bandits", "men": rng.randi_range(20, 40), "xp": 1})
+		var b := _party("bandit", "bandits", "Briganti", x, y, regs, false, 0)
+		b["goal"] = "roam"
+		return
+
+func men(p: Dictionary) -> int:
+	var m := 0
+	for r in p["regs"]:
+		m += int(r["men"])
+	return m
+
+func power(p: Dictionary) -> float:
+	return DB.army_power(p["regs"]) * (1.15 if p["captain"] else 1.0)
+
+func speed(p: Dictionary) -> float:
+	var s := 9.0
+	for r in p["regs"]:
+		var u: Dictionary = DB.unit(r["type"])
+		s = minf(s, 8.0 if u["kind"] == "cav" else 5.5)
+	if p["kind"] == "player":
+		s *= 1.05
+	return s
+
+# ---------------------------------------------------------------- time
+## advance time; returns true if something needs the player (encounter)
+func advance(dh: float) -> bool:
+	var prev_day := day()
+	hours += dh
+	if day() != prev_day:
+		_new_day()
+	for p in parties:
+		_think(p)
+		_move(p, dh)
+	_ai_clashes()
+	# encounters with the player
+	var m := me()
+	for p in parties:
+		if p["id"] == 0 or p.get("gone", false):
+			continue
+		if at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
+			pending = p["id"]
+			encounter.emit(p["id"])
+			return true
+	parties = parties.filter(func(p): return not p.get("gone", false))
+	return false
+
+func _move(p: Dictionary, dh: float) -> void:
+	var pos := Vector2(p["x"], p["y"])
+	var tgt := Vector2(p["tx"], p["ty"])
+	var d := pos.distance_to(tgt)
+	if d < 0.5:
+		return
+	var stp := minf(d, speed(p) * dh)
+	var dir := (tgt - pos) / d
+	for a in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]:
+		var nd := dir.rotated(a)
+		var np := pos + nd * stp
+		if passable(np.x, np.y):
+			p["x"] = np.x
+			p["y"] = np.y
+			return
+
+func _think(p: Dictionary) -> void:
+	if p["kind"] == "player":
+		return
+	var pos := Vector2(p["x"], p["y"])
+	# chase or flee nearby enemies
+	var best: Dictionary = {}
+	var bd := 45.0
+	for o in parties:
+		if o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
+			continue
+		var d := pos.distance_to(Vector2(o["x"], o["y"]))
+		if d < bd:
+			bd = d
+			best = o
+	if not best.is_empty():
+		var ratio := power(p) / maxf(1.0, power(best))
+		if ratio > 1.15:
+			p["tx"] = best["x"]
+			p["ty"] = best["y"]
+			p["goal"] = "chase"
+			return
+		elif ratio < 0.7:
+			var away := (pos - Vector2(best["x"], best["y"])).normalized() * 30.0
+			p["tx"] = pos.x + away.x
+			p["ty"] = pos.y + away.y
+			p["goal"] = "flee"
+			return
+	if pos.distance_to(Vector2(p["tx"], p["ty"])) > 2.0 and p["goal"] != "chase":
+		return
+	match p["kind"]:
+		"lord":
+			# go to an enemy town to besiege it if strong, otherwise patrol own lands
+			var target: Dictionary = {}
+			if power(p) > 2600.0 and rng.randf() < 0.35:
+				for t in towns:
+					if at_war(p["f"], t["f"]) and t["f"] != "player":
+						if target.is_empty() or pos.distance_to(Vector2(t["x"], t["y"])) < pos.distance_to(Vector2(target["x"], target["y"])):
+							target = t
+			if not target.is_empty():
+				p["goal"] = "siege"
+				p["goal_id"] = target["id"]
+			else:
+				var own := towns.filter(func(t): return t["f"] == p["f"])
+				if own.is_empty():
+					own = towns
+				target = own[rng.randi_range(0, own.size() - 1)]
+				p["goal"] = "patrol"
+			var q := _land_near(target["x"], target["y"], 5.0)
+			p["tx"] = q.x
+			p["ty"] = q.y
+		_:
+			var q := _land_near(p["x"], p["y"], 40.0)
+			p["tx"] = q.x
+			p["ty"] = q.y
+
+## AI armies that meet fight it out with a quick resolution (no field battle needed)
+func _ai_clashes() -> void:
+	for a in parties:
+		if a["kind"] == "player" or a.get("gone", false):
+			continue
+		for b in parties:
+			if b["id"] <= a["id"] or b["kind"] == "player" or b.get("gone", false):
+				continue
+			if not at_war(a["f"], b["f"]):
+				continue
+			if Vector2(a["x"], a["y"]).distance_to(Vector2(b["x"], b["y"])) > 4.0:
+				continue
+			var pa := power(a) * rng.randf_range(0.8, 1.2)
+			var pb := power(b) * rng.randf_range(0.8, 1.2)
+			var win: Dictionary = a if pa >= pb else b
+			var lose: Dictionary = b if pa >= pb else a
+			_bleed(win, 0.15 + 0.3 * minf(pa, pb) / maxf(pa, pb))
+			lose["gone"] = true
+			if lose["kind"] == "lord" or win["kind"] == "lord":
+				_note("%s (%s) sconfigge %s", [win["name"], DB.FACTIONS[win["f"]]["name"], lose["name"]])
+
+func _bleed(p: Dictionary, frac: float) -> void:
+	for r in p["regs"]:
+		r["men"] = int(r["men"] * (1.0 - frac))
+	p["regs"] = p["regs"].filter(func(r): return r["men"] >= 3)
+
+func _new_day() -> void:
+	var m := me()
+	# upkeep
+	var cost := 0
+	for r in m["regs"]:
+		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
+	gold -= cost
+	if not contract.is_empty():
+		gold += int(contract["pay"])
+		if day() >= int(contract["until"]):
+			_note("La condotta con %s è terminata.", [DB.FACTIONS[contract["f"]]["name"]])
+			rep[contract["f"]] = rep.get(contract["f"], 0) + 5
+			contract = {}
+	if gold < 0:
+		# unpaid men desert
+		for r in m["regs"]:
+			r["men"] = int(r["men"] * 0.9)
+		m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
+		_note("Paghe arretrate: alcuni uomini disertano.")
+	# sieges: a lord camped at an enemy town for a day takes it if stronger than the walls
+	for p in parties:
+		if p.get("gone", false) or p["goal"] != "siege":
+			continue
+		var t: Dictionary = towns[p["goal_id"]]
+		if Vector2(p["x"], p["y"]).distance_to(Vector2(t["x"], t["y"])) < 7.0:
+			if power(p) > float(t["garrison"]) * 14.0:
+				_note("%s cade in mano a %s!", [t["name"], DB.FACTIONS[p["f"]]["name"]])
+				t["f"] = p["f"]
+				t["garrison"] = 60
+				_bleed(p, 0.15)
+				p["goal"] = "patrol"
+	# towns recover
+	for t in towns:
+		t["garrison"] = mini(int(t["garrison"]) + 4, 160)
+		if day() % 7 == 0:
+			_refill(t)
+	# realms: new lords, peace and war
+	for f in _realms():
+		var n := parties.filter(func(p): return p["f"] == f and p["kind"] == "lord" and not p.get("gone", false)).size()
+		var owned := towns.filter(func(t): return t["f"] == f).size()
+		if owned > 0 and n < 1 + owned / 2 and rng.randf() < 0.25:
+			_spawn_lord(f)
+	if parties.filter(func(p): return p["kind"] == "bandit").size() < 6 and rng.randf() < 0.5:
+		_spawn_bandits()
+	if day() % 9 == 0:
+		var fs := _realms()
+		var a: String = fs[rng.randi_range(0, 3)]
+		var b: String = fs[rng.randi_range(0, 3)]
+		if a != b:
+			var k := _wk(a, b)
+			wars[k] = not wars.get(k, false)
+			_note("Guerra tra %s e %s!" if wars[k] else "Pace tra %s e %s.", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
+
+func _note(t: String, a: Array = []) -> void:
+	chron.append({"d": day(), "t": t, "a": a})
+	if chron.size() > 40:
+		chron.pop_front()
+	note.emit(t)
+
+# ---------------------------------------------------------------- player actions
+func move_to(x: float, y: float) -> void:
+	var m := me()
+	m["tx"] = clampf(x, 3, SIZE - 3)
+	m["ty"] = clampf(y, 3, SIZE - 3)
+
+func town_near(rad := 6.0) -> int:
+	var m := me()
+	for t in towns:
+		if Vector2(t["x"], t["y"]).distance_to(Vector2(m["x"], m["y"])) < rad:
+			return t["id"]
+	return -1
+
+func can_enter(t: Dictionary) -> bool:
+	return not hostile_to_player(t["f"])
+
+func recruit(town_id: int, type: String) -> String:
+	var t: Dictionary = towns[town_id]
+	var m := me()
+	if not t["pool"].has(type):
+		return "Nessuna recluta di questo tipo."
+	if m["regs"].size() >= 12:
+		return "La compagnia ha già dodici reparti."
+	var n: int = t["pool"][type]
+	var cost := int(DB.UNITS[type]["cost"] * n / 10.0)
+	if gold < cost:
+		return "Oro insufficiente."
+	gold -= cost
+	t["pool"].erase(type)
+	m["regs"].append({"type": type, "men": n, "xp": 0})
+	return ""
+
+func recruit_cost(town_id: int, type: String) -> int:
+	var n: int = towns[town_id]["pool"].get(type, 0)
+	return int(DB.UNITS[type]["cost"] * n / 10.0)
+
+## Top up the platoons that lost men (cost per man = unit cost / 10 * 1.2)
+func refit_cost() -> int:
+	var c := 0
+	for r in me()["regs"]:
+		var full: int = DB.unit(r["type"])["men"]
+		if r["men"] < full:
+			c += int((full - r["men"]) * DB.unit(r["type"])["cost"] / 10.0 * 1.2)
+	return c
+
+func refit() -> bool:
+	var c := refit_cost()
+	if c <= 0 or gold < c:
+		return false
+	gold -= c
+	for r in me()["regs"]:
+		r["men"] = maxi(int(r["men"]), int(DB.unit(r["type"])["men"]))
+	hours += 12.0
+	return true
+
+func dismiss(idx: int) -> void:
+	me()["regs"].remove_at(idx)
+
+## contracts offered by the realm that owns the town
+func contract_offer(town_id: int) -> Dictionary:
+	var f: String = towns[town_id]["f"]
+	var enemies: Array = []
+	for g in _realms():
+		if wars.get(_wk(f, g), false):
+			enemies.append(g)
+	var pw := power(me())
+	return {"f": f, "days": 20, "pay": int(15 + pw / 400.0), "bounty": int(60 + pw / 150.0), "enemies": enemies}
+
+func sign_contract(town_id: int) -> void:
+	var o := contract_offer(town_id)
+	contract = {"f": o["f"], "until": day() + int(o["days"]), "pay": o["pay"], "bounty": o["bounty"]}
+	rep[o["f"]] = rep.get(o["f"], 0) + 3
+	_note("Condotta firmata con %s per %d giorni.", [DB.FACTIONS[o["f"]]["name"], o["days"]])
+
+# ---------------------------------------------------------------- battles
+func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
+	var e := party_by_id(pid)
+	var m := me()
+	var biome := "green"
+	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": biome,
+		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1},
+			{"regs": e["regs"], "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
+		"enemy_id": pid}
+
+func party_by_id(pid: int) -> Dictionary:
+	for p in parties:
+		if p["id"] == pid:
+			return p
+	return {}
+
+## apply a field battle's results; returns a short report
+func apply_battle(pid: int, res: Dictionary) -> String:
+	var m := me()
+	var e := party_by_id(pid)
+	pending = -1
+	var lost0: Dictionary = res["lost"][0]
+	var lost1: Dictionary = res["lost"][1]
+	for k in lost0:
+		var i := int(k)
+		if i >= 0 and i < m["regs"].size():
+			m["regs"][i]["men"] = maxi(0, int(m["regs"][i]["men"]) - int(lost0[k]))
+	if not e.is_empty():
+		for k in lost1:
+			var i := int(k)
+			if i >= 0 and i < e["regs"].size():
+				e["regs"][i]["men"] = maxi(0, int(e["regs"][i]["men"]) - int(lost1[k]))
+	var won: bool = res["winner"] == 0
+	var rep_txt := ""
+	var rep_a: Array = []
+	if won:
+		for r in m["regs"]:
+			if r["men"] > 0:
+				r["xp"] = mini(int(r["xp"]) + 1, 6)
+		var loot := int(power(e) / 60.0) + 40 if not e.is_empty() else 50
+		if not e.is_empty():
+			loot += int(DB.army_power(e["regs"]) / 80.0)
+			if e["kind"] == "lord":
+				loot += 250
+				renown += 10
+			else:
+				renown += 3
+			if not contract.is_empty() and wars.get(_wk(contract["f"], e["f"]), false):
+				loot += int(contract["bounty"])
+				rep[contract["f"]] = rep.get(contract["f"], 0) + 4
+			if e["f"] != "bandits":
+				rep[e["f"]] = rep.get(e["f"], 0) - 6
+			else:
+				for f in _realms():
+					rep[f] = rep.get(f, 0) + 1
+			e["gone"] = true
+		gold += loot
+		rep_txt = "Vittoria! Bottino: %d fiorini."
+		rep_a = [loot]
+	else:
+		var take := int(gold * 0.3)
+		gold -= take
+		rep_txt = "Sconfitta. Persi %d fiorini nella fuga."
+		rep_a = [take]
+		# the company escapes a little away
+		var q := _land_near(m["x"], m["y"], 20.0)
+		m["x"] = q.x
+		m["y"] = q.y
+		m["tx"] = q.x
+		m["ty"] = q.y
+		if not e.is_empty():
+			e["wait"] = 0.0
+			var away := _land_near(e["x"], e["y"], 25.0)
+			e["tx"] = away.x
+			e["ty"] = away.y
+	m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
+	if m["regs"].is_empty():
+		m["regs"] = [{"type": "militia", "men": 12, "xp": 0}]
+		_note("Pochi superstiti si raccolgono attorno a te.")
+	if not e.is_empty():
+		e["regs"] = e["regs"].filter(func(r): return r["men"] >= 3)
+		if e["regs"].is_empty():
+			e["gone"] = true
+	parties = parties.filter(func(p): return not p.get("gone", false))
+	_note(rep_txt, rep_a)
+	return rep_txt
+
+## avoid the fight: pay or lose some men
+func flee(pid: int) -> String:
+	pending = -1
+	var m := me()
+	_bleed(m, 0.08)
+	if m["regs"].is_empty():
+		m["regs"] = [{"type": "militia", "men": 10, "xp": 0}]
+	var e := party_by_id(pid)
+	var q := _land_near(m["x"], m["y"], 18.0)
+	if not e.is_empty():
+		var away := (Vector2(m["x"], m["y"]) - Vector2(e["x"], e["y"])).normalized() * 20.0
+		q = Vector2(m["x"], m["y"]) + away
+		if not passable(q.x, q.y):
+			q = _land_near(m["x"], m["y"], 18.0)
+		e["wait"] = 0.0
+	m["x"] = q.x; m["y"] = q.y; m["tx"] = q.x; m["ty"] = q.y
+	hours += 2.0
+	return "La compagnia ripiega, perdendo qualche uomo."
+
+func autoresolve(pid: int) -> Dictionary:
+	var sim := BattleSim.new()
+	var cfg := battle_cfg(pid, 160)
+	cfg["armies"][0]["ai"] = 2
+	sim.setup(cfg)
+	sim.run_to_end()
+	return sim.results()
+
+# ---------------------------------------------------------------- save
+func to_dict() -> Dictionary:
+	return {"v": 1, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
+		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state}
+
+func from_dict(d: Dictionary) -> void:
+	seed = int(d["seed"])
+	rng.seed = seed
+	_terrain()
+	hours = float(d["hours"])
+	towns = d["towns"]
+	parties = d["parties"]
+	gold = int(d["gold"])
+	rep = d["rep"]
+	wars = d["wars"]
+	contract = d["contract"]
+	next_id = int(d["next_id"])
+	chron = d.get("log", [])
+	renown = int(d.get("renown", 0))
+	rng.state = int(d.get("rng", seed))
+	# JSON turns ints into floats: tidy the numbers we compare
+	for t in towns:
+		t["id"] = int(t["id"])
+		for k in t["pool"]:
+			t["pool"][k] = int(t["pool"][k])
+	for p in parties:
+		p["id"] = int(p["id"])
+		p["rank"] = int(p["rank"])
+		p["goal_id"] = int(p["goal_id"])
+		for r in p["regs"]:
+			r["men"] = int(r["men"])
+			r["xp"] = int(r["xp"])
