@@ -24,7 +24,8 @@ var ground_mat: ShaderMaterial
 var soldier_mat: ShaderMaterial
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
-var dust: GPUParticles3D
+var dust: MultiMeshInstance3D
+var puffs: Array = []      # [position, age]
 var gate_node: MeshInstance3D
 
 func build(p_sim: BattleSim) -> void:
@@ -115,34 +116,26 @@ func build(p_sim: BattleSim) -> void:
 	add_child(arrows)
 	if sim.siege:
 		_walls()
-	# dust puffs (emitted from update)
-	dust = GPUParticles3D.new()
-	dust.amount = 300
-	dust.lifetime = 1.2
-	dust.one_shot = false
-	dust.emitting = true
-	dust.amount_ratio = 0.0   # only manual puffs (emit_particle)
-	dust.visibility_aabb = AABB(Vector3(-300, -20, -300), Vector3(600, 80, 600))
-	var dpm := ParticleProcessMaterial.new()
-	dpm.direction = Vector3(0, 1, 0)
-	dpm.spread = 60.0
-	dpm.initial_velocity_min = 0.6
-	dpm.initial_velocity_max = 1.6
-	dpm.gravity = Vector3(0, -0.4, 0)
-	dpm.scale_min = 0.6
-	dpm.scale_max = 1.4
-	dust.process_material = dpm
+	# dust puffs: a small pool drawn with one MultiMesh (no GPU particles: steadier on phones)
+	var dm := MultiMesh.new()
+	dm.transform_format = MultiMesh.TRANSFORM_3D
 	var dq := SphereMesh.new()
-	dq.radius = 0.45
-	dq.height = 0.8
+	dq.radius = 0.5
+	dq.height = 0.9
 	dq.radial_segments = 6
 	dq.rings = 3
-	var dm := StandardMaterial3D.new()
-	dm.albedo_color = Color(0.78, 0.7, 0.55, 0.55) if sim.terrain.biome != "snow" else Color(0.95, 0.95, 1.0, 0.6)
-	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dq.material = dm
-	dust.draw_pass_1 = dq
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.78, 0.7, 0.55, 0.45) if sim.terrain.biome != "snow" else Color(0.95, 0.95, 1.0, 0.5)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dq.material = dmat
+	dm.mesh = dq
+	dm.instance_count = 160
+	dm.visible_instance_count = 0
+	dust = MultiMeshInstance3D.new()
+	dust.multimesh = dm
+	dust.extra_cull_margin = 400.0
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dust)
 	# order preview
 	ghost = MeshInstance3D.new()
@@ -218,6 +211,7 @@ func _terrain() -> void:
 	var t := sim.terrain
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)   # faceted, like the campaign map
 	var N := BattleTerrain.N
 	var margin := 60.0
 	# a wider skirt around the field so the horizon is not empty
@@ -397,18 +391,29 @@ func update(alpha: float) -> void:
 
 ## kick up dust where the fighting is thick and where horses run
 func _puffs() -> void:
-	if sim.phase != "battle":
-		return
-	var k := (sim.tick * 7) % maxi(1, sim.n)
-	for q in 24:
-		var i := (k + q * 13) % sim.n
-		if sim.sst[i] != 0:
+	var dt := get_process_delta_time()
+	if sim.phase == "battle" and puffs.size() < 150:
+		var k := (sim.tick * 7) % maxi(1, sim.n)
+		for q in 12:
+			var i := (k + q * 13) % sim.n
+			if sim.sst[i] != 0:
+				continue
+			var r: Regiment = sim.regs[sim.sreg[i]]
+			if sim.tick - sim.satk[i] < 3 or (r.kind() == "cav" and sim.smov[i] == 1 and r.run):
+				puffs.append([world(sim.sx[i], sim.sy[i]) + Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)), 0.0])
+	var m := dust.multimesh
+	var keep: Array = []
+	var n := 0
+	for pf in puffs:
+		pf[1] += dt
+		if pf[1] > 1.2 or n >= m.instance_count:
 			continue
-		var r: Regiment = sim.regs[sim.sreg[i]]
-		var hot := sim.tick - sim.satk[i] < 3 or (r.kind() == "cav" and sim.smov[i] == 1 and r.run)
-		if hot:
-			var p := world(sim.sx[i], sim.sy[i]) + Vector3(0, 0.3, 0)
-			dust.emit_particle(Transform3D(Basis(), p), Vector3(randf_range(-0.6, 0.6), 1.0, randf_range(-0.6, 0.6)), Color.WHITE, Color.WHITE, GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY)
+		var sc: float = 0.5 + float(pf[1]) * 1.4
+		m.set_instance_transform(n, Transform3D(Basis().scaled(Vector3(sc, sc * 0.7, sc)), (pf[0] as Vector3) + Vector3(0, float(pf[1]) * 0.8, 0)))
+		n += 1
+		keep.append(pf)
+	puffs = keep
+	m.visible_instance_count = n
 
 func centroid(r: Regiment) -> Vector2:
 	var c := Vector2.ZERO

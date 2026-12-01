@@ -22,9 +22,9 @@ static func init(c: Campaign) -> void:
 	for p in c.parties:
 		if p["kind"] == "lord":
 			meet(c, p)
-	for k in 4:
+	for k in 8:
 		spawn_caravan(c)
-	for k in 4:
+	for k in 7:
 		spawn_villagers(c)
 
 ## every lord gets a character and a standing with you, remembered by name
@@ -63,10 +63,7 @@ static func spawn_villagers(c: Campaign) -> void:
 	if vill.is_empty():
 		return
 	var s: Dictionary = vill[c.rng.randi_range(0, vill.size() - 1)]
-	var best: Dictionary = c.towns[0]
-	for t in c.towns:
-		if Vector2(t["x"], t["y"]).distance_to(Vector2(s["x"], s["y"])) < Vector2(best["x"], best["y"]).distance_to(Vector2(s["x"], s["y"])):
-			best = t
+	var best: Dictionary = c.towns[int(s.get("town", 0))]
 	var f: String = best["f"] if best["f"] != "player" else "player"
 	var vp := c._party("villagers", f, "Contadini", s["x"], s["y"], [{"type": "militia", "men": c.rng.randi_range(10, 20), "xp": 0}], false, 0)
 	vp["goal"] = "market"
@@ -111,10 +108,10 @@ static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 
 static func new_day(c: Campaign) -> void:
 	var cv := c.parties.filter(func(p): return p["kind"] == "caravan").size()
-	if cv < 6 and c.rng.randf() < 0.6:
+	if cv < 11 and c.rng.randf() < 0.7:
 		spawn_caravan(c)
 	var vl := c.parties.filter(func(p): return p["kind"] == "villagers").size()
-	if vl < 5 and c.rng.randf() < 0.5:
+	if vl < 9 and c.rng.randf() < 0.6:
 		spawn_villagers(c)
 	# workshops pay out
 	for w in c.workshops:

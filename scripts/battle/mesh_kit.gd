@@ -45,7 +45,7 @@ static func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color,
 		st.add_vertex(v)
 
 ## low-poly blob (jittered low-res sphere), flat shaded: canopies, bushes, smoke
-static func blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, seg := 6, rings := 4) -> void:
+static func blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, seg := 10, rings := 6) -> void:
 	var pts: Array = []
 	for j in rings + 1:
 		var row: Array = []
@@ -227,13 +227,25 @@ static func tree(dark := false, seed := 1) -> ArrayMesh:
 	blob(st, Vector3(-0.7, 3.5, -0.4), Vector3(1.1, 0.9, 1.1), g.darkened(0.05), rng)
 	return st.commit()
 
+static func birch(seed := 3) -> ArrayMesh:
+	var st := _begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	box(st, Vector3(0, 1.5, 0), Vector3(0.25, 3.0, 0.25), Color(0.9, 0.88, 0.82))
+	box(st, Vector3(0, 1.1, 0.13), Vector3(0.26, 0.12, 0.02), DARK)
+	box(st, Vector3(0, 2.1, -0.13), Vector3(0.26, 0.1, 0.02), DARK)
+	blob(st, Vector3(0, 3.5, 0), Vector3(1.2, 1.6, 1.2), Color(0.55, 0.66, 0.3), rng)
+	blob(st, Vector3(0.4, 2.9, 0.3), Vector3(0.8, 0.9, 0.8), Color(0.6, 0.7, 0.32), rng)
+	return st.commit()
+
 static func pine() -> ArrayMesh:
 	var st := _begin()
 	box(st, Vector3(0, 0.6, 0), Vector3(0.3, 1.2, 0.3), Color(0.38, 0.27, 0.18))
 	var g := Color(0.16, 0.32, 0.24)
-	cone(st, Vector3(0, 1.0, 0), 1.6, 2.4, g, 7)
-	cone(st, Vector3(0, 2.2, 0), 1.2, 2.1, g.lightened(0.05), 7)
-	cone(st, Vector3(0, 3.3, 0), 0.8, 1.8, g.lightened(0.1), 7)
+	cone(st, Vector3(0, 0.9, 0), 1.7, 2.2, g.darkened(0.05), 12)
+	cone(st, Vector3(0, 1.9, 0), 1.4, 2.1, g, 12)
+	cone(st, Vector3(0, 2.9, 0), 1.05, 1.9, g.lightened(0.05), 12)
+	cone(st, Vector3(0, 3.8, 0), 0.7, 1.7, g.lightened(0.1), 12)
 	return st.commit()
 
 static func bush(seed := 2) -> ArrayMesh:
@@ -290,6 +302,43 @@ static func cart() -> ArrayMesh:
 			box(st, Vector3(x, 0.4, z), Vector3(0.1, 0.8, 0.1), HORSE, Vector2(0, 1))
 	box(st, Vector3(0.9, 1.9, 1.2), Vector3(0.08, 1.2, 0.08), WOOD)
 	box(st, Vector3(1.2, 2.3, 1.2), Vector3(0.6, 0.4, 0.04), TEAM)
+	return st.commit()
+
+## a keep with four towers and square walls
+static func castle(col: Color, seed := 1) -> ArrayMesh:
+	var st := _begin()
+	var stone := Color(0.74, 0.7, 0.62)
+	var roof := Color(0.5, 0.25, 0.18)
+	# walls with merlons
+	for side in 4:
+		var b := Basis(Vector3.UP, side * PI * 0.5)
+		obox(st, b * Vector3(0, 1.6, 6.0), Vector3(12.0, 3.2, 1.0), b, stone)
+		for q in 6:
+			obox(st, b * Vector3(-5.0 + q * 2.0, 3.5, 6.2), Vector3(0.8, 0.6, 0.6), b, stone.darkened(0.06))
+	for x in [-6.0, 6.0]:
+		for z in [-6.0, 6.0]:
+			box(st, Vector3(x, 2.6, z), Vector3(2.6, 5.2, 2.6), stone.darkened(0.04))
+			cone(st, Vector3(x, 5.2, z), 1.9, 2.6, roof, 8)
+	# the keep
+	box(st, Vector3(0, 4.0, 0), Vector3(5.0, 8.0, 5.0), stone.lightened(0.04))
+	for q in 4:
+		var b2 := Basis(Vector3.UP, q * PI * 0.5)
+		obox(st, b2 * Vector3(0, 8.4, 2.3), Vector3(4.8, 0.8, 0.5), b2, stone)
+	box(st, Vector3(0, 9.8, 0), Vector3(0.12, 2.8, 0.12), DARK)
+	box(st, Vector3(0.8, 10.6, 0), Vector3(1.5, 0.9, 0.06), col)
+	# gate
+	box(st, Vector3(0, 1.1, 6.55), Vector3(2.0, 2.2, 0.2), WOOD.darkened(0.2))
+	return st.commit()
+
+static func cathedral() -> ArrayMesh:
+	var st := _begin()
+	var w := Color(0.86, 0.82, 0.74)
+	box(st, Vector3(0, 2.5, 0), Vector3(4.0, 5.0, 9.0), w)
+	gable(st, Vector3(0, 5.0, 0), 9.0, 4.0, 2.6, Color(0.45, 0.44, 0.48))
+	box(st, Vector3(0, 5.0, -5.0), Vector3(3.0, 10.0, 3.0), w.darkened(0.04))
+	cone(st, Vector3(0, 10.0, -5.0), 2.2, 4.5, Color(0.45, 0.44, 0.48), 8)
+	box(st, Vector3(0, 2.2, 4.55), Vector3(1.6, 3.0, 0.1), DARK)
+	box(st, Vector3(0, 4.0, 4.55), Vector3(1.2, 1.2, 0.1), Color(0.3, 0.4, 0.6))
 	return st.commit()
 
 static func flag() -> ArrayMesh:

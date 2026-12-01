@@ -3,8 +3,8 @@ extends RefCounted
 ## The campaign map: realms, towns, lords, brigands and your company. Pure logic, seeded, saved as JSON.
 ## You are a condottiero: you sell your sword with contracts (condotte), and the realms rise and fall.
 
-const SIZE := 360.0
-const NG := 91               # height grid
+const SIZE := 720.0
+const NG := 181               # height grid
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -22,6 +22,8 @@ var rng := RandomNumberGenerator.new()
 var chron: Array = []   # [{d, t, a}] notes for the chronicle
 var pending := -1            # party id of the encounter waiting for an answer
 var renown := 0
+var war_since := {}           # "a|b" -> day the war began
+var rivers: Array = []        # PackedVector2Array per river (from the seed, not saved)
 # Cronache: provisions, weather, kit, goods, companions, sites, allies, road events
 var food := 60
 var weather := "Sereno"
@@ -65,11 +67,12 @@ func new_game(p_seed: int, opts := {}) -> void:
 		rep[f] = 0
 	# some wars to begin with
 	var fs := _realms()
-	for k in 3:
+	for k in 4:
 		var a: String = fs[rng.randi_range(0, fs.size() - 1)]
 		var b: String = fs[rng.randi_range(0, fs.size() - 1)]
-		if a != b:
+		if a != b and neighbours(a, b):
 			wars[_wk(a, b)] = true
+			war_since[_wk(a, b)] = 1
 	# your company starts near a random town
 	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
 	var me := _party("player", "player", "La Compagnia", t["x"] + 6.0, t["y"] + 6.0, [
@@ -77,9 +80,19 @@ func new_game(p_seed: int, opts := {}) -> void:
 		{"type": "archers", "men": 24, "xp": 0}, {"type": "lightcav", "men": 12, "xp": 0}], true, 1)
 	me["id"] = 0
 	for f in fs:
-		for k in 2:
+		_spawn_king(f)
+		var owned := towns.filter(func(t): return t["f"] == f).size()
+		for k in 2 + owned / 2:
 			_spawn_lord(f)
-	for k in 5:
+	# castles go to the realm's lords
+	for cs in towns:
+		if cs["kind"] == "castle":
+			var cf: String = cs["f"]
+			var ls := parties.filter(func(p): return p["kind"] == "lord" and p["f"] == cf and not p.get("king", false))
+			if not ls.is_empty():
+				cs["owner"] = ls[rng.randi_range(0, ls.size() - 1)]["name"]
+	_rivers()
+	for k in 8:
 		_spawn_bandits()
 	Cronache.init(self)
 	Mondo.init(self)
@@ -101,7 +114,7 @@ func new_game(p_seed: int, opts := {}) -> void:
 	_note("La compagnia è pronta. Cerca una condotta in città.")
 
 func _realms() -> Array:
-	return ["valdor", "serrata", "lagune", "orsini"]
+	return DB.REALMS
 
 func _wk(a: String, b: String) -> String:
 	return a + "|" + b if a < b else b + "|" + a
@@ -144,8 +157,16 @@ func me() -> Dictionary:
 func _terrain() -> void:
 	var n := FastNoiseLite.new()
 	n.seed = seed
-	n.frequency = 0.012
-	n.fractal_octaves = 4
+	n.frequency = 0.0055
+	n.fractal_octaves = 5
+	var ridge := FastNoiseLite.new()
+	ridge.seed = seed + 17
+	ridge.frequency = 0.0065
+	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	ridge.fractal_octaves = 3
+	var coast := FastNoiseLite.new()
+	coast.seed = seed + 31
+	coast.frequency = 0.004
 	heights.resize(NG * NG)
 	for j in NG:
 		for i in NG:
@@ -153,9 +174,68 @@ func _terrain() -> void:
 			var y := j * SIZE / (NG - 1)
 			var dx := (x - SIZE * 0.5) / (SIZE * 0.5)
 			var dy := (y - SIZE * 0.5) / (SIZE * 0.5)
-			var edge := sqrt(dx * dx + dy * dy)
-			var h := n.get_noise_2d(x, y) * 0.9 + 0.35 - edge * edge * 0.75
-			heights[j * NG + i] = h
+			var edge := sqrt(dx * dx + dy * dy) + coast.get_noise_2d(x, y) * 0.35
+			var base := n.get_noise_2d(x, y) * 0.75 + 0.36 - edge * edge * 0.8
+			var r := ridge.get_noise_2d(x, y)
+			var mount := maxf(0.0, r - 0.4) * 0.75 * clampf((base - 0.08) * 5.0, 0.0, 1.0)
+			heights[j * NG + i] = base + mount
+
+## rivers run downhill from the high ground to the sea (drawn on the map; fords everywhere)
+func _rivers() -> void:
+	rivers = []
+	var srcs: Array = []
+	for j in range(4, NG - 4, 6):
+		for i in range(4, NG - 4, 6):
+			var h := heights[j * NG + i]
+			if h > 0.42 and h < 0.6:
+				srcs.append(Vector2i(i, j))
+	srcs.sort_custom(func(a, b): return heights[a.y * NG + a.x] > heights[b.y * NG + b.x])
+	var used := {}
+	for sidx in srcs.size():
+		if rivers.size() >= 9:
+			break
+		var p: Vector2i = srcs[sidx]
+		if used.has(p / 8):
+			continue
+		var path := PackedVector2Array()
+		var cur := p
+		for stp in 400:
+			path.append(Vector2(cur.x, cur.y) * SIZE / (NG - 1))
+			if heights[cur.y * NG + cur.x] < -0.01:
+				break
+			var best := cur
+			var bh := heights[cur.y * NG + cur.x]
+			for oy in [-1, 0, 1]:
+				for ox in [-1, 0, 1]:
+					var q := Vector2i(clampi(cur.x + ox, 0, NG - 1), clampi(cur.y + oy, 0, NG - 1))
+					var hq := heights[q.y * NG + q.x]
+					if hq < bh:
+						bh = hq
+						best = q
+			if best == cur:
+				# a hollow: dig through it so the river keeps going
+				heights[cur.y * NG + cur.x] -= 0.02
+				var nxt := cur + Vector2i(1 if cur.x < NG / 2 else -1, 1 if cur.y < NG / 2 else -1)
+				best = Vector2i(clampi(nxt.x, 0, NG - 1), clampi(nxt.y, 0, NG - 1))
+			cur = best
+		if path.size() > 12 and heights[cur.y * NG + cur.x] < 0.0:
+			rivers.append(path)
+			used[p / 8] = true
+			# the valley the river carves
+			for v in path:
+				var gi := int(v.x / SIZE * (NG - 1))
+				var gj := int(v.y / SIZE * (NG - 1))
+				if heights[gj * NG + gi] > 0.03:
+					heights[gj * NG + gi] -= 0.015
+
+func neighbours(a: String, b: String) -> bool:
+	for t in towns:
+		if t["f"] != a:
+			continue
+		for u in towns:
+			if u["f"] == b and Vector2(t["x"], t["y"]).distance_to(Vector2(u["x"], u["y"])) < 150.0:
+				return true
+	return false
 
 func height(x: float, y: float) -> float:
 	var fx := clampf(x / SIZE * (NG - 1), 0.0, NG - 1.001)
@@ -174,29 +254,47 @@ func passable(x: float, y: float) -> bool:
 
 func _towns() -> void:
 	var names: Array = DB.TOWN_NAMES.duplicate()
+	var cnames: Array = DB.CASTLE_NAMES.duplicate()
 	var tries := 0
-	while towns.size() < 14 and tries < 4000:
+	while towns.size() < 24 and tries < 8000:
 		tries += 1
-		var x := rng.randf_range(20, SIZE - 20)
-		var y := rng.randf_range(20, SIZE - 20)
+		var x := rng.randf_range(30, SIZE - 30)
+		var y := rng.randf_range(30, SIZE - 30)
 		var h := height(x, y)
-		if h < 0.06 or h > 0.45:
+		if h < 0.05 or h > 0.4:
+			continue
+		var ok := true
+		for t in towns:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 72.0:
+				ok = false
+				break
+		if ok:
+			towns.append({"id": towns.size(), "kind": "town", "name": names[towns.size() % names.size()], "x": x, "y": y, "f": "", "garrison": 90, "pool": {}, "prosper": 1.0, "owner": ""})
+	var castles := 0
+	tries = 0
+	while castles < 14 and tries < 8000:
+		tries += 1
+		var x := rng.randf_range(30, SIZE - 30)
+		var y := rng.randf_range(30, SIZE - 30)
+		var h := height(x, y)
+		if h < 0.12 or h > 0.5:
 			continue
 		var ok := true
 		for t in towns:
 			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 46.0:
 				ok = false
 				break
-		if not ok:
-			continue
-		towns.append({"id": towns.size(), "name": names[towns.size() % names.size()], "x": x, "y": y, "f": "", "garrison": 80, "pool": {}, "prosper": 1.0})
-	# four capitals far apart, the rest to the nearest
+		if ok:
+			towns.append({"id": towns.size(), "kind": "castle", "name": cnames[castles % cnames.size()], "x": x, "y": y, "f": "", "garrison": 60, "pool": {}, "prosper": 0.8, "owner": ""})
+			castles += 1
+	# capitals far apart (only towns), every settlement to the nearest capital
 	var fs := _realms()
-	var caps: Array = [towns[0]]
+	var only := towns.filter(func(t): return t["kind"] == "town")
+	var caps: Array = [only[0]]
 	while caps.size() < fs.size():
-		var best: Dictionary = towns[0]
+		var best: Dictionary = only[0]
 		var bd := -1.0
-		for t in towns:
+		for t in only:
 			var md := 1e9
 			for c in caps:
 				md = minf(md, Vector2(t["x"], t["y"]).distance_to(Vector2(c["x"], c["y"])))
@@ -204,6 +302,8 @@ func _towns() -> void:
 				bd = md
 				best = t
 		caps.append(best)
+	for k in caps.size():
+		caps[k]["capital"] = fs[k]
 	for t in towns:
 		var bi := 0
 		var bd := 1e9
@@ -215,12 +315,31 @@ func _towns() -> void:
 		t["f"] = fs[bi]
 		_refill(t)
 
+func _spawn_king(f: String) -> void:
+	var cap: Dictionary = {}
+	for t in towns:
+		if t.get("capital", "") == f:
+			cap = t
+	if cap.is_empty():
+		return
+	var cul: String = DB.FACTIONS[f]["culture"]
+	var pool: Array = DB.CULTURES[cul]
+	var regs: Array = []
+	for k in 8:
+		var u: String = pool[(k * 3 + 1) % pool.size()]
+		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * 1.2), "xp": 3})
+	var p := _land_near(cap["x"], cap["y"], 8.0)
+	var king := _party("lord", f, DB.KINGS[f], p.x, p.y, regs, true, 3)
+	king["king"] = true
+	king["goal"] = "patrol"
+
 func _refill(t: Dictionary) -> void:
-	var cul: String = DB.FACTIONS[t["f"]]["culture"]
+	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["player"])["culture"]
 	var pool := {}
+	var castle: bool = t.get("kind", "town") == "castle"
 	for u in DB.CULTURES[cul]:
-		if rng.randf() < 0.75:
-			pool[u] = int(DB.UNITS[u]["men"])
+		if rng.randf() < (0.5 if castle else 0.75):
+			pool[u] = int(DB.UNITS[u]["men"] * (0.6 if castle else 1.0))
 	t["pool"] = pool
 
 # ---------------------------------------------------------------- parties
@@ -498,16 +617,50 @@ func _new_day() -> void:
 		var owned := towns.filter(func(t): return t["f"] == f).size()
 		if owned > 0 and n < 1 + owned / 2 and rng.randf() < 0.25:
 			_spawn_lord(f)
-	if parties.filter(func(p): return p["kind"] == "bandit").size() < 6 and rng.randf() < 0.5:
+	if parties.filter(func(p): return p["kind"] == "bandit").size() < 10 and rng.randf() < 0.5:
 		_spawn_bandits()
-	if day() % 9 == 0:
-		var fs := _realms()
-		var a: String = fs[rng.randi_range(0, 3)]
-		var b: String = fs[rng.randi_range(0, 3)]
-		if a != b:
-			var k := _wk(a, b)
-			wars[k] = not wars.get(k, false)
-			_note("Guerra tra %s e %s!" if wars[k] else "Pace tra %s e %s.", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
+	if day() % 5 == 0:
+		_politics()
+
+## Realms decide war and peace: neighbours go to war when they feel stronger, tired wars end.
+func realm_power(f: String) -> float:
+	var pw := 0.0
+	for p in parties:
+		if p["f"] == f and p["kind"] == "lord" and not p.get("gone", false):
+			pw += power(p)
+	for t in towns:
+		if t["f"] == f:
+			pw += float(t["garrison"]) * 8.0
+	return pw
+
+func wars_of(f: String) -> int:
+	var n := 0
+	for g in _realms():
+		if wars.get(_wk(f, g), false):
+			n += 1
+	return n
+
+func _politics() -> void:
+	var fs := _realms().filter(func(f): return not fallen.has(f))
+	if fs.size() < 2:
+		return
+	var a: String = fs[rng.randi_range(0, fs.size() - 1)]
+	var b: String = fs[rng.randi_range(0, fs.size() - 1)]
+	if a == b:
+		return
+	var k := _wk(a, b)
+	if wars.get(k, false):
+		var long := day() - int(war_since.get(k, 0))
+		var ratio := realm_power(a) / maxf(1.0, realm_power(b))
+		if long > 25 and (rng.randf() < 0.35 or ratio > 2.5 or ratio < 0.4):
+			wars[k] = false
+			_note("Pace tra %s e %s.", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
+	elif neighbours(a, b) and wars_of(a) < 2 and wars_of(b) < 2:
+		var ratio2 := realm_power(a) / maxf(1.0, realm_power(b))
+		if ratio2 > 1.15 and rng.randf() < 0.45:
+			wars[k] = true
+			war_since[k] = day()
+			_note("%s dichiara guerra a %s!", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
 
 func _note(t: String, a: Array = []) -> void:
 	chron.append({"d": day(), "t": t, "a": a})
@@ -811,7 +964,7 @@ func to_dict() -> Dictionary:
 	return {"v": 1, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
-		"sites": sites, "hero": hero, "diff": diff,
+		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
 		"lords": lords, "prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime}
 
@@ -819,6 +972,7 @@ func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
 	rng.seed = seed
 	_terrain()
+	_rivers()
 	hours = float(d["hours"])
 	towns = d["towns"]
 	parties = d["parties"]
@@ -871,6 +1025,9 @@ func from_dict(d: Dictionary) -> void:
 		targets[k] = int(targets[k])
 	fallen = d.get("fallen", [])
 	vassal_of = str(d.get("vassal_of", ""))
+	war_since = d.get("war_since", {})
+	for k in war_since:
+		war_since[k] = int(war_since[k])
 	feast = d.get("feast", {})
 	for k in ["town", "until"]:
 		if feast.has(k):

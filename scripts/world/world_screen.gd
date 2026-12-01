@@ -7,7 +7,7 @@ var c: Campaign
 var svc: SubViewportContainer
 var cam: Camera3D
 var pivot := Vector3.ZERO
-var dist := 150.0
+var dist := 95.0
 var yaw := 0.0
 var follow := true
 var running := false
@@ -38,7 +38,8 @@ var goal_party := -1
 var site_nodes := {}
 var food_lbl: Label
 var lvl_lbl: Label
-var weather_fx: GPUParticles3D
+var weather_fx: CPUParticles3D
+var weather_now := ""
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -66,18 +67,20 @@ func _build_world() -> void:
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
 	svc.stretch_shrink = clampi(Settings.pixel_scale, 1, 6)
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if Settings.pixel_scale > 1 else CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	var vp := SubViewport.new()
+	vp.msaa_3d = Viewport.MSAA_2X
 	svc.add_child(vp)
 	world3d = Node3D.new()
 	vp.add_child(world3d)
-	world3d.add_child(Look.environment())
-	world3d.add_child(Look.sun(320.0))
+	world_env = Look.environment("Sereno", true)
+	world3d.add_child(world_env)
+	world3d.add_child(Look.sun(260.0))
 	cam = Camera3D.new()
-	cam.fov = 34
-	cam.far = 2000
+	cam.fov = 40
+	cam.far = 3000
 	vp.add_child(cam)
 	cam.current = true
 	_terrain()
@@ -85,17 +88,18 @@ func _build_world() -> void:
 	for t in c.towns:
 		var n := Node3D.new()
 		n.position = Vector3(t["x"], _h(t["x"], t["y"]), t["y"])
+		n.scale = Vector3.ONE * 1.25
 		world3d.add_child(n)
 		town_nodes[int(t["id"])] = n
 		_town_meshes(n, t)
 	for st in c.sites:
 		var n := Node3D.new()
 		n.position = Vector3(st["x"], _h(st["x"], st["y"]), st["y"])
+		n.scale = Vector3.ONE * 0.7
 		world3d.add_child(n)
 		site_nodes[int(st["id"])] = n
 		_site_meshes(n, st)
 	_weather_particles()
-	_clouds()
 	dest = MeshInstance3D.new()
 	var dm := CylinderMesh.new()
 	dm.top_radius = 1.6
@@ -110,104 +114,289 @@ func _build_world() -> void:
 	world3d.add_child(dest)
 
 func _h(x: float, y: float) -> float:
-	return maxf(0.0, c.height(x, y)) * VSCALE
+	return _lift(c.height(x, y))
 
+## land height on screen: gentle plains, mountains that really rise
+func _lift(h: float) -> float:
+	if h <= 0.0:
+		return h * 0.6 * VSCALE
+	var m := maxf(0.0, h - 0.3)
+	return h * VSCALE + m * m * 70.0
+
+## Faceted low-poly land: every triangle has its own flat normal and colour (meadows, fields near
+## towns, woods, rock on the steep slopes, snow on the peaks, beaches, dirt roads).
 func _terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var N := Campaign.NG
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = c.seed
-	var trees: Array = []
+	var RES := 300
+	var step := Campaign.SIZE / RES
 	var fn := FastNoiseLite.new()
 	fn.seed = c.seed + 5
-	fn.frequency = 0.03
+	fn.frequency = 0.025
+	var fields := FastNoiseLite.new()
+	fields.seed = c.seed + 9
+	fields.noise_type = FastNoiseLite.TYPE_CELLULAR
+	fields.frequency = 0.09
+	var rng := RandomNumberGenerator.new()
+	rng.seed = c.seed
+	# roads between nearby towns
 	var roads: Array = []
 	for t in c.towns:
 		var near: Array = c.towns.duplicate()
-		near.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])))
+		near.sort_custom(func(a1, b1): return Vector2(a1["x"], a1["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b1["x"], b1["y"]).distance_to(Vector2(t["x"], t["y"])))
 		for k in range(1, mini(3, near.size())):
 			if Vector2(near[k]["x"], near[k]["y"]).distance_to(Vector2(t["x"], t["y"])) < 120.0:
 				roads.append([Vector2(t["x"], t["y"]), Vector2(near[k]["x"], near[k]["y"])])
-	for j in N:
-		for i in N:
-			var x := i * Campaign.SIZE / (N - 1)
-			var y := j * Campaign.SIZE / (N - 1)
-			var h: float = c.heights[j * N + i]
-			var on_road := false
-			if h > 0.02 and h < 0.5:
-				for rd in roads:
-					var q := Geometry2D.get_closest_point_to_segment(Vector2(x, y), rd[0], rd[1])
-					if q.distance_to(Vector2(x, y)) < 3.4:
-						on_road = true
-						break
-			var col := Color(0.35, 0.55, 0.28)
-			var vy := maxf(h, -0.3) * VSCALE
-			if h < 0.0:
-				col = Color(0.75, 0.7, 0.5).darkened(clampf(-h * 3.0, 0, 0.6))
-			elif h < 0.04:
-				col = Color(0.82, 0.76, 0.54)
-			elif h < 0.3:
-				col = Look.GRASS.lerp(Look.GRASS_HI, fn.get_noise_2d(x, y) * 0.5 + 0.5)
-				if fn.get_noise_2d(x, y) > 0.25 and rng.randf() < 0.6:
-					trees.append(Vector3(x + rng.randf_range(-1.5, 1.5), vy, y + rng.randf_range(-1.5, 1.5)))
-			elif h < 0.45:
-				col = Look.GRASS.darkened(0.15)
-				if rng.randf() < 0.5:
-					trees.append(Vector3(x, vy, y))
-			elif h < 0.62:
-				col = Color(0.5, 0.47, 0.41)
-			else:
-				col = Color(0.8, 0.82, 0.86)
-			if on_road:
-				col = Color(0.72, 0.62, 0.44)
-			verts.append(Vector3(x, vy, y))
-			cols.append(col)
-	for j in N - 1:
-		for i in N - 1:
-			var a := j * N + i
-			for q in [a, a + 1, a + N + 1, a, a + N + 1, a + N]:
-				st.set_color(cols[q])
-				st.add_vertex(verts[q])
-	st.generate_normals()
+	var P := func(i: int, j: int) -> Vector3:
+		var x := i * step
+		var y := j * step
+		var h := c.height(x, y)
+		return Vector3(x, _lift(h), y)
+	var pts: Array = []
+	for j in RES + 1:
+		var row: Array = []
+		for i in RES + 1:
+			row.append(P.call(i, j))
+		pts.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trees: Array = []
+	var pines: Array = []
+	var birches: Array = []
+	var rocks: Array = []
+	for j in RES:
+		for i in RES:
+			var a: Vector3 = pts[j][i]
+			var b: Vector3 = pts[j][i + 1]
+			var cc: Vector3 = pts[j + 1][i]
+			var d: Vector3 = pts[j + 1][i + 1]
+			var tris := [[a, b, d], [a, d, cc]] if (i + j) % 2 == 0 else [[a, b, cc], [b, d, cc]]
+			for tri in tris:
+				var p0: Vector3 = tri[0]
+				var p1: Vector3 = tri[1]
+				var p2: Vector3 = tri[2]
+				var cen := (p0 + p1 + p2) / 3.0
+				var nrm := (p2 - p0).cross(p1 - p0).normalized()
+				if nrm.y < 0.0:
+					nrm = -nrm
+				var col := _land_colour(cen, nrm, fn, fields, roads, rng)
+				for v in [p0, p1, p2]:
+					st.set_color(col)
+					st.set_normal(nrm)
+					st.add_vertex(v)
+			# vegetation and stones for this cell
+			var cx := (i + 0.5) * step
+			var cy := (j + 0.5) * step
+			var h := c.height(cx, cy)
+			var nv := fn.get_noise_2d(cx, cy)
+			if h > 0.05 and h < 0.5 and not _near_road(Vector2(cx, cy), roads, 4.0) and not _near_town(Vector2(cx, cy), 13.0):
+				var wood := nv > 0.15 or h > 0.33
+				var dens := 0.42 if wood else 0.025
+				if rng.randf() < dens:
+					var tx := cx + rng.randf_range(-1.0, 1.0)
+					var ty := cy + rng.randf_range(-1.0, 1.0)
+					var tp := Vector3(tx, _h(tx, ty), ty)
+					if h > 0.32 or rng.randf() < 0.2:
+						pines.append(tp)
+					elif rng.randf() < 0.18:
+						birches.append(tp)
+					else:
+						trees.append(tp)
+			if h > 0.38 and h < 0.62 and rng.randf() < 0.08:
+				rocks.append(Vector3(cx, _h(cx, cy), cy))
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var gm := ShaderMaterial.new()
-	gm.shader = load("res://shaders/ground.gdshader")
+	var gm := StandardMaterial3D.new()
+	gm.vertex_color_use_as_albedo = true
+	gm.roughness = 0.95
+	gm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mi.material_override = gm
 	world3d.add_child(mi)
 	# sea
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
+	pm.subdivide_width = 60
+	pm.subdivide_depth = 60
 	sea.mesh = pm
-	sea.position = Vector3(Campaign.SIZE * 0.5, 0.15, Campaign.SIZE * 0.5)
+	sea.position = Vector3(Campaign.SIZE * 0.5, 0.25, Campaign.SIZE * 0.5)
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/water.gdshader")
 	sea.material_override = sm
-	pm.subdivide_width = 60
-	pm.subdivide_depth = 60
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world3d.add_child(sea)
-	# forests: oaks low, pines up the hills
-	var oaks: Array = []
-	var pines: Array = []
-	for tp in trees:
-		(pines if tp.y > 0.32 * VSCALE or rng.randf() < 0.25 else oaks).append(tp)
-	for pair in [[MeshKit.tree(false, c.seed), oaks, 0.55, 0.85], [MeshKit.pine(), pines, 0.6, 0.95]]:
-		if pair[1].is_empty():
-			continue
+	_scatter_map(MeshKit.tree(false, c.seed), trees, rng, 0.55, 0.9)
+	_scatter_map(MeshKit.pine(), pines, rng, 0.6, 1.0)
+	_scatter_map(MeshKit.birch(c.seed), birches, rng, 0.55, 0.85)
+	_scatter_map(MeshKit.rock(), rocks, rng, 0.8, 1.8)
+	_river_meshes()
+	_realm_overlay()
+
+func _land_colour(cen: Vector3, nrm: Vector3, fn: FastNoiseLite, fields: FastNoiseLite, roads: Array, rng: RandomNumberGenerator) -> Color:
+	var h := c.height(cen.x, cen.z)
+	var n := fn.get_noise_2d(cen.x, cen.z)
+	var jit := rng.randf_range(-0.035, 0.035)
+	var col: Color
+	if h < -0.02:
+		col = Color(0.5, 0.48, 0.36)
+	elif h < 0.035:
+		col = Color(0.86, 0.79, 0.58)
+	elif h > 0.66 and nrm.y > 0.55:
+		col = Color(0.9, 0.91, 0.94)
+	elif nrm.y < 0.72 or h > 0.46:
+		col = Color(0.42, 0.39, 0.34).lerp(Color(0.55, 0.52, 0.45), n * 0.5 + 0.5)
+	else:
+		col = Color(0.27, 0.43, 0.15).lerp(Color(0.41, 0.52, 0.19), n * 0.5 + 0.5)
+		if h > 0.3 or n > 0.15:
+			col = col.lerp(Color(0.2, 0.33, 0.14), 0.55)
+		# fields around the towns: a patchwork of crops
+		if _near_town(Vector2(cen.x, cen.z), 30.0) and h < 0.3:
+			var f := fields.get_noise_2d(cen.x, cen.z)
+			if f > 0.2:
+				col = Color(0.78, 0.68, 0.36)
+			elif f > -0.1:
+				col = Color(0.58, 0.56, 0.28)
+			elif f > -0.35:
+				col = Color(0.55, 0.42, 0.28)
+		if _near_road(Vector2(cen.x, cen.z), roads, 1.6):
+			col = Color(0.64, 0.55, 0.39)
+	var ao := lerpf(0.78, 1.0, clampf((nrm.y - 0.55) / 0.45, 0.0, 1.0))
+	return Color((col.r + jit) * ao, (col.g + jit) * ao, (col.b + jit * 0.6) * ao)
+
+func _river_meshes() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for rv in c.rivers:
+		var path: PackedVector2Array = rv
+		for k in path.size() - 1:
+			var a := path[k]
+			var b := path[k + 1]
+			var w := lerpf(1.2, 4.5, float(k) / path.size())
+			var dir := (b - a).normalized()
+			var rt := Vector2(-dir.y, dir.x) * w
+			var pa := [a + rt, a - rt, b - rt, b + rt]
+			var v3: Array = []
+			for q in pa:
+				var qq: Vector2 = q
+				v3.append(Vector3(qq.x, maxf(_h(qq.x, qq.y), 0.0) + 0.45, qq.y))
+			for idx in [0, 2, 1, 0, 3, 2]:
+				st.set_normal(Vector3.UP)
+				st.set_color(Color(0.26, 0.48, 0.62))
+				st.add_vertex(v3[idx])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.2
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world3d.add_child(mi)
+
+var overlay: MeshInstance3D
+var world_env: WorldEnvironment
+var overlay_sig := ""
+
+## realms painted on the land: a light wash of each realm's colour, stronger on the borders
+func _realm_overlay() -> void:
+	var sig := ""
+	for t in c.towns:
+		sig += str(t["f"]).substr(0, 2)
+	if sig == overlay_sig:
+		return
+	overlay_sig = sig
+	if overlay:
+		overlay.queue_free()
+	var G := 120
+	var step := Campaign.SIZE / G
+	var own := []
+	own.resize((G + 1) * (G + 1))
+	for j in G + 1:
+		for i in G + 1:
+			var x := i * step
+			var y := j * step
+			if c.height(x, y) <= 0.0:
+				own[j * (G + 1) + i] = ""
+				continue
+			var best := ""
+			var bd := 1e9
+			for t in c.towns:
+				var d := Vector2(t["x"], t["y"]).distance_squared_to(Vector2(x, y))
+				if d < bd:
+					bd = d
+					best = t["f"]
+			own[j * (G + 1) + i] = best if bd < 110.0 * 110.0 else ""
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in G:
+		for i in G:
+			var o: String = own[j * (G + 1) + i]
+			if o == "":
+				continue
+			var border := false
+			for q in [own[j * (G + 1) + i + 1], own[(j + 1) * (G + 1) + i], own[(j + 1) * (G + 1) + i + 1]]:
+				if q != o:
+					border = true
+			var col := DB.faction_color(o)
+			col.a = 0.55 if border else 0.16
+			var corners := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
+			var v3: Array = []
+			for cc in corners:
+				var x: float = cc.x * step
+				var y: float = cc.y * step
+				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 0.9, y))
+			for idx in [0, 2, 1, 0, 3, 2]:
+				st.set_color(col)
+				st.add_vertex(v3[idx])
+	overlay = MeshInstance3D.new()
+	overlay.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	overlay.material_override = m
+	overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world3d.add_child(overlay)
+
+func _near_road(p: Vector2, roads: Array, w: float) -> bool:
+	for rd in roads:
+		if Geometry2D.get_closest_point_to_segment(p, rd[0], rd[1]).distance_to(p) < w:
+			return true
+	return false
+
+func _near_town(p: Vector2, r: float) -> bool:
+	for t in c.towns:
+		if Vector2(t["x"], t["y"]).distance_to(p) < r:
+			return true
+	return false
+
+## vegetation in 120 m chunks: far chunks are culled, so the forests can be dense up close
+func _scatter_map(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
+	if pts.is_empty():
+		return
+	var CH := 120.0
+	var chunks := {}
+	for p in pts:
+		var key := Vector2i(int(p.x / CH), int(p.z / CH))
+		if not chunks.has(key):
+			chunks[key] = []
+		chunks[key].append(p)
+	var mat := _vc_mat()
+	for key in chunks:
+		var list: Array = chunks[key]
 		var m := MultiMesh.new()
 		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = pair[0]
-		m.instance_count = pair[1].size()
-		for k in pair[1].size():
-			var sc := rng.randf_range(pair[2], pair[3])
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), pair[1][k]))
+		m.mesh = mesh
+		m.instance_count = list.size()
+		for k in list.size():
+			var sc := rng.randf_range(s0, s1)
+			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), list[k]))
 		var tm := MultiMeshInstance3D.new()
 		tm.multimesh = m
-		tm.material_override = MeshKit.material(true, 0.1)
+		tm.material_override = mat
+		tm.visibility_range_end = 330.0
+		tm.visibility_range_end_margin = 30.0
+		tm.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		world3d.add_child(tm)
 
 func _vc_mat() -> StandardMaterial3D:
@@ -217,6 +406,13 @@ func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	for ch in n.get_children():
 		ch.queue_free()
 	var col := DB.faction_color(t["f"])
+	if t.get("kind", "town") == "castle":
+		var cm := MeshInstance3D.new()
+		cm.mesh = MeshKit.castle(col, int(t["id"]))
+		cm.material_override = _vc_mat()
+		cm.scale = Vector3.ONE * 0.75
+		n.add_child(cm)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(t["id"]) * 31 + 7
 	var roofs := [Color(0.78, 0.36, 0.22), Color(0.72, 0.42, 0.26), Color(0.62, 0.5, 0.36), col.darkened(0.1)]
@@ -251,6 +447,13 @@ func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	tw.material_override = _vc_mat()
 	tw.scale = Vector3.ONE * 0.6
 	n.add_child(tw)
+	if t.has("capital"):
+		var ch := MeshInstance3D.new()
+		ch.mesh = MeshKit.cathedral()
+		ch.material_override = _vc_mat()
+		ch.position = Vector3(-2.0, 0, 2.0)
+		ch.scale = Vector3.ONE * 0.55
+		n.add_child(ch)
 
 func _site_meshes(n: Node3D, st: Dictionary) -> void:
 	var mat := _vc_mat()
@@ -319,43 +522,16 @@ func _clouds() -> void:
 		clouds.append(mi)
 
 func _weather_particles() -> void:
-	weather_fx = GPUParticles3D.new()
-	weather_fx.amount = 400
-	weather_fx.lifetime = 2.5
-	weather_fx.visibility_aabb = AABB(Vector3(-120, -90, -120), Vector3(240, 120, 240))
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(110, 1, 110)
-	pm.direction = Vector3(0.1, -1, 0)
-	pm.spread = 4.0
-	pm.initial_velocity_min = 30.0
-	pm.initial_velocity_max = 40.0
-	pm.gravity = Vector3(0, -10, 0)
-	weather_fx.process_material = pm
-	var q := BoxMesh.new()
-	q.size = Vector3(0.12, 1.6, 0.12)
-	var qm := StandardMaterial3D.new()
-	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qm.albedo_color = Color(0.75, 0.82, 0.95, 0.6)
-	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = qm
-	weather_fx.draw_pass_1 = q
-	weather_fx.emitting = false
-	world3d.add_child(weather_fx)
+	pass
 
 func _weather_update() -> void:
-	var w := c.weather
-	var on := w == "Pioggia" or w == "Neve"
-	weather_fx.emitting = on
-	if on:
-		weather_fx.position = pivot + Vector3(0, 70, 0)
-		var pm: ParticleProcessMaterial = weather_fx.process_material
-		var snow := w == "Neve"
-		pm.initial_velocity_min = 8.0 if snow else 30.0
-		pm.initial_velocity_max = 12.0 if snow else 40.0
-		var q: BoxMesh = weather_fx.draw_pass_1
-		q.size = Vector3(0.4, 0.4, 0.4) if snow else Vector3(0.12, 1.6, 0.12)
-		(q.material as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.9) if snow else Color(0.75, 0.82, 0.95, 0.6)
+	if c.weather != weather_now:
+		weather_now = c.weather
+		if weather_fx:
+			weather_fx.queue_free()
+		weather_fx = Look.precipitation(c.weather, 110.0)
+		world3d.add_child(weather_fx)
+	weather_fx.position = pivot + Vector3(0, 70, 0)
 
 func _party_node(p: Dictionary) -> Node3D:
 	var id := int(p["id"])
@@ -448,14 +624,18 @@ func _process(delta: float) -> void:
 			tn.set_meta("f", t["f"])
 			_town_meshes(tn, t)
 	_weather_update()
-	for cl in clouds:
-		cl.position.x = fposmod(cl.position.x + delta * (1.5 + speed), Campaign.SIZE + 80.0) - 40.0
+	if world_env:
+		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0)
+	if overlay:
+		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
+	if Engine.get_process_frames() % 120 == 0:
+		_realm_overlay()
 	dest.visible = moving
 	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
-	var pitch := deg_to_rad(lerpf(38.0, 62.0, clampf((dist - 30.0) / 260.0, 0, 1)))
+	var pitch := deg_to_rad(lerpf(30.0, 60.0, clampf((dist - 30.0) / 260.0, 0, 1)))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.look_at(pivot, Vector3.UP)
 	_hud_update(delta)
@@ -554,15 +734,33 @@ func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	names.draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 func _draw_names() -> void:
-	if dist < 260.0:
+	if dist < 200.0:
 		for st in c.sites:
 			_label_at(Vector3(st["x"], _h(st["x"], st["y"]) + 5.0, st["y"]), L.t(st["name"]), Color(UI.PARCH, 0.85), 15)
 	for t in c.towns:
+		var castle: bool = t.get("kind", "town") == "castle"
+		if castle and dist > 380.0:
+			continue
 		var tn: String = t["name"]
+		if t.has("capital") and t["f"] == t["capital"]:
+			tn += "  · " + L.t("capitale")
 		if int(t.get("tourney", 0)) >= c.day():
 			tn += "  · " + L.t("torneo")
-		_label_at(Vector3(t["x"], _h(t["x"], t["y"]) + 7.0, t["y"]), tn, UI.BRASS if t["f"] == "player" else UI.PARCH, 20)
+		var lc := UI.BRASS if t["f"] == "player" else DB.faction_color(t["f"]).lerp(UI.PARCH, 0.6)
+		_label_at(Vector3(t["x"], _h(t["x"], t["y"]) + 9.0, t["y"]), tn, lc, 16 if castle else 20)
+	if dist > 260.0:
+		for f in DB.REALMS:
+			var own := c.towns.filter(func(t): return t["f"] == f)
+			if own.is_empty():
+				continue
+			var cen := Vector3.ZERO
+			for t in own:
+				cen += Vector3(t["x"], 0, t["y"])
+			cen /= own.size()
+			_label_at(cen + Vector3(0, 30, 0), L.faction_name(f).to_upper(), DB.faction_color(f).lightened(0.35), 30)
 	for p in c.parties:
+		if dist > 260.0 and p["kind"] != "player" and not p.get("king", false):
+			continue
 		var hostile: bool = p["kind"] != "player" and c.at_war("player", p["f"])
 		var n: Node3D = party_nodes.get(int(p["id"]))
 		if n == null:
@@ -611,9 +809,9 @@ func _on_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist * 0.9, 40, 420)
+			dist = clampf(dist * 0.9, 40, 700)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist * 1.1, 40, 420)
+			dist = clampf(dist * 1.1, 40, 700)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -636,7 +834,7 @@ func _on_input(e: InputEvent) -> void:
 			var v := touches.values()
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
-				dist = clampf(dist * pinch0 / maxf(10, d), 40, 420)
+				dist = clampf(dist * pinch0 / maxf(10, d), 40, 700)
 			pinch0 = d
 			dragging = true
 			return
@@ -812,6 +1010,10 @@ func _open_town(tid: int, tab := "reclute") -> void:
 		v.add_child(UI.button(L.t("Vai via"), _close))
 		return
 	var tabs := [["reclute", "Reclute"], ["mercato", "Mercato"], ["bottega", "Bottega"], ["incarichi", "Incarichi"], ["condotta", "Condotta"]]
+	if t.get("kind", "town") == "castle":
+		tabs = [["reclute", "Reclute"]]
+		if str(t.get("owner", "")) != "" and t["f"] != "player":
+			v.add_child(UI.label(L.t("Castello di %s") % t["owner"], 19, Color(UI.PARCH, 0.85), HORIZONTAL_ALIGNMENT_CENTER))
 	if not c.prisoners.is_empty():
 		tabs.insert(1, ["prigionieri", "Prigionieri"])
 	Mondo.progress(c, "town", tid)
@@ -1227,8 +1429,22 @@ func _chronicle(tab := "cronaca") -> void:
 			v.add_child(UI.label(L.t(Regno.realm_name(c)) + "  ·  " + L.t("signori al tuo servizio: %d") % lords_mine, 22, UI.BRASS))
 		if mine > 0:
 			v.add_child(UI.label(L.t("I tuoi feudi: %d città") % mine, 22, UI.BRASS))
-		for f in ["valdor", "serrata", "lagune", "orsini"]:
+		for f in DB.REALMS:
 			var ff: String = f
+			if c.fallen.has(f):
+				v.add_child(UI.label(L.faction_name(f) + "  ·  " + L.t("caduto"), 20, Color(UI.PARCH, 0.5)))
+				continue
+			var kings := c.parties.filter(func(p): return p.get("king", false) and p["f"] == ff)
+			var nl := c.parties.filter(func(p): return p["kind"] == "lord" and p["f"] == ff).size()
+			var cap := c.towns.filter(func(t): return t.get("capital", "") == ff and t["f"] == ff)
+			var foes: Array = []
+			for g in DB.REALMS:
+				if c.wars.get(c._wk(f, g), false):
+					foes.append(L.faction_name(g))
+			var info := "%s  ·  %s  ·  %d %s  ·  %s %d" % [(kings[0]["name"] if not kings.is_empty() else L.t("trono vacante")), (cap[0]["name"] if not cap.is_empty() else L.t("capitale perduta")), nl, L.t("signori"), L.t("forza"), int(c.realm_power(f) / 100.0)]
+			var il := UI.label(info + ("\n" + L.t("In guerra con: ") + ", ".join(foes) if not foes.is_empty() else ""), 17, DB.faction_color(f).lerp(UI.PARCH, 0.55))
+			il.autowrap_mode = TextServer.AUTOWRAP_WORD
+			v.add_child(il)
 			var n := c.towns.filter(func(t): return t["f"] == ff).size()
 			var st := L.t("alleato") if c.allies.has(f) else (L.t("ostile") if c.hostile_to_player(f) else L.t("in pace"))
 			var txt := "%s  ·  %d %s  ·  %s  ·  %s %d" % [L.faction_name(f), n, L.t("città"), st, L.t("stima"), int(c.rep.get(f, 0))]

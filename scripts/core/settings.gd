@@ -5,8 +5,8 @@ signal changed
 
 const PATH := "user://settings.cfg"
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
-var pixel_scale := 2         # 1 = sharp, 4 = chunky pixels
-var outline := true
+var pixel_scale := 1         # 1 = sharp, 4 = chunky pixels
+var outline := false
 var shadows := true
 var lang := "it"
 var sfx_volume := 0.8
@@ -28,6 +28,10 @@ func load_cfg() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
 		return
+	if int(c.get_value("game", "version", 1)) < 2:
+		# new realistic look: drop the old pixel and outline choices once
+		c.set_value("video", "pixel_scale", 1)
+		c.set_value("video", "outline", false)
 	max_per_side = int(c.get_value("game", "max_per_side", max_per_side))
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
@@ -40,6 +44,7 @@ func load_cfg() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
+	c.set_value("game", "version", 2)
 	c.set_value("game", "max_per_side", max_per_side)
 	c.set_value("video", "pixel_scale", pixel_scale)
 	c.set_value("video", "outline", outline)

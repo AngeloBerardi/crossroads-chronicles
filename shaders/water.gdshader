@@ -3,7 +3,6 @@ render_mode specular_schlick_ggx;
 // Sea and lakes: slow waves of colour and a lighter rim near the coast (shallow water).
 uniform vec3 deep : source_color = vec3(0.12, 0.34, 0.52);
 uniform vec3 shallow : source_color = vec3(0.32, 0.62, 0.68);
-uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
 varying vec3 wpos;
 
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
