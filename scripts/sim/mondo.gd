@@ -88,6 +88,12 @@ static func arrivals(c: Campaign) -> void:
 			t["prosper"] = minf(2.0, float(t.get("prosper", 1.0)) + 0.03)
 			if p.get("escort", false):
 				progress(c, "arrived", int(p["id"]))
+			if p.get("own", false):
+				var prof := 160 + int(t["prices"].get(g, 20)) * 4
+				c.gold += prof
+				c._note("La carovana della compagnia arriva a %s: %d fiorini di guadagno.", [t["name"], prof])
+				Regno.next_leg(c, p)
+				continue
 			p["gone"] = true
 
 ## goods that never arrive make prices climb where they were expected
@@ -114,7 +120,7 @@ static func new_day(c: Campaign) -> void:
 	for w in c.workshops:
 		var t: Dictionary = c.towns[int(w["town"])]
 		if t["f"] == "player" or not c.hostile_to_player(t["f"]):
-			c.gold += workshop_income(t, w["good"])
+			c.gold += int(workshop_income(t, w["good"]) * workshop_mult(c))
 	# quests run out
 	for q in c.quests:
 		if c.day() > int(q["until"]) and not q.get("done", false):
@@ -172,6 +178,8 @@ static func talk_options(c: Campaign, p: Dictionary) -> Array:
 					pass
 				elif c.renown >= 30 and int(L["rel"]) >= 5 and not c.hostile_to_player(p["f"]):
 					o.append(["fedelta", "Voglio giurare fedeltà al vostro sovrano."])
+				if Regno.can_recruit_lord(c, p):
+					o.append(["regno", "Lasciate il vostro sovrano. Nella mia signoria avrete terre e onore."])
 				o.append(["sfida", "Si dice che siate un codardo. Scendete in campo e provate il contrario."])
 			o.append(["congedo", "Vi lascio alle vostre faccende."])
 		"bandit":
@@ -216,7 +224,7 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 			return {"say": "Andate con Dio.", "end": true}
 		"arrenditi":
 			var L := meet(c, p)
-			var need := 1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)
+			var need := (1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)) - 0.12 * int(c.hero["sk"]["carisma"])
 			if ratio >= need:
 				# he yields: his men scatter, you take prisoners and a ransom
 				var n := int(c.men(p) * 0.4)
@@ -230,7 +238,7 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 			return {"say": "Arrendermi? A una banda di prezzolati? Alle armi!", "battle": true}
 		"tregua":
 			var L := meet(c, p)
-			var price := 80 + int(c.power(c.me()) / 60.0)
+			var price := int((80 + int(c.power(c.me()) / 60.0)) * (1.0 - 0.07 * int(c.hero["sk"]["carisma"])))
 			if L["trait"] == "avido" and c.gold >= price:
 				c.gold -= price
 				return {"say": "L'oro parla meglio di voi. Passate, e in fretta.", "end": true, "flee": true}
@@ -257,6 +265,11 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 			c.contract = {}
 			c._note("Giurate fedeltà a %s: ora siete un vassallo, con una rendita di 60 fiorini al giorno.", [DB.FACTIONS[p["f"]]["name"]])
 			return {"say": "Inginocchiatevi, capitano. Da oggi la vostra spada serve il regno, e il regno non dimentica i suoi.", "end": true}
+		"regno":
+			var err := Regno.recruit_lord(c, p)
+			if err != "":
+				return {"say": err}
+			return {"say": "Il mio vecchio signore non mi ha mai dato ciò che merito. Sono vostro, capitano.", "end": true}
 		"sfida":
 			var L := meet(c, p)
 			L["rel"] = int(L["rel"]) - 15
@@ -283,6 +296,7 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 		"razzia":
 			var f: String = p["f"]
 			c.rep[f] = int(c.rep.get(f, 0)) - 15
+			Regno.add_crime(c, f, 25)
 			if ratio >= 3.0:
 				var loot := 150 + c.rng.randi_range(0, 150)
 				c.gold += loot
@@ -355,7 +369,7 @@ static func recruit_prisoners(c: Campaign) -> String:
 	for k in c.prisoners:
 		if best == "" or int(c.prisoners[k]) > int(c.prisoners[best]):
 			best = k
-	var n := int(int(c.prisoners[best]) * (0.5 + 0.08 * int(c.hero["sk"]["carisma"])))
+	var n := int(int(c.prisoners[best]) * (1.0 if c.talent("carisma", 6) else (0.5 + 0.08 * int(c.hero["sk"]["carisma"]))))
 	c.prisoners.erase(best)
 	if n < 3:
 		return "Nessuno di loro vuole servirvi."
@@ -483,6 +497,9 @@ const WORKSHOP_COST := 900
 static func workshop_income(t: Dictionary, g: String) -> int:
 	var p: int = t["prices"].get(g, 20) if t.has("prices") else 20
 	return int(12 + p * 0.6 * float(t.get("prosper", 1.0)))
+
+static func workshop_mult(c: Campaign) -> float:
+	return 1.3 if c.talent("commercio", 6) else 1.0
 
 static func buy_workshop(c: Campaign, tid: int, g: String) -> String:
 	for w in c.workshops:

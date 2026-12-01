@@ -181,7 +181,7 @@ static func new_day(c: Campaign) -> void:
 	# your fiefs pay rent; their garrisons grow
 	for t in c.towns:
 		if t["f"] == "player":
-			c.gold += rent(t)
+			c.gold += Regno.rent(c, t)
 	# markets drift, tournaments come and go, ruins refill slowly
 	if c.day() % 3 == 0:
 		for t in c.towns:
@@ -280,6 +280,7 @@ static func raid(c: Campaign, site_id: int) -> void:
 	c.food += 30
 	var f := nearest_realm(c, s["x"], s["y"])
 	c.rep[f] = c.rep.get(f, 0) - 12
+	Regno.add_crime(c, f, 30)
 	c._note("Avete razziato %s: %d fiorini e viveri, ma %s non dimenticherà.", [s["name"], gain, DB.FACTIONS[f]["name"]])
 
 static func nearest_realm(c: Campaign, x: float, y: float) -> String:
@@ -308,9 +309,11 @@ static func monastery_heal(c: Campaign, site_id: int) -> bool:
 ## ruins: treasure or an ambush (returns {"gold":n} or {"fight": party_id})
 static func explore(c: Campaign, site_id: int) -> Dictionary:
 	var s: Dictionary = c.sites[site_id]
-	if c.day() - int(s["used"]) < 20:
+	if c.day() - int(s["used"]) < 20 and not s.get("lair", false):
 		return {"empty": true}
 	s["used"] = c.day()
+	if s.get("lair", false):
+		return {"fight": Regno.lair_fight(c, site_id)}
 	var luck := 0.6 + 0.25 * mini(c.maps, 1)
 	if c.maps > 0:
 		c.maps -= 1
@@ -344,11 +347,11 @@ static func cargo_count(c: Campaign) -> int:
 
 static func buy_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(ceil(p * (0.85 if has(c, "trade") else 1.0)))
+	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * int(c.hero["sk"]["commercio"])) * (0.95 if c.talent("commercio", 3) else 1.0)))
 
 static func sell_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(p * (0.9 if has(c, "trade") else 0.78))
+	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * int(c.hero["sk"]["commercio"])))
 
 static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 	if qty > 0:

@@ -31,6 +31,15 @@ var last_blood := 0
 var arena := false
 var weather := "Sereno"
 var mods: Array = [{}, {}]
+# sieges: side 1 holds a wall across the field at wall_y with a gate between gate0 and gate1
+var siege := false
+var wall_y := 0.0
+var gate0 := 0.0
+var gate1 := 0.0
+var gate_hp := 0.0
+var sclimb := PackedInt32Array()
+const CLIMB := 45            # ticks on the ladders
+var ally_ai: AiGeneral = null
 
 # soldiers (structure of arrays)
 var n := 0
@@ -69,6 +78,12 @@ func setup(cfg: Dictionary) -> void:
 	arena = bool(cfg.get("arena", false))
 	weather = str(cfg.get("weather", "Sereno"))
 	mods = cfg.get("mods", [{}, {}])
+	siege = cfg.has("siege")
+	if siege:
+		wall_y = H * 0.42
+		gate0 = W * 0.5 - 7.0
+		gate1 = W * 0.5 + 7.0
+		gate_hp = 450.0
 	var armies: Array = cfg["armies"]
 	for side in 2:
 		var a: Dictionary = armies[side]
@@ -103,10 +118,21 @@ func setup(cfg: Dictionary) -> void:
 			cap.captain = true
 			cap.guard_of = guard_id
 			captain_reg[side] = cap.id
+		for al in a.get("allies", []):
+			var r2 := _add_reg(side, str(al["type"]), int(al["men"]), ratio, -1, int(al.get("xp", 0)))
+			r2.ally = true
 		var lvl := int(a.get("ai", -1))
 		if lvl >= 0:
 			ai[side] = AiGeneral.new(self, side, lvl)
 	gnext.resize(n)
+	sclimb.resize(n)
+	var has_allies := false
+	for r in regs:
+		if r.side == 0 and r.ally:
+			has_allies = true
+	if has_allies and ai[0] == null:
+		ally_ai = AiGeneral.new(self, 0, 2)
+		ally_ai.only_allies = true
 	gx.resize(n)
 	gy.resize(n)
 	for side in 2:
@@ -153,6 +179,8 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 
 # ---------------------------------------------------------------- deployment
 func deploy_zone(side: int) -> Rect2:
+	if siege and side == 1:
+		return Rect2(12, wall_y - 46, W - 24, 44)
 	if side == 0:
 		return Rect2(12, H - 75, W - 24, 62)
 	return Rect2(12, 13, W - 24, 62)
@@ -166,6 +194,10 @@ func auto_deploy(side: int) -> void:
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
 	var front_y := z.position.y + (8.0 if side == 1 else z.size.y - 8.0)
 	front_y = z.position.y + z.size.y - 22.0 if side == 0 else z.position.y + 22.0
+	var arch_y := front_y + (-1.0 if side == 0 else 1.0) * 9.0
+	if siege and side == 1:
+		front_y = wall_y - 7.0
+		arch_y = wall_y - 1.3
 	var inf: Array = []
 	var arc: Array = []
 	var cav: Array = []
@@ -194,7 +226,7 @@ func auto_deploy(side: int) -> void:
 		aw += r.front_width() + gap
 	x = cx - aw * 0.5
 	for r in arc:
-		_place(r, Vector2(x + r.front_width() * 0.5, front_y + fwd.y * 9.0), fwd)
+		_place(r, Vector2(x + r.front_width() * 0.5, arch_y), fwd)
 		x += r.front_width() + gap
 	# cavalry on the wings
 	var left := cx - line_w * 0.5 - 8.0
@@ -248,6 +280,8 @@ func start() -> void:
 		for side in 2:
 			if ai[side] != null:
 				ai[side].on_start()
+		if ally_ai != null:
+			ally_ai.on_start()
 		if arena and captain_reg[1] >= 0 and captain_reg[0] >= 0:
 			order_attack(captain_reg[1], captain_reg[0], true)
 		event.emit("start", {})
@@ -314,7 +348,7 @@ func captain_cry(side: int) -> bool:
 				r.mstate = Regiment.M.SHAKEN
 				r.order = "hold"
 				r.tpos = r.pos
-	cry_cd = 400
+	cry_cd = int(400 * float(mods[side].get("cry", 1.0)))
 	event.emit("cry", {"side": side})
 	return true
 
@@ -333,6 +367,8 @@ func _tick() -> void:
 	for side in 2:
 		if ai[side] != null and (tick + side * 5) % 10 == 0:
 			ai[side].think()
+	if ally_ai != null and tick % 10 == 3:
+		ally_ai.think()
 	for r in regs:
 		_update_reg(r)
 	_fire()
@@ -700,6 +736,28 @@ func _soldiers() -> void:
 					y += oy / odd * push
 			j = gnext[j]
 			tries += 1
+		if siege and not routing:
+			var in_gate := gate_hp <= 0.0 and x > gate0 and x < gate1
+			if r.side == 0 and y < wall_y + 1.0 and sy[i] >= wall_y + 1.0 and not in_gate:
+				# at the foot of the wall: hit the gate or climb a ladder
+				if x > gate0 - 2.0 and x < gate1 + 2.0 and gate_hp > 0.0 and r.kind() == "foot":
+					if (tick + i) % 8 == 0:
+						gate_hp -= 1.0 + float(r.u["dmg"]) * 0.15
+						satk[i] = tick
+						if gate_hp <= 0.0:
+							event.emit("gate", {})
+					y = wall_y + 1.0
+				elif r.kind() != "cav":
+					sclimb[i] += 1
+					if sclimb[i] >= CLIMB:
+						y = wall_y - 1.3
+						sclimb[i] = 0
+					else:
+						y = wall_y + 1.0
+				else:
+					y = wall_y + 1.0
+			elif r.side == 1 and y > wall_y - 0.8 and sy[i] <= wall_y - 0.8 and not in_gate:
+				y = wall_y - 0.8
 		sx[i] = x
 		sy[i] = y
 		if routing and (y > H + 4.0 or y < -4.0):
@@ -721,12 +779,13 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	var front := true
 	if rel.length() > 0.5:
 		var dd := rel.normalized().dot(t.face)
+		var fl: float = float(mods[r.side].get("flank", 0.0)) if r.side < mods.size() else 0.0
 		if dd < -0.3:
-			p += 0.25
+			p += 0.25 + fl
 			t.rear_t = 20
 			front = false
 		elif dd < 0.3 and t.front_width() > 3.0:
-			p += 0.12
+			p += 0.12 + fl
 			t.flank_t = 20
 			front = false
 	var chg := 0.0
@@ -749,6 +808,11 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	if t.mstate == Regiment.M.ROUTING:
 		p += 0.3
 	p -= r.fatigue * 0.0015
+	if siege:
+		if r.side == 1 and sy[i] > wall_y - 3.0 and sclimb[foe] > 0:
+			p += 0.22
+		elif r.side == 0 and sclimb[i] > 0:
+			p -= 0.15
 	p += float(mods[r.side].get("hit", 0.0)) if r.side < mods.size() else 0.0
 	p = clampf(p, 0.05, 0.92)
 	if rng.randf() < p:

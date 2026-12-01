@@ -11,6 +11,7 @@ var reserve := -1
 var flankers := {}     # reg id -> waypoint reached (bool)
 var hill := Vector2.ZERO
 var started_at := 0
+var only_allies := false      # commands only the allied platoons on the player's side
 
 func _init(p_sim: BattleSim, p_side: int, p_level: int) -> void:
 	sim = p_sim
@@ -20,7 +21,7 @@ func _init(p_sim: BattleSim, p_side: int, p_level: int) -> void:
 func _mine() -> Array:
 	var a: Array = []
 	for r: Regiment in sim.regs:
-		if r.side == side and r.is_active() and not r.captain:
+		if r.side == side and r.is_active() and not r.captain and (not only_allies or r.ally):
 			a.append(r)
 	return a
 
@@ -101,6 +102,9 @@ func think() -> void:
 	var mine := _mine()
 	var theirs := _theirs()
 	if mine.is_empty() or theirs.is_empty():
+		return
+	if sim.siege and side == 1:
+		_hold_walls(mine, theirs)
 		return
 	var ec := _centroid(theirs)
 	var mc := _centroid(mine)
@@ -247,6 +251,26 @@ func _cavalry(r: Regiment, theirs: Array, near: Regiment, dn: float) -> void:
 	flankers[r.id] = true
 	if r.order != "attack" or r.target != t.id:
 		sim.order_attack(r.id, t.id, true)
+
+func _hold_walls(mine: Array, theirs: Array) -> void:
+	for r: Regiment in mine:
+		if r.kind() == "archer":
+			r.fire_at_will = true
+			continue
+		var inside: Regiment = null
+		for e: Regiment in theirs:
+			for i in e.members:
+				if sim.sst[i] == 0 and sim.sy[i] < sim.wall_y - 1.0:
+					inside = e
+					break
+			if inside != null and inside.pos.distance_to(r.pos) < 60.0:
+				break
+			inside = null
+		if inside != null:
+			if r.order != "attack":
+				sim.order_attack(r.id, inside.id, true)
+		elif r.order == "attack":
+			sim.order_hold(r.id)
 
 func _hunt_captain(mine: Array) -> void:
 	var ec: int = sim.captain_reg[1 - side]

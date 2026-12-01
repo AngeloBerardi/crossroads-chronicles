@@ -190,6 +190,9 @@ func _on_event(kind: String, d: Dictionary) -> void:
 				_set_direct(false)
 		"cry":
 			Sfx.play("horn", 1.0)
+		"gate":
+			_toast(L.t("La porta è sfondata!"))
+			Sfx.play("drum", 1.0)
 		"over":
 			_show_end()
 
@@ -244,8 +247,10 @@ func _build_hud() -> void:
 	cards_box = UI.hbox(6)
 	scroll.add_child(cards_box)
 	_add_card(-1)
+	for g in [-2, -3, -4]:
+		_add_card(g)
 	for r in sim.regs:
-		if r.side == 0 and not r.captain:
+		if r.side == 0 and not r.captain and not r.ally:
 			_add_card(r.id)
 	# medallions
 	var ord := _medallion("flag", L.t("Ordini"), _toggle_fan)
@@ -386,7 +391,7 @@ func _draw_tags() -> void:
 		var big := sel.has(r.id)
 		var s := 34.0 if dist < 140.0 else 26.0
 		var rect := Rect2(p - Vector2(s * 0.5, s), Vector2(s, s))
-		var team := c0 if r.side == 0 else c1
+		var team := (c0.lightened(0.35) if r.ally else c0) if r.side == 0 else c1
 		var border := UI.BRASS if big else Color(0.1, 0.07, 0.05)
 		if r.mstate == Regiment.M.ROUTING:
 			border = UI.RED if (Time.get_ticks_msec() / 250) % 2 == 0 else Color(0.1, 0.07, 0.05)
@@ -424,7 +429,7 @@ func _hud_update(delta: float) -> void:
 		top_msg.text = ""
 	start_btn.visible = sim.phase == "deploy" and not sim.arena
 	for c in cards:
-		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id < 0 and sel.size() > 1 and sel.size() == _mine().size())
+		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size())
 	if toast_t > 0.0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0.0, 1.0)
@@ -443,7 +448,7 @@ func _toast(t: String) -> void:
 func _mine() -> Array:
 	var a: Array = []
 	for r in sim.regs:
-		if r.side == 0 and not r.captain and r.is_active():
+		if r.side == 0 and not r.captain and not r.ally and r.is_active():
 			a.append(r.id)
 	return a
 
@@ -516,8 +521,13 @@ func _nearest_enemy(p: Vector2) -> int:
 
 func _on_card(id: int) -> void:
 	Sfx.play("click")
-	if id < 0:
+	if id == -1:
 		sel = _mine()
+		return
+	if id <= -2:
+		# group buttons: all infantry, all shooters, all horse
+		var kind: String = {-2: "foot", -3: "archer", -4: "cav"}[id]
+		sel = _mine().filter(func(x): return sim.regs[x].kind() == kind)
 		return
 	if not sim.regs[id].is_active() and sim.phase != "deploy":
 		return
@@ -694,6 +704,9 @@ func _tap(screen: Vector2) -> void:
 		on = -1
 	if on >= 0:
 		var r: Regiment = sim.regs[on]
+		if r.side == 0 and r.ally:
+			_toast(L.t("Alleati: li guida il loro signore."))
+			return
 		if r.side == 0:
 			Sfx.play("click")
 			if sel.size() == 1 and sel[0] == on:
