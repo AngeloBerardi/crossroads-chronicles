@@ -72,6 +72,12 @@ func _ready() -> void:
 	dist = 105.0
 	_cam_update()
 	Sfx.music("battle")
+	if sim.arena:
+		sim.start()
+		_set_direct(true)
+		cap_btn.visible = false
+		start_btn.visible = false
+		_toast(L.t("In guardia!"))
 
 func _exit_tree() -> void:
 	Sfx.music("")
@@ -388,7 +394,7 @@ func _draw_tags() -> void:
 		tags.draw_rect(rect, team.darkened(0.15))
 		Glyph.paint(tags, "captain" if r.captain else Glyph.for_unit(r.type), rect.position + Vector2(4, 4), s - 8, UI.PARCH)
 		# pennant point
-		tags.draw_colored_polygon(PackedVector2Array([rect.position + Vector2(0, s), rect.position + Vector2(s, s), p + Vector2(0, 7)]), border)
+		tags.draw_primitive(PackedVector2Array([rect.position + Vector2(0, s), rect.position + Vector2(s, s), p + Vector2(0, 7)]), PackedColorArray([border, border, border]), PackedVector2Array())
 		var m := clampf(r.morale / maxf(1.0, float(r.u["morale"]) + r.xp * 4), 0.0, 1.0)
 		var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)
 		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s, 4)), Color(0, 0, 0, 0.6))
@@ -416,7 +422,7 @@ func _hud_update(delta: float) -> void:
 		top_msg.text = L.t("Al comando del capitano")
 	else:
 		top_msg.text = ""
-	start_btn.visible = sim.phase == "deploy"
+	start_btn.visible = sim.phase == "deploy" and not sim.arena
 	for c in cards:
 		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id < 0 and sel.size() > 1 and sel.size() == _mine().size())
 	if toast_t > 0.0:
@@ -528,11 +534,15 @@ func _on_card(id: int) -> void:
 func _set_direct(on: bool) -> void:
 	if on and (sim.captain_reg[0] < 0 or sim.captain_dead[0]):
 		return
+	if not on and sim.arena and not sim.captain_dead[0]:
+		return
 	sim.direct = on
 	direct_box.visible = on
 	cards_box.get_parent().visible = not on
 	fan.visible = false
 	if not on:
+		if sim.arena:
+			return
 		dist = 100.0
 		joy_vec = Vector2.ZERO
 

@@ -56,13 +56,40 @@ func _initialize() -> void:
 	check(c.towns.size() >= 10 and c.parties.size() >= 8, "campaign: %d towns, %d armies" % [c.towns.size(), c.parties.size()])
 	for k in 24 * 30:
 		if c.advance(1.0):
-			var pid := c.pending
-			c.apply_battle(pid, c.autoresolve(pid))
+			if c.event >= 0:
+				Cronache.choose(c, c.event, 0 if Cronache.EVENTS[c.event]["c"][0].get("duel", false) == false else 1)
+				c.event = -1
+			elif c.pending >= 0:
+				var pid := c.pending
+				c.apply_battle(pid, c.autoresolve(pid))
 	check(c.day() >= 30 and c.me()["regs"].size() > 0, "campaign: day %d, company alive" % c.day())
 	var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
 	var c2 := Campaign.new()
 	c2.from_dict(d)
 	check(c2.gold == c.gold and c2.towns.size() == c.towns.size() and c2.parties.size() == c.parties.size(), "campaign: save and load")
+	# arena duel ends with one captain down
+	var ar := BattleSim.new()
+	ar.setup(Cronache.arena_cfg(c, 1, 3))
+	ar.run_to_end()
+	check(ar.phase == "over" and (ar.captain_dead[0] or ar.captain_dead[1]), "arena: a duel ends with a fallen captain (%d ticks)" % ar.tick)
+	# a siege won gives a fief that pays rent
+	var tid := 0
+	var cfg := c.siege_cfg(tid, 150)
+	var res := {"winner": 0, "lost": [{}, {}], "kills": [100, 0], "captain_dead": [false, true]}
+	c.apply_battle(int(cfg["enemy_id"]), res)
+	check(c.towns[tid]["f"] == "player", "siege: the town becomes a fief")
+	var g0 := c.gold
+	Cronache.new_day(c)
+	check(c.gold != g0, "fief: rent and upkeep move the gold")
+	# leveling and skills
+	var lv: int = c.hero["lvl"]
+	c.gain_xp(1000)
+	check(int(c.hero["lvl"]) > lv and c.raise_skill("tattica"), "hero: levels up and spends a point")
+	# trade round trip
+	c.gold += 1000
+	var t1: Dictionary = c.towns[1]
+	var e1 := Cronache.trade(c, t1, "lana", 5)
+	check(e1 == "" and int(c.cargo.get("lana", 0)) >= 5, "market: buy goods")
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

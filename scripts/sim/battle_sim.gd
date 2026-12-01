@@ -28,6 +28,9 @@ var direct_charge := 0
 var cry_cd := 0
 var power0 := [0.0, 0.0]
 var last_blood := 0
+var arena := false
+var weather := "Sereno"
+var mods: Array = [{}, {}]
 
 # soldiers (structure of arrays)
 var n := 0
@@ -63,6 +66,9 @@ func setup(cfg: Dictionary) -> void:
 	grows = int(ceil(H / CELL)) + 2
 	ghead.resize(gcols * grows)
 	var maxps := int(cfg.get("max_per_side", 400))
+	arena = bool(cfg.get("arena", false))
+	weather = str(cfg.get("weather", "Sereno"))
+	mods = cfg.get("mods", [{}, {}])
 	var armies: Array = cfg["armies"]
 	for side in 2:
 		var a: Dictionary = armies[side]
@@ -76,10 +82,12 @@ func setup(cfg: Dictionary) -> void:
 			_add_reg(side, str(r["type"]), int(r["men"]), ratio, idx, int(r.get("xp", 0)))
 			idx += 1
 		if a.get("captain", false):
-			var guard := _add_reg(side, "guard", 10, 1.0, -2, 2)
+			var guard_id := -1
+			if a.get("guard", true):
+				guard_id = _add_reg(side, "guard", 10, 1.0, -2, 2).id
 			var cap := _add_reg(side, "captain", 1, 1.0, -1, 3)
 			cap.captain = true
-			cap.guard_of = guard.id
+			cap.guard_of = guard_id
 			captain_reg[side] = cap.id
 		var lvl := int(a.get("ai", -1))
 		if lvl >= 0:
@@ -97,13 +105,23 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 	r.side = side
 	r.type = type
 	r.u = DB.unit(type)
+	var md: Dictionary = mods[side] if side < mods.size() else {}
+	if type == "captain" and md.has("cap"):
+		r.u = r.u.duplicate()
+		for k in md["cap"]:
+			if r.u.has(k):
+				r.u[k] = float(r.u[k]) + float(md["cap"][k])
+	elif r.u["kind"] == "cav" and float(md.get("charge", 1.0)) != 1.0:
+		r.u = r.u.duplicate()
+		r.u["charge"] = float(r.u["charge"]) * float(md["charge"])
+	xp += int(md.get("xp", 0)) if type != "captain" else 0
 	r.ratio = ratio
 	r.army_idx = army_idx
 	r.xp = xp
 	var figs := maxi(1, int(round(men / ratio)))
 	r.n0 = figs
 	r.alive = figs
-	r.morale = r.u["morale"] + xp * 4
+	r.morale = r.u["morale"] + xp * 4 + float(md.get("morale", 0.0))
 	r.ammo = int(r.u.get("ammo", 0))
 	r.width = r.default_width()
 	r.face = Vector2(0, -1) if side == 0 else Vector2(0, 1)
@@ -126,6 +144,10 @@ func deploy_zone(side: int) -> Rect2:
 	return Rect2(12, 13, W - 24, 62)
 
 func auto_deploy(side: int) -> void:
+	if arena:
+		var cap := regs[captain_reg[side]]
+		_place(cap, Vector2(W * 0.5, H * 0.5 + (9.0 if side == 0 else -9.0)), Vector2(0, -1) if side == 0 else Vector2(0, 1))
+		return
 	var z := deploy_zone(side)
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
 	var front_y := z.position.y + (8.0 if side == 1 else z.size.y - 8.0)
@@ -181,7 +203,7 @@ func auto_deploy(side: int) -> void:
 		_place(cap, Vector2(cx, front_y - fwd.y * 22.0), fwd)
 
 func _place(r: Regiment, p: Vector2, f: Vector2) -> void:
-	var z := deploy_zone(r.side)
+	var z := deploy_zone(r.side) if not arena else Rect2(0, 0, W, H)
 	p.x = clampf(p.x, z.position.x + r.front_width() * 0.5, z.end.x - r.front_width() * 0.5)
 	p.y = clampf(p.y, z.position.y, z.end.y)
 	r.pos = p
@@ -212,6 +234,8 @@ func start() -> void:
 		for side in 2:
 			if ai[side] != null:
 				ai[side].on_start()
+		if arena and captain_reg[1] >= 0 and captain_reg[0] >= 0:
+			order_attack(captain_reg[1], captain_reg[0], true)
 		event.emit("start", {})
 
 # ---------------------------------------------------------------- orders (player)
@@ -341,6 +365,8 @@ func _nearest_enemy(x: float, y: float, side: int, radius: float) -> int:
 func _speed(r: Regiment) -> float:
 	var s := float(r.u["spd"]) * (1.6 if r.run else 1.0)
 	s *= 1.0 - r.fatigue * 0.004
+	if weather == "Neve":
+		s *= 0.9
 	if r.kind() == "cav" and terrain.is_forest(r.pos.x, r.pos.y):
 		s *= 0.55
 	if r.mstate == Regiment.M.ROUTING:
@@ -397,7 +423,7 @@ func _update_reg(r: Regiment) -> void:
 		r.pos = r.pos.move_toward(r.tpos, _speed(r) * DT)
 		r.face = Vector2(0, 1) if r.side == 0 else Vector2(0, -1)
 		return
-	if r.captain and not (direct and r.side == 0):
+	if r.captain and r.guard_of >= 0 and not (direct and r.side == 0):
 		var g := regs[r.guard_of]
 		if g.alive > 0 and g.mstate != Regiment.M.ROUTING:
 			r.tpos = g.pos - g.face * (g.depth() + 4.0)
@@ -490,7 +516,7 @@ func _fire() -> void:
 			continue
 		if _enemy_close(r, 9.0) >= 0:
 			continue
-		var rng_m := float(r.u["rng"])
+		var rng_m := float(r.u["rng"]) * (0.65 if weather == "Nebbia" else 1.0)
 		var t: Regiment = null
 		if r.order == "attack" and r.target >= 0 and regs[r.target].is_active():
 			t = regs[r.target]
@@ -512,7 +538,8 @@ func _fire() -> void:
 		var cover := 0.55 if terrain.is_forest(t.pos.x, t.pos.y) else 1.0
 		var spread := 0.65 if t.loose else 1.0
 		var armor := maxf(0.0, float(t.u["armor"]) - float(r.u.get("pierce", 0)))
-		var p := 0.24 * dens * cover * spread * (1.0 - d / rng_m * 0.45) * (1.0 - armor * 0.06)
+		var wmul := 0.75 if weather == "Pioggia" else (0.85 if weather == "Neve" else 1.0)
+		var p := 0.24 * wmul * float(mods[r.side].get("ranged", 1.0)) * dens * cover * spread * (1.0 - d / rng_m * 0.45) * (1.0 - armor * 0.06)
 		if terrain.height(r.pos.x, r.pos.y) > terrain.height(t.pos.x, t.pos.y) + 1.5:
 			p *= 1.15
 		var ft := 8 + int(d / 14.0)
@@ -708,6 +735,7 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	if t.mstate == Regiment.M.ROUTING:
 		p += 0.3
 	p -= r.fatigue * 0.0015
+	p += float(mods[r.side].get("hit", 0.0)) if r.side < mods.size() else 0.0
 	p = clampf(p, 0.05, 0.92)
 	if rng.randf() < p:
 		var dmg := float(r.u["dmg"]) * (1.0 + chg * 0.6) * rng.randf_range(0.7, 1.3) - float(t.u["armor"]) * 0.6
@@ -759,7 +787,7 @@ func side_power(side: int) -> float:
 func _check_end() -> void:
 	var act := [0, 0]
 	for r in regs:
-		if r.is_active() and not r.captain:
+		if r.is_active() and (not r.captain or arena):
 			act[r.side] += 1
 	var stall := tick > 1500 and tick - last_blood > 700
 	if act[0] == 0 or act[1] == 0 or tick >= TIME_LIMIT or stall:
