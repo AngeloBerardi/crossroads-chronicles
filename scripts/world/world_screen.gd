@@ -33,12 +33,18 @@ var camp_btn: Button
 var flag_cache := {}
 var world3d: Node3D
 var names: Control
+var goal_site := -1
+var site_nodes := {}
+var food_lbl: Label
+var lvl_lbl: Label
+var weather_fx: GPUParticles3D
 
 func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	c = Game.campaign
 	c.encounter.connect(_on_encounter)
+	c.road_event.connect(_on_road_event)
 	c.note.connect(func(_t): _toast(Game.note_text(c.chron[-1])))
 	_build_world()
 	_build_hud()
@@ -50,6 +56,8 @@ func _ready() -> void:
 	Sfx.music("camp")
 	if c.pending >= 0 and not c.party_by_id(c.pending).is_empty():
 		_on_encounter(c.pending)
+	elif c.event >= 0:
+		_on_road_event(c.event)
 
 # ---------------------------------------------------------------- 3D
 func _build_world() -> void:
@@ -79,6 +87,14 @@ func _build_world() -> void:
 		world3d.add_child(n)
 		town_nodes[int(t["id"])] = n
 		_town_meshes(n, t)
+	for st in c.sites:
+		var n := Node3D.new()
+		n.position = Vector3(st["x"], _h(st["x"], st["y"]), st["y"])
+		world3d.add_child(n)
+		site_nodes[int(st["id"])] = n
+		_site_meshes(n, st)
+	_weather_particles()
+	_clouds()
 	dest = MeshInstance3D.new()
 	var dm := CylinderMesh.new()
 	dm.top_radius = 1.6
@@ -107,11 +123,25 @@ func _terrain() -> void:
 	var fn := FastNoiseLite.new()
 	fn.seed = c.seed + 5
 	fn.frequency = 0.03
+	var roads: Array = []
+	for t in c.towns:
+		var near: Array = c.towns.duplicate()
+		near.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])))
+		for k in range(1, mini(3, near.size())):
+			if Vector2(near[k]["x"], near[k]["y"]).distance_to(Vector2(t["x"], t["y"])) < 120.0:
+				roads.append([Vector2(t["x"], t["y"]), Vector2(near[k]["x"], near[k]["y"])])
 	for j in N:
 		for i in N:
 			var x := i * Campaign.SIZE / (N - 1)
 			var y := j * Campaign.SIZE / (N - 1)
 			var h: float = c.heights[j * N + i]
+			var on_road := false
+			if h > 0.02 and h < 0.5:
+				for rd in roads:
+					var q := Geometry2D.get_closest_point_to_segment(Vector2(x, y), rd[0], rd[1])
+					if q.distance_to(Vector2(x, y)) < 3.4:
+						on_road = true
+						break
 			var col := Color(0.35, 0.55, 0.28)
 			var vy := maxf(h, -0.3) * VSCALE
 			if h < 0.0:
@@ -130,6 +160,8 @@ func _terrain() -> void:
 				col = Color(0.5, 0.47, 0.41)
 			else:
 				col = Color(0.8, 0.82, 0.86)
+			if on_road:
+				col = Color(0.72, 0.62, 0.44)
 			verts.append(Vector3(x, vy, y))
 			cols.append(col)
 	for j in N - 1:
@@ -151,10 +183,11 @@ func _terrain() -> void:
 	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
 	sea.mesh = pm
 	sea.position = Vector3(Campaign.SIZE * 0.5, 0.15, Campaign.SIZE * 0.5)
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = Color(0.2, 0.42, 0.6)
-	sm.roughness = 0.4
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/water.gdshader")
 	sea.material_override = sm
+	pm.subdivide_width = 60
+	pm.subdivide_depth = 60
 	world3d.add_child(sea)
 	# forests: oaks low, pines up the hills
 	var oaks: Array = []
@@ -218,6 +251,111 @@ func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	tw.scale = Vector3.ONE * 0.6
 	n.add_child(tw)
 
+func _site_meshes(n: Node3D, st: Dictionary) -> void:
+	var mat := _vc_mat()
+	var stl := SurfaceTool.new()
+	stl.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(st["id"]) * 17 + 3
+	match st["kind"]:
+		"villaggio":
+			for k in 3:
+				var h := MeshInstance3D.new()
+				h.mesh = MeshKit.house(Color(0.66, 0.5, 0.3), false)
+				h.material_override = mat
+				h.position = Vector3(cos(k * 2.1) * 2.6, 0, sin(k * 2.1) * 2.6)
+				h.rotation.y = rng.randf() * TAU
+				h.scale = Vector3.ONE * 0.5
+				n.add_child(h)
+			MeshKit.box(stl, Vector3(4, 0.05, 1), Vector3(4, 0.1, 3), Color(0.72, 0.62, 0.3))
+			MeshKit.box(stl, Vector3(-4, 0.05, -1), Vector3(3, 0.1, 4), Color(0.6, 0.55, 0.28))
+		"monastero":
+			MeshKit.box(stl, Vector3(0, 1.2, 0), Vector3(6, 2.4, 3), Color(0.92, 0.9, 0.84))
+			MeshKit.gable(stl, Vector3(0, 2.4, 0), 6, 3, 1.4, Color(0.5, 0.48, 0.5))
+			MeshKit.box(stl, Vector3(2.6, 2.6, 1.6), Vector3(1.4, 5.2, 1.4), Color(0.92, 0.9, 0.84))
+			MeshKit.cone(stl, Vector3(2.6, 5.2, 1.6), 1.0, 1.6, Color(0.5, 0.48, 0.5), 4)
+		"locanda":
+			var h := MeshInstance3D.new()
+			h.mesh = MeshKit.house(Color(0.7, 0.32, 0.2), true)
+			h.material_override = mat
+			h.scale = Vector3.ONE * 0.7
+			n.add_child(h)
+			MeshKit.box(stl, Vector3(2.4, 1.6, -1.2), Vector3(0.1, 3.2, 0.1), MeshKit.WOOD)
+			MeshKit.box(stl, Vector3(2.4, 2.8, -1.7), Vector3(0.08, 0.6, 0.9), UI.BRASS)
+			MeshKit.box(stl, Vector3(-2.6, 0.5, 1.5), Vector3(1.2, 1.0, 1.2), MeshKit.WOOD)
+		"rovina":
+			for k in 6:
+				var a := k * TAU / 6.0
+				var hh := rng.randf_range(0.6, 3.2)
+				MeshKit.obox(stl, Vector3(cos(a) * 3.0, hh * 0.5, sin(a) * 3.0), Vector3(2.6, hh, 0.6), Basis(Vector3.UP, -a + PI * 0.5), Color(0.62, 0.6, 0.56))
+			MeshKit.box(stl, Vector3(0, 2.4, 0), Vector3(1.6, 4.8, 1.6), Color(0.55, 0.53, 0.5))
+	var mi := MeshInstance3D.new()
+	mi.mesh = stl.commit()
+	mi.material_override = mat
+	n.add_child(mi)
+
+var clouds: Array = []
+
+func _clouds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = c.seed + 77
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1, 1, 1, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for k in 10:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for q in 4:
+			MeshKit.blob(st, Vector3(q * 7.0 - 10.0, rng.randf_range(-1, 2), rng.randf_range(-4, 4)), Vector3(rng.randf_range(6, 10), rng.randf_range(3, 5), rng.randf_range(5, 8)), Color(0.98, 0.98, 1.0), rng, 6, 3)
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = mat
+		mi.position = Vector3(rng.randf_range(0, Campaign.SIZE), rng.randf_range(55, 75), rng.randf_range(0, Campaign.SIZE))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		world3d.add_child(mi)
+		clouds.append(mi)
+
+func _weather_particles() -> void:
+	weather_fx = GPUParticles3D.new()
+	weather_fx.amount = 400
+	weather_fx.lifetime = 2.5
+	weather_fx.visibility_aabb = AABB(Vector3(-120, -90, -120), Vector3(240, 120, 240))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(110, 1, 110)
+	pm.direction = Vector3(0.1, -1, 0)
+	pm.spread = 4.0
+	pm.initial_velocity_min = 30.0
+	pm.initial_velocity_max = 40.0
+	pm.gravity = Vector3(0, -10, 0)
+	weather_fx.process_material = pm
+	var q := BoxMesh.new()
+	q.size = Vector3(0.12, 1.6, 0.12)
+	var qm := StandardMaterial3D.new()
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.albedo_color = Color(0.75, 0.82, 0.95, 0.6)
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.material = qm
+	weather_fx.draw_pass_1 = q
+	weather_fx.emitting = false
+	world3d.add_child(weather_fx)
+
+func _weather_update() -> void:
+	var w := c.weather
+	var on := w == "Pioggia" or w == "Neve"
+	weather_fx.emitting = on
+	if on:
+		weather_fx.position = pivot + Vector3(0, 70, 0)
+		var pm: ParticleProcessMaterial = weather_fx.process_material
+		var snow := w == "Neve"
+		pm.initial_velocity_min = 8.0 if snow else 30.0
+		pm.initial_velocity_max = 12.0 if snow else 40.0
+		var q: BoxMesh = weather_fx.draw_pass_1
+		q.size = Vector3(0.4, 0.4, 0.4) if snow else Vector3(0.12, 1.6, 0.12)
+		(q.material as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.9) if snow else Color(0.75, 0.82, 0.95, 0.6)
+
 func _party_node(p: Dictionary) -> Node3D:
 	var id := int(p["id"])
 	if party_nodes.has(id):
@@ -275,6 +413,9 @@ func _process(delta: float) -> void:
 		elif not moving and goal_town >= 0 and not camping:
 			_open_town(goal_town)
 			goal_town = -1
+		elif not moving and goal_site >= 0 and not camping:
+			_open_site(goal_site)
+			goal_site = -1
 	# sync nodes
 	var seen := {}
 	for p in c.parties:
@@ -294,6 +435,9 @@ func _process(delta: float) -> void:
 		if tn.get_meta("f", "") != t["f"]:
 			tn.set_meta("f", t["f"])
 			_town_meshes(tn, t)
+	_weather_update()
+	for cl in clouds:
+		cl.position.x = fposmod(cl.position.x + delta * (1.5 + speed), Campaign.SIZE + 80.0) - 40.0
 	dest.visible = moving
 	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
 	if follow:
@@ -324,7 +468,9 @@ func _build_hud() -> void:
 	bar.add_child(bh)
 	gold_lbl = _stat(bh, "coin")
 	men_lbl = _stat(bh, "men")
+	food_lbl = _stat(bh, "food")
 	day_lbl = _stat(bh, "flag")
+	lvl_lbl = _stat(bh, "crown")
 	top.add_child(bar)
 	con_lbl = UI.label("", 18, UI.PARCH)
 	con_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -396,8 +542,14 @@ func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	names.draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 func _draw_names() -> void:
+	if dist < 260.0:
+		for st in c.sites:
+			_label_at(Vector3(st["x"], _h(st["x"], st["y"]) + 5.0, st["y"]), L.t(st["name"]), Color(UI.PARCH, 0.85), 15)
 	for t in c.towns:
-		_label_at(Vector3(t["x"], _h(t["x"], t["y"]) + 7.0, t["y"]), t["name"], UI.PARCH, 20)
+		var tn: String = t["name"]
+		if int(t.get("tourney", 0)) >= c.day():
+			tn += "  · " + L.t("torneo")
+		_label_at(Vector3(t["x"], _h(t["x"], t["y"]) + 7.0, t["y"]), tn, UI.BRASS if t["f"] == "player" else UI.PARCH, 20)
 	for p in c.parties:
 		var hostile: bool = p["kind"] != "player" and c.at_war("player", p["f"])
 		var n: Node3D = party_nodes.get(int(p["id"]))
@@ -410,9 +562,12 @@ func _hud_update(delta: float) -> void:
 	names.queue_redraw()
 	var m := c.me()
 	gold_lbl.text = str(c.gold)
-	men_lbl.text = str(c.men(m))
-	var hr := int(fmod(c.hours, 24.0))
-	day_lbl.text = L.t("Giorno %d, ore %d") % [c.day(), hr]
+	men_lbl.text = "%d" % c.men(m)
+	var days_food := c.food / maxi(1, Cronache.food_per_day(c))
+	food_lbl.text = str(days_food) + L.t("g")
+	food_lbl.add_theme_color_override("font_color", UI.RED.lightened(0.3) if days_food < 3 else UI.PARCH)
+	day_lbl.text = L.t("G%d %s · %s") % [c.day(), L.t(Cronache.season(c)), L.t(c.weather)]
+	lvl_lbl.text = L.t("Liv. %d") % int(c.hero["lvl"]) + ("+" if int(c.hero["pts"]) > 0 else "")
 	if c.contract.is_empty():
 		con_lbl.text = L.t("Nessuna condotta")
 	else:
@@ -485,6 +640,16 @@ func _tap(screen: Vector2) -> void:
 	camping = false
 	camp_btn.modulate = Color.WHITE
 	goal_town = -1
+	goal_site = -1
+	for st in c.sites:
+		if Vector2(st["x"], st["y"]).distance_to(p) < 5.0:
+			c.move_to(st["x"], st["y"] + 3.0)
+			goal_site = int(st["id"])
+			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(st["x"], st["y"])) < 6.0:
+				_open_site(goal_site)
+				goal_site = -1
+			Sfx.play("order")
+			return
 	for t in c.towns:
 		if Vector2(t["x"], t["y"]).distance_to(p) < 7.0:
 			c.move_to(t["x"], t["y"] + 4.0)
@@ -571,109 +736,353 @@ func _on_encounter(pid: int) -> void:
 		_toast(L.t(c.flee(pid)))
 		_close()))
 
-func _open_town(tid: int) -> void:
+func _tabs(v: VBoxContainer, tabs: Array, cur: String, cb: Callable) -> void:
+	var h := UI.hbox(6)
+	for t in tabs:
+		var key: String = t[0]
+		var b := UI.button(L.t(t[1]), func(): cb.call(key), 0, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if key == cur:
+			b.add_theme_stylebox_override("normal", UI.sb(UI.BRASS_D, UI.BRASS, 2))
+		h.add_child(b)
+	v.add_child(h)
+
+func _row(v: VBoxContainer, glyph: String, text: String, btn: String, cb: Callable, enabled := true, bw := 190.0) -> void:
+	var h := UI.hbox(10)
+	if glyph != "":
+		var g := Glyph.new()
+		g.kind = glyph
+		g.custom_minimum_size = Vector2(34, 34)
+		h.add_child(g)
+	var l := UI.label(text, 20)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	h.add_child(l)
+	if btn != "":
+		var b := UI.button(btn, cb, bw, 48)
+		b.disabled = not enabled
+		h.add_child(b)
+	v.add_child(h)
+
+func _say(t: String) -> void:
+	if t != "":
+		_toast(L.t(t))
+	else:
+		Sfx.play("drum", 0.4)
+
+func _open_town(tid: int, tab := "reclute") -> void:
 	var t: Dictionary = c.towns[tid]
-	var v := _modal(t["name"])
-	v.add_child(UI.label(L.faction_name(t["f"]) + "  ·  " + L.t("Guarnigione") + " " + str(t["garrison"]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var v := _modal(t["name"], 760)
+	var own: bool = t["f"] == "player"
+	v.add_child(UI.label((L.t("Il tuo feudo") if own else L.faction_name(t["f"])) + "  ·  " + L.t("Guarnigione") + " " + str(t["garrison"]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
 	if not c.can_enter(t):
 		v.add_child(UI.label(L.t("Le porte restano chiuse: qui sei un nemico."), 22, UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
+		var est := Cronache.garrison_army(c, t)
+		var gm := 0
+		for r in est:
+			gm += int(r["men"])
+		v.add_child(UI.label(L.t("Difensori: circa %d uomini dietro le mura.") % gm, 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.primary(L.t("Assedia la città"), func():
+			_close()
+			Game.save_campaign()
+			Game.start_battle(c.siege_cfg(tid, Settings.max_per_side), "campaign")))
 		v.add_child(UI.button(L.t("Vai via"), _close))
 		return
-	v.add_child(UI.label(L.t("Reclute"), 26, UI.BRASS))
-	if t["pool"].is_empty():
-		v.add_child(UI.label(L.t("Nessuno da arruolare. Torna fra qualche giorno."), 20))
-	for u in t["pool"].keys():
-		var h := UI.hbox(10)
-		var g := Glyph.new()
-		g.kind = Glyph.for_unit(u)
-		g.custom_minimum_size = Vector2(36, 36)
-		h.add_child(g)
-		var l := UI.label("%s  ·  %d %s" % [L.unit_name(u), int(t["pool"][u]), L.t("uomini")], 21)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(l)
-		var cost := c.recruit_cost(tid, u)
-		var b := UI.button(L.t("Arruola") + " %d" % cost, func():
-			var err := c.recruit(tid, u)
-			if err != "":
-				_toast(L.t(err))
+	var tabs := [["reclute", "Reclute"], ["mercato", "Mercato"], ["bottega", "Bottega"], ["condotta", "Condotta"]]
+	if int(t.get("tourney", 0)) >= c.day():
+		tabs.insert(3, ["torneo", "Torneo"])
+	if own:
+		tabs.append(["feudo", "Feudo"])
+	_tabs(v, tabs, tab, func(k): _open_town(tid, k))
+	match tab:
+		"reclute":
+			if t["pool"].is_empty():
+				v.add_child(UI.label(L.t("Nessuno da arruolare. Torna fra qualche giorno."), 20))
+			v.add_child(UI.label(L.t("Reparti: %d / %d") % [c.me()["regs"].size(), c.max_regs()], 18, Color(UI.PARCH, 0.8)))
+			for u in t["pool"].keys():
+				var cost := c.recruit_cost(tid, u)
+				var uu: String = u
+				_row(v, Glyph.for_unit(u), "%s  ·  %d %s" % [L.unit_name(u), int(t["pool"][u]), L.t("uomini")], L.t("Arruola") + " %d" % cost, func():
+					_say(c.recruit(tid, uu))
+					_open_town(tid, "reclute"), c.gold >= cost)
+			var rc := c.refit_cost()
+			if rc > 0:
+				_row(v, "people", L.t("Completa i ranghi dei reparti"), "%d" % rc, func():
+					if c.refit():
+						_toast(L.t("I reparti sono di nuovo al completo."))
+					_open_town(tid, "reclute"), c.gold >= rc)
+		"mercato":
+			var fp := Cronache.food_price(c, t)
+			v.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 20))
+			for q in [20, 60]:
+				var qq: int = q
+				_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(ceil(q * fp)), func():
+					if not Cronache.buy_food(c, qq, fp):
+						_toast(L.t("Oro insufficiente."))
+					_open_town(tid, "mercato"), c.gold >= int(ceil(q * fp)), 120)
+			v.add_child(UI.label(L.t("Merci  ·  carri %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)], 22, UI.BRASS))
+			for g in Cronache.GOODS:
+				var gg: String = g
+				var h := UI.hbox(8)
+				var l := UI.label("%s  ·  %s %d  ·  %s %d  ·  %s %d" % [L.t(g.capitalize()), L.t("compra"), Cronache.buy_price(c, t, g), L.t("vendi"), Cronache.sell_price(c, t, g), L.t("hai"), int(c.cargo.get(g, 0))], 19)
+				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				h.add_child(l)
+				h.add_child(UI.button("+5", func():
+					_say(Cronache.trade(c, t, gg, 5))
+					_open_town(tid, "mercato"), 70, 46))
+				h.add_child(UI.button("-5", func():
+					_say(Cronache.trade(c, t, gg, -5))
+					_open_town(tid, "mercato"), 70, 46))
+				v.add_child(h)
+		"bottega":
+			v.add_child(UI.label(L.t("L'equipaggiamento del capitano conta nei duelli, nei tornei e in mischia."), 18, Color(UI.PARCH, 0.8)))
+			for slot in Cronache.EQUIP:
+				var items: Array = Cronache.EQUIP[slot]
+				var cur := int(c.equip.get(slot, 0))
+				v.add_child(UI.label(L.t(slot.capitalize()) + ": " + L.t(items[cur]["name"]), 22, UI.BRASS))
+				for k in range(cur + 1, items.size()):
+					var it: Dictionary = items[k]
+					var ss: String = slot
+					var kk: int = k
+					var stats := ""
+					for st in ["atk", "def", "dmg", "armor", "hp", "spd", "charge"]:
+						if it.has(st):
+							stats += " %s+%s" % [L.t(st), str(it[st])]
+					_row(v, "sword" if slot == "arma" else ("hold" if slot == "armatura" else "horse"), L.t(it["name"]) + "  ·" + stats, "%d" % int(it["cost"]), func():
+						_say(Cronache.buy_equip(c, ss, kk))
+						_open_town(tid, "bottega"), c.gold >= int(it["cost"]), 120)
+		"torneo":
+			v.add_child(UI.label(L.t("Tre sfide contro campioni sempre più forti, in persona. Il vincitore prende il premio e la fama."), 20))
+			v.add_child(UI.label(L.t("Iscrizione: 50 fiorini  ·  premio: %d") % (350 + 50 * c.diff), 20, UI.BRASS))
+			v.add_child(UI.primary(L.t("Iscriviti al torneo"), func():
+				if c.gold < 50:
+					_toast(L.t("Oro insufficiente."))
+					return
+				c.gold -= 50
+				_close()
+				Game.save_campaign()
+				Game.tourney_round = 1
+				Game.tourney_town = tid
+				Game.start_battle(Cronache.arena_cfg(c, 1, randi() % 99999), "tourney")))
+		"condotta":
+			if c.contract.is_empty():
+				if t["f"] == "player":
+					v.add_child(UI.label(L.t("Qui comandi tu: le condotte si firmano nelle città dei regni."), 20))
+				else:
+					var o := c.contract_offer(tid)
+					var en := ""
+					for f in o["enemies"]:
+						en += L.faction_name(f) + "  "
+					var info := UI.label(L.t("%s offre %d fiorini al giorno per %d giorni, e %d per ogni nemico battuto.") % [L.faction_name(o["f"]), o["pay"], o["days"], o["bounty"]], 20)
+					info.autowrap_mode = TextServer.AUTOWRAP_WORD
+					v.add_child(info)
+					v.add_child(UI.label(L.t("Nemici: ") + (en if en != "" else L.t("nessuno, per ora")), 18, Color(UI.PARCH, 0.8)))
+					v.add_child(UI.button(L.t("Firma la condotta"), func():
+						c.sign_contract(tid)
+						_open_town(tid, "condotta")))
 			else:
-				Sfx.play("drum", 0.5)
-			_open_town(tid), 200, 48)
-		b.disabled = c.gold < cost
-		h.add_child(b)
-		v.add_child(h)
-	var rc := c.refit_cost()
-	if rc > 0:
-		var b := UI.button(L.t("Completa i ranghi") + " (%d)" % rc, func():
-			if c.refit():
-				_toast(L.t("I reparti sono di nuovo al completo."))
-			_open_town(tid))
-		b.disabled = c.gold < rc
-		v.add_child(b)
-	v.add_child(UI.label(L.t("Condotta"), 26, UI.BRASS))
-	if c.contract.is_empty():
-		var o := c.contract_offer(tid)
-		var en := ""
-		for f in o["enemies"]:
-			en += L.faction_name(f) + "  "
-		var info := UI.label(L.t("%s offre %d fiorini al giorno per %d giorni, e %d per ogni nemico battuto.") % [L.faction_name(o["f"]), o["pay"], o["days"], o["bounty"]], 20)
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD
-		v.add_child(info)
-		var e2 := UI.label(L.t("Nemici: ") + (en if en != "" else L.t("nessuno, per ora")), 18, Color(UI.PARCH, 0.8))
-		v.add_child(e2)
-		v.add_child(UI.button(L.t("Firma la condotta"), func():
-			c.sign_contract(tid)
-			_open_town(tid)))
-	else:
-		v.add_child(UI.label(L.t("Sei già sotto condotta con %s.") % L.faction_name(c.contract["f"]), 20))
+				v.add_child(UI.label(L.t("Sei già sotto condotta con %s.") % L.faction_name(c.contract["f"]), 20))
+		"feudo":
+			v.add_child(UI.label(L.t("Rendita: %d fiorini al giorno.") % Cronache.rent(t), 20))
+			_row(v, "hold", L.t("Rinforza la guarnigione (+40 uomini)"), "200", func():
+				if c.gold >= 200:
+					c.gold -= 200
+					t["garrison"] = int(t["garrison"]) + 40
+				_open_town(tid, "feudo"), c.gold >= 200, 120)
 	v.add_child(UI.primary(L.t("Esci dalla città"), func():
 		Game.save_campaign()
 		_close()))
 
-func _company() -> void:
-	var v := _modal(L.t("La Compagnia"), 680)
+func _open_site(sid: int) -> void:
+	var st: Dictionary = c.sites[sid]
+	var v := _modal(L.t(st["name"]), 680)
+	match st["kind"]:
+		"villaggio":
+			v.add_child(UI.label(L.t("Contadini diffidenti vendono grano e qualche braccio."), 20))
+			for q in [20, 50]:
+				var qq: int = q
+				_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(q * 0.8), func():
+					if not Cronache.buy_food(c, qq, 0.8):
+						_toast(L.t("Oro insufficiente."))
+					_open_site(sid), c.gold >= int(q * 0.8), 110)
+			_row(v, "spear", L.t("Arruola una milizia di 25 contadini"), "60", func():
+				if c.gold >= 60 and c.me()["regs"].size() < c.max_regs():
+					c.gold -= 60
+					c.me()["regs"].append({"type": "militia", "men": 25, "xp": 0})
+				else:
+					_toast(L.t("Non è possibile adesso."))
+				_open_site(sid), c.gold >= 60, 110)
+			if c.day() - int(st["used"]) >= 10:
+				_row(v, "fire", L.t("Razzia il villaggio (oro e viveri, ma il regno se ne ricorderà)"), L.t("Razzia"), func():
+					Cronache.raid(c, sid)
+					_close()
+					_toast(Game.note_text(c.chron[-1])), true, 120)
+		"monastero":
+			v.add_child(UI.label(L.t("I monaci curano i feriti e pregano per le anime dei caduti."), 20))
+			var ready := c.day() - int(st["used"]) >= 7
+			_row(v, "people", L.t("Lascia i feriti ai monaci (mezza giornata): un quarto degli uomini persi torna nei ranghi") if ready else L.t("I monaci hanno già troppi feriti: torna fra qualche giorno."), L.t("Cura") if ready else "", func():
+				Cronache.monastery_heal(c, sid)
+				_toast(L.t("I feriti tornano nei ranghi."))
+				_open_site(sid), ready, 110)
+			_row(v, "crown", L.t("Fai un'offerta al monastero (fama)"), "100", func():
+				if c.gold >= 100:
+					c.gold -= 100
+					c.renown += 3
+					_toast(L.t("I monaci pregheranno per la compagnia."))
+				_open_site(sid), c.gold >= 100, 110)
+		"locanda":
+			v.add_child(UI.label(L.t("Fumo, vino e voci da ogni angolo del crocevia."), 20))
+			var k := Cronache.companion(st["comp"])
+			if not k.is_empty():
+				v.add_child(UI.label(L.t(k["name"]), 24, UI.BRASS))
+				var q := UI.label("«" + L.t(k["join"]) + "»", 19, Color(UI.PARCH, 0.9))
+				q.autowrap_mode = TextServer.AUTOWRAP_WORD
+				v.add_child(q)
+				_row(v, "people", L.t(k["desc"]) + "  " + L.t("Paga: %d al giorno.") % int(k["wage"]), L.t("Ingaggia") + " %d" % int(k["cost"]), func():
+					_say(Cronache.hire(c, sid))
+					_open_site(sid), c.gold >= int(k["cost"]))
+			else:
+				v.add_child(UI.label(L.t("Nessuno cerca ingaggio, stasera."), 20))
+			# rumours
+			var tour := ""
+			for t in c.towns:
+				if int(t.get("tourney", 0)) >= c.day():
+					tour = t["name"]
+			if tour != "":
+				v.add_child(UI.label(L.t("Si dice che a %s ci sia un torneo.") % tour, 19, Color(UI.PARCH, 0.8)))
+			_row(v, "food", L.t("Offri da bere agli uomini (morale e fama)"), "40", func():
+				if c.gold >= 40:
+					c.gold -= 40
+					c.renown += 1
+					_toast(L.t("Gli uomini brindano al capitano."))
+				_open_site(sid), c.gold >= 40, 110)
+		"rovina":
+			v.add_child(UI.label(L.t("Mura annerite, cunicoli, e forse qualcosa sepolto. O qualcuno in agguato."), 20))
+			if c.maps > 0:
+				v.add_child(UI.label(L.t("Avete una mappa: le probabilità sono migliori."), 18, UI.BRASS))
+			v.add_child(UI.primary(L.t("Esplora le rovine"), func():
+				var r := Cronache.explore(c, sid)
+				if r.has("fight"):
+					_close()
+					_on_encounter(int(r["fight"]))
+				elif r.has("empty"):
+					_toast(L.t("Le rovine sono già state frugate da poco."))
+				else:
+					_close()
+					_toast(Game.note_text(c.chron[-1]))))
+	v.add_child(UI.button(L.t("Riparti"), _close))
+
+func _on_road_event(ev: int) -> void:
+	var e: Dictionary = Cronache.EVENTS[ev]
+	var v := _modal(L.t("Sulla strada"), 680)
+	var l := UI.label(L.t(e["t"]), 22)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	for k in e["c"].size():
+		var ch: Dictionary = e["c"][k]
+		var kk: int = k
+		var pick := func():
+			var out := Cronache.choose(c, ev, kk)
+			c.event = -1
+			_close()
+			if out.get("duel", false):
+				Game.save_campaign()
+				Game.start_battle(Cronache.arena_cfg(c, 1 + c.day() / 20, randi() % 99999), "duel")
+				return
+			if out.has("ok"):
+				var good: bool = out["ok"]
+				_toast(L.t("Vi è andata bene.") if good else L.t("Non è andata come speravate."))
+		v.add_child(UI.button(L.t(ch["t"]), pick, 0, 54))
+
+func _company(tab := "reparti") -> void:
+	var v := _modal(L.t("La Compagnia"), 760)
+	_tabs(v, [["reparti", "Reparti"], ["capitano", "Capitano"], ["compagni", "Compagni"]], tab, func(k): _company(k))
 	var m := c.me()
-	v.add_child(UI.label(L.t("Paga giornaliera: %d fiorini") % _upkeep(), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-	for k in m["regs"].size():
-		var r: Dictionary = m["regs"][k]
-		var h := UI.hbox(10)
-		var g := Glyph.new()
-		g.kind = Glyph.for_unit(r["type"])
-		g.custom_minimum_size = Vector2(36, 36)
-		h.add_child(g)
-		var stars := ""
-		for s in int(r["xp"]):
-			stars += "*"
-		var l := UI.label("%s  ·  %d  %s" % [L.unit_name(r["type"]), int(r["men"]), stars], 21)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(l)
-		var idx: int = k
-		h.add_child(UI.button(L.t("Congeda"), func():
-			c.dismiss(idx)
-			_company(), 150, 46))
-		v.add_child(h)
-	v.add_child(UI.label(L.t("Fama: %d") % c.renown, 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	match tab:
+		"reparti":
+			v.add_child(UI.label(L.t("Paga giornaliera: %d fiorini") % _upkeep() + "  ·  " + L.t("Reparti: %d / %d") % [m["regs"].size(), c.max_regs()], 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+			for k in m["regs"].size():
+				var r: Dictionary = m["regs"][k]
+				var stars := ""
+				for s in int(r["xp"]):
+					stars += "*"
+				var idx: int = k
+				_row(v, Glyph.for_unit(r["type"]), "%s  ·  %d  %s" % [L.unit_name(r["type"]), int(r["men"]), stars], L.t("Congeda"), func():
+					c.dismiss(idx)
+					_company("reparti"), true, 140)
+		"capitano":
+			var h: Dictionary = c.hero
+			v.add_child(UI.label("%s  ·  %s %d  ·  %s %d" % [h["name"], L.t("livello"), int(h["lvl"]), L.t("fama"), c.renown], 24, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+			var bar := ProgressBar.new()
+			bar.max_value = c.xp_next()
+			bar.value = int(h["xp"])
+			bar.show_percentage = false
+			bar.custom_minimum_size = Vector2(0, 16)
+			v.add_child(bar)
+			v.add_child(UI.label(L.t("Esperienza %d / %d  ·  punti da spendere: %d") % [int(h["xp"]), c.xp_next(), int(h["pts"])], 18, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+			var desc := {"comando": "Più reparti al seguito e più morale in campo.", "tattica": "I tuoi uomini colpiscono più spesso.",
+				"commercio": "Paghi meno e vendi meglio.", "carisma": "Reclute meno care, regni più ben disposti.",
+				"forza": "Il capitano ha più vita e colpisce più forte.", "cavalcare": "Il capitano è più veloce, la compagnia marcia meglio."}
+			for sk in Campaign.SKILLS:
+				var kk: String = sk
+				var lv := int(h["sk"][sk])
+				var dots := ""
+				for q in 6:
+					dots += "|" if q < lv else "."
+				_row(v, "", "%s  %s\n%s" % [L.t(sk.capitalize()), dots, L.t(desc[sk])], "+", func():
+					c.raise_skill(kk)
+					_company("capitano"), int(h["pts"]) > 0 and lv < 6, 60)
+			var kit := ""
+			for slot in Cronache.EQUIP:
+				kit += L.t(Cronache.EQUIP[slot][int(c.equip.get(slot, 0))]["name"]) + "   "
+			v.add_child(UI.label(L.t("Equipaggiamento: ") + kit, 18, Color(UI.PARCH, 0.85)))
+		"compagni":
+			if c.companions.is_empty():
+				v.add_child(UI.label(L.t("Nessun compagno. Cercali nelle locande."), 20))
+			for id in c.companions:
+				var k := Cronache.companion(id)
+				_row(v, "people", "%s\n%s" % [L.t(k["name"]), L.t(k["desc"])], "", func(): pass)
 	v.add_child(UI.primary(L.t("Chiudi"), _close))
 
 func _upkeep() -> int:
 	var cost := 0
 	for r in c.me()["regs"]:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
+	for id in c.companions:
+		cost += int(Cronache.companion(id).get("wage", 0))
 	return cost
 
-func _chronicle() -> void:
-	var v := _modal(L.t("Cronaca"), 700)
-	var notes: Array = c.chron.duplicate()
-	notes.reverse()
-	for n in notes:
-		var l := UI.label(L.t("Giorno") + " %d  ·  %s" % [int(n["d"]), Game.note_text(n)], 19)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD
-		v.add_child(l)
-	v.add_child(UI.label(L.t("Regni"), 26, UI.BRASS))
-	for f in ["valdor", "serrata", "lagune", "orsini"]:
-		var n := c.towns.filter(func(t): return t["f"] == f).size()
-		var st := L.t("ostile") if c.hostile_to_player(f) else L.t("in pace")
-		v.add_child(UI.label("%s  ·  %d %s  ·  %s" % [L.faction_name(f), n, L.t("città"), st], 20))
+func _chronicle(tab := "cronaca") -> void:
+	var v := _modal(L.t("Cronaca"), 760)
+	_tabs(v, [["cronaca", "Cronaca"], ["regni", "Regni"]], tab, func(k): _chronicle(k))
+	if tab == "cronaca":
+		var notes: Array = c.chron.duplicate()
+		notes.reverse()
+		for n in notes:
+			var l := UI.label(L.t("Giorno") + " %d  ·  %s" % [int(n["d"]), Game.note_text(n)], 19)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD
+			v.add_child(l)
+	else:
+		var mine := c.towns.filter(func(t): return t["f"] == "player").size()
+		if mine > 0:
+			v.add_child(UI.label(L.t("I tuoi feudi: %d città") % mine, 22, UI.BRASS))
+		for f in ["valdor", "serrata", "lagune", "orsini"]:
+			var ff: String = f
+			var n := c.towns.filter(func(t): return t["f"] == ff).size()
+			var st := L.t("alleato") if c.allies.has(f) else (L.t("ostile") if c.hostile_to_player(f) else L.t("in pace"))
+			var txt := "%s  ·  %d %s  ·  %s  ·  %s %d" % [L.faction_name(f), n, L.t("città"), st, L.t("stima"), int(c.rep.get(f, 0))]
+			if c.hostile_to_player(f) and not (not c.contract.is_empty() and c.wars.get(c._wk(c.contract["f"], f), false)):
+				var cost := Cronache.peace_cost(c, f)
+				_row(v, "flag", txt, L.t("Pace") + " %d" % cost, func():
+					_say(Cronache.propose_peace(c, ff))
+					_chronicle("regni"), c.gold >= cost, 170)
+			elif not c.allies.has(f) and not c.hostile_to_player(f):
+				_row(v, "flag", txt, L.t("Alleanza"), func():
+					_say(Cronache.propose_alliance(c, ff))
+					_chronicle("regni"), Cronache.alliance_ok(c, f), 170)
+			else:
+				_row(v, "flag", txt, "", func(): pass)
+		v.add_child(UI.label(L.t("Le alleanze chiedono stima (25) e fama (20). La pace si compra."), 17, Color(UI.PARCH, 0.75)))
 	v.add_child(UI.primary(L.t("Chiudi"), _close))
 
 func _menu() -> void:

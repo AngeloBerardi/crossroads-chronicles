@@ -45,10 +45,50 @@ func smoke() -> void:
 	await tree.create_timer(0.5).timeout
 	var w = Game.screen
 	var c: Campaign = Game.campaign
-	w._open_town(0)
-	w._company()
-	w._chronicle()
+	for tab in ["reclute", "mercato", "bottega", "condotta"]:
+		w._open_town(0, tab)
+	c.towns[0]["tourney"] = c.day() + 5
+	w._open_town(0, "torneo")
+	for st in c.sites:
+		w._open_site(int(st["id"]))
+	w._on_road_event(0)
+	Cronache.choose(c, 0, 0)
+	c.event = -1
+	for tab in ["reparti", "capitano", "compagni"]:
+		w._company(tab)
+	w._chronicle("cronaca")
+	w._chronicle("regni")
 	w._close()
+	print("smoke: panels")
+	c.gold += 5000
+	c.hero["pts"] = 2
+	c.raise_skill("forza")
+	Cronache.buy_equip(c, "arma", 2)
+	Cronache.trade(c, c.towns[0], "vino", 5)
+	print("smoke: arena")
+	Game.tourney_round = 1
+	Game.tourney_town = 0
+	Game.start_battle(Cronache.arena_cfg(c, 1, 5), "tourney")
+	await tree.create_timer(0.5).timeout
+	var ar = Game.screen
+	ar.speed = 4.0
+	await tree.create_timer(2.0).timeout
+	print("smoke: arena ticks ", ar.sim.tick)
+	Game.battle_from = "duel"
+	Game.battle_finished(ar.sim.results())
+	await tree.create_timer(0.5).timeout
+	print("smoke: siege")
+	var hostile := -1
+	for t in c.towns:
+		if c.hostile_to_player(t["f"]) or true:
+			hostile = int(t["id"])
+	Game.start_battle(c.siege_cfg(hostile, 150), "campaign")
+	await tree.create_timer(0.5).timeout
+	Game.screen._start()
+	await tree.create_timer(1.0).timeout
+	Game.battle_finished(Game.screen.sim.results())
+	await tree.create_timer(0.5).timeout
+	w = Game.screen
 	c.move_to(c.towns[1]["x"], c.towns[1]["y"])
 	for k in 60:
 		c.advance(1.0)
@@ -67,6 +107,8 @@ func smoke() -> void:
 		await tree.create_timer(2.0).timeout
 		Game.battle_finished(bs.sim.results())
 		await tree.create_timer(0.5).timeout
+	Game.goto("newgame")
+	await tree.create_timer(0.3).timeout
 	Game.goto("settings")
 	await tree.create_timer(0.3).timeout
 	Game.goto("menu")

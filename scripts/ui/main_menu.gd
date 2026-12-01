@@ -33,10 +33,11 @@ func _ready() -> void:
 		col.add_child(UI.primary(L.t("Continua la campagna"), func():
 			if Game.load_campaign():
 				Game.goto("world"), 360))
-		col.add_child(UI.button(L.t("Nuova campagna"), Game.new_campaign, 360))
+		col.add_child(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
 	else:
-		col.add_child(UI.primary(L.t("Nuova campagna"), Game.new_campaign, 360))
+		col.add_child(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
 	col.add_child(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360))
+	col.add_child(UI.button(L.t("Come si gioca"), _help, 360))
 	col.add_child(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360))
 	if not OS.has_feature("mobile"):
 		col.add_child(UI.button(L.t("Esci"), func(): get_tree().quit(), 360))
@@ -103,3 +104,33 @@ func _restart(vp: Node) -> void:
 	cam.fov = 32
 	vp.add_child(cam)
 	cam.current = true
+
+const HELP := [
+	["La battaglia", "Tocca un plotone (o il suo stendardo) per sceglierlo. Tocca il campo per farlo marciare. Trascina il dito con un plotone scelto per disegnare la linea: la lunghezza è il fronte, il verso è avanti. Tocca un nemico per attaccarlo. Due dita: sposta, avvicina e ruota la visuale."],
+	["Ordini e capitano", "Il medaglione a sinistra apre gli ordini: carica, tieni, corsa, formazione larga, tiro libero, ripiega. Quello a destra ti mette in sella al capitano: joystick per muoverti, carica e grido per rianimare i reparti vicini."],
+	["Come si vince", "Prendi il fianco e le spalle, tieni le alture, non stancare gli uomini prima dello scontro, usa i cavalli contro tiratori e reparti già impegnati. Le picche fermano le cariche. Un plotone che perde troppi uomini fugge, e la paura si propaga."],
+	["La campagna", "Tocca la mappa per marciare: il tempo scorre mentre la compagnia si muove. Ogni giorno paghi gli uomini e consumi viveri. Firma condotte con i regni, entra nelle città per arruolare, commerciare e armarti, visita villaggi, monasteri, locande e rovine."],
+	["Crescere", "Le vittorie danno esperienza: a ogni livello il capitano ha un punto da spendere in Comando, Tattica, Commercio, Carisma, Forza o Cavalcare. I compagni ingaggiati nelle locande portano doti uniche. Prendi una città per avere un feudo che rende."],
+]
+
+func _help() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(760, 0))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(730, minf(560.0, get_viewport_rect().size.y - 100))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var v := UI.vbox(10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	v.add_child(UI.label(L.t("Come si gioca"), 32, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+	for h in HELP:
+		v.add_child(UI.label(L.t(h[0]), 24, UI.BRASS))
+		var l := UI.label(L.t(h[1]), 19)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(l)
+	v.add_child(UI.primary(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))

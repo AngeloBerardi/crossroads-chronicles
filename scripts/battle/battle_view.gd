@@ -24,6 +24,7 @@ var ground_mat: ShaderMaterial
 var soldier_mat: ShaderMaterial
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
+var dust: GPUParticles3D
 
 func build(p_sim: BattleSim) -> void:
 	sim = p_sim
@@ -111,6 +112,35 @@ func build(p_sim: BattleSim) -> void:
 	amat.vertex_color_use_as_albedo = true
 	arrows.material_override = amat
 	add_child(arrows)
+	# dust puffs (emitted from update)
+	dust = GPUParticles3D.new()
+	dust.amount = 300
+	dust.lifetime = 1.2
+	dust.one_shot = false
+	dust.emitting = true
+	dust.amount_ratio = 0.0   # only manual puffs (emit_particle)
+	dust.visibility_aabb = AABB(Vector3(-300, -20, -300), Vector3(600, 80, 600))
+	var dpm := ParticleProcessMaterial.new()
+	dpm.direction = Vector3(0, 1, 0)
+	dpm.spread = 60.0
+	dpm.initial_velocity_min = 0.6
+	dpm.initial_velocity_max = 1.6
+	dpm.gravity = Vector3(0, -0.4, 0)
+	dpm.scale_min = 0.6
+	dpm.scale_max = 1.4
+	dust.process_material = dpm
+	var dq := SphereMesh.new()
+	dq.radius = 0.45
+	dq.height = 0.8
+	dq.radial_segments = 6
+	dq.rings = 3
+	var dm := StandardMaterial3D.new()
+	dm.albedo_color = Color(0.78, 0.7, 0.55, 0.55) if sim.terrain.biome != "snow" else Color(0.95, 0.95, 1.0, 0.6)
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dq.material = dm
+	dust.draw_pass_1 = dq
+	add_child(dust)
 	# order preview
 	ghost = MeshInstance3D.new()
 	ghost.mesh = ImmediateMesh.new()
@@ -138,9 +168,12 @@ func _tinted_flag(side: int) -> ArrayMesh:
 	return m
 
 func _environment() -> void:
-	add_child(Look.environment())
-	sun = Look.sun(160.0)
+	add_child(Look.environment(sim.weather))
+	sun = Look.sun(160.0, sim.weather)
 	add_child(sun)
+	var pr := Look.precipitation(sim.weather, 130.0)
+	pr.position = Vector3(sim.W * 0.5, 60, sim.H * 0.5)
+	add_child(pr)
 
 func _terrain() -> void:
 	var t := sim.terrain
@@ -161,9 +194,10 @@ func _terrain() -> void:
 			if out:
 				hv += 2.0 + absf(sin(x * 0.07) * cos(y * 0.05)) * 6.0
 			verts.append(Vector3(x, hv, y))
-			var g := Look.GRASS.lerp(Look.GRASS_HI, clampf(hv / 9.0 + 0.4, 0, 1))
+			var gc: Array = Look.grass(t.biome)
+			var g: Color = gc[0].lerp(gc[1], clampf(hv / 9.0 + 0.4, 0, 1))
 			if not out and t.is_forest(x, y):
-				g = Look.GRASS.darkened(0.18)
+				g = gc[0].darkened(0.18)
 			if hv > 6.0:
 				g = g.lerp(Color(0.62, 0.6, 0.48), 0.35)
 			cols.append(g)
@@ -313,6 +347,22 @@ func update(alpha: float) -> void:
 		if ring.visible:
 			ring.position = p + Vector3(0, 0.3, 0)
 	_update_arrows()
+	_puffs()
+
+## kick up dust where the fighting is thick and where horses run
+func _puffs() -> void:
+	if sim.phase != "battle":
+		return
+	var k := (sim.tick * 7) % maxi(1, sim.n)
+	for q in 24:
+		var i := (k + q * 13) % sim.n
+		if sim.sst[i] != 0:
+			continue
+		var r: Regiment = sim.regs[sim.sreg[i]]
+		var hot := sim.tick - sim.satk[i] < 3 or (r.kind() == "cav" and sim.smov[i] == 1 and r.run)
+		if hot:
+			var p := world(sim.sx[i], sim.sy[i]) + Vector3(0, 0.3, 0)
+			dust.emit_particle(Transform3D(Basis(), p), Vector3(randf_range(-0.6, 0.6), 1.0, randf_range(-0.6, 0.6)), Color.WHITE, Color.WHITE, GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY)
 
 func centroid(r: Regiment) -> Vector2:
 	var c := Vector2.ZERO

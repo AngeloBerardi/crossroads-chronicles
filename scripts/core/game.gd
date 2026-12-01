@@ -8,6 +8,8 @@ var campaign: Campaign
 var pending_battle := {}
 var battle_from := ""          # "quick" | "campaign" | "menu"
 var last_report := ""
+var tourney_round := 0
+var tourney_town := -1
 
 const SCREENS := {
 	"menu": "res://scripts/ui/main_menu.gd",
@@ -15,6 +17,7 @@ const SCREENS := {
 	"quick": "res://scripts/ui/quick_battle.gd",
 	"battle": "res://scripts/battle/battle_screen.gd",
 	"world": "res://scripts/world/world_screen.gd",
+	"newgame": "res://scripts/ui/new_campaign.gd",
 }
 
 func goto(name: String) -> void:
@@ -33,6 +36,38 @@ func start_battle(cfg: Dictionary, from: String) -> void:
 	goto("battle")
 
 func battle_finished(res: Dictionary) -> void:
+	if battle_from == "tourney" and campaign:
+		var c := campaign
+		if res["winner"] == 0 and tourney_round < 3:
+			tourney_round += 1
+			c.gain_xp(25)
+			start_battle(Cronache.arena_cfg(c, tourney_round, randi() % 99999), "tourney")
+			return
+		if res["winner"] == 0:
+			var prize := 350 + 50 * c.diff
+			c.gold += prize
+			c.renown += 15
+			c.gain_xp(80)
+			c._note("Campioni del torneo di %s! Premio: %d fiorini.", [c.towns[tourney_town]["name"], prize])
+		else:
+			c._note("Sconfitti al torneo di %s, al turno %d.", [c.towns[tourney_town]["name"], tourney_round])
+		c.towns[tourney_town]["tourney"] = 0
+		save_campaign()
+		goto("world")
+		return
+	if battle_from == "duel" and campaign:
+		var c := campaign
+		if res["winner"] == 0:
+			c.gold += 120
+			c.renown += 4
+			c.gain_xp(50)
+			c._note("Il capitano vince il duello: il cavaliere paga il suo pegno.")
+		else:
+			c.gold = maxi(0, c.gold - 60)
+			c._note("Il capitano perde il duello e una borsa di fiorini.")
+		save_campaign()
+		goto("world")
+		return
 	if battle_from == "campaign" and campaign:
 		last_report = campaign.apply_battle(int(pending_battle.get("enemy_id", -1)), res)
 		save_campaign()
@@ -42,9 +77,9 @@ func battle_finished(res: Dictionary) -> void:
 	else:
 		goto("menu")
 
-func new_campaign() -> void:
+func new_campaign(opts := {}) -> void:
 	campaign = Campaign.new()
-	campaign.new_game(randi() % 1000000)
+	campaign.new_game(randi() % 1000000, opts)
 	save_campaign()
 	goto("world")
 
@@ -74,5 +109,7 @@ func note_text(n: Dictionary) -> String:
 	var args: Array = []
 	for a in n.get("a", []):
 		args.append(L.t(a) if a is String else a)
+	if str(n.get("t", "")).count("%") != args.size():
+		return L.t(str(n.get("t", "")))
 	var t := L.t(str(n.get("t", "")))
 	return t % args if not args.is_empty() else t

@@ -7,7 +7,14 @@ const GRASS := Color(0.36, 0.53, 0.22)
 const GRASS_HI := Color(0.48, 0.58, 0.26)
 const INK := Color(0.09, 0.06, 0.05)
 
-static func environment() -> WorldEnvironment:
+## grass colours per biome (green, autumn, snow)
+static func grass(biome: String) -> Array:
+	match biome:
+		"snow": return [Color(0.82, 0.85, 0.88), Color(0.9, 0.92, 0.95)]
+		"autumn": return [Color(0.52, 0.5, 0.22), Color(0.66, 0.52, 0.26)]
+	return [GRASS, GRASS_HI]
+
+static func environment(weather := "Sereno") -> WorldEnvironment:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -26,17 +33,52 @@ static func environment() -> WorldEnvironment:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.04
 	env.adjustment_contrast = 1.06
+	if weather == "Nebbia":
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.78, 0.8, 0.8)
+		env.fog_density = 0.012
+	elif weather == "Pioggia" or weather == "Nuvoloso" or weather == "Neve":
+		env.adjustment_saturation = 0.85
+		env.ambient_light_energy = 0.75
+		sm.sky_top_color = Color(0.5, 0.55, 0.6)
+		sm.sky_horizon_color = Color(0.7, 0.72, 0.72)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	return we
 
-static func sun(max_dist: float) -> DirectionalLight3D:
+static func sun(max_dist: float, weather := "Sereno") -> DirectionalLight3D:
 	var s := DirectionalLight3D.new()
 	s.rotation_degrees = Vector3(-50, -38, 0)
 	s.light_color = Color(1.0, 0.9, 0.74)
-	s.light_energy = 1.3
+	s.light_energy = 1.3 if weather == "Sereno" else 0.75
 	s.shadow_enabled = Settings.shadows
 	s.shadow_blur = 1.5
 	s.shadow_opacity = 0.8
 	s.directional_shadow_max_distance = max_dist
 	return s
+
+## rain or snow falling around a point (battle and map)
+static func precipitation(weather: String, extent: float) -> GPUParticles3D:
+	var fx := GPUParticles3D.new()
+	var snow := weather == "Neve"
+	fx.amount = 500
+	fx.lifetime = 3.0 if snow else 1.4
+	fx.visibility_aabb = AABB(Vector3(-extent, -120, -extent), Vector3(extent * 2, 160, extent * 2))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(extent, 1, extent)
+	pm.direction = Vector3(0.15, -1, 0)
+	pm.spread = 6.0
+	pm.initial_velocity_min = 10.0 if snow else 40.0
+	pm.initial_velocity_max = 14.0 if snow else 50.0
+	fx.process_material = pm
+	var q := BoxMesh.new()
+	q.size = Vector3(0.3, 0.3, 0.3) if snow else Vector3(0.06, 1.4, 0.06)
+	var qm := StandardMaterial3D.new()
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.albedo_color = Color(1, 1, 1, 0.9) if snow else Color(0.75, 0.82, 0.95, 0.55)
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.material = qm
+	fx.draw_pass_1 = q
+	fx.emitting = weather == "Pioggia" or snow
+	return fx

@@ -10,6 +10,15 @@ Un passo = una sessione = un ramo = una PR. Modello consigliato tra parentesi (S
 - Menu con battaglia dal vivo, battaglia rapida, impostazioni, italiano e inglese, musica e suoni generati.
 - APK automatico.
 
+## Fase 0.5 — Le Cronache (fatto, v0.2)
+- Capitano con livelli e sei abilità; origine e difficoltà a inizio partita.
+- Stagioni e meteo (marce, paghe, pioggia e nebbia in battaglia, neve), viveri e fame.
+- Mercato con sei merci e carri, bottega del capitano (arma, armatura, cavallo).
+- Dieci compagni con doti uniche nelle locande; villaggi (viveri, milizia, razzia), monasteri (cure), rovine (tesori o agguati).
+- Tornei in tre turni e duelli in persona; assedi, feudi con rendita e guarnigione, signori che li riprendono.
+- Diplomazia: pace comprata, alleanze; otto eventi di strada con scelte.
+- Grafica: strade, mare animato, nuvole con ombra, pioggia e neve, polvere in battaglia.
+
 ## Fase 1 — Il campo (prossima)
 1. **Prova sul telefono vero** e taratura: fps a 250/400/800 figure, dimensione dei bersagli, sensibilità dei gesti (Sonnet · medio).
 2. **Formazioni vere**: cuneo, quadrato contro i cavalli, testuggine; cambio di formazione con il tempo di riordino (Sonnet · alto).
