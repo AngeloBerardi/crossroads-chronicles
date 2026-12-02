@@ -128,7 +128,24 @@ func _cam_update() -> void:
 	cam.look_at(pivot + Vector3(0, 1.5, 0), Vector3.UP)
 
 # ---------------------------------------------------------------- loop
+var trace_t := 0.0
+
+## a line a second in user://battle_trace.txt (opened and closed each time, so it survives a hard crash)
+func _trace(delta: float) -> void:
+	trace_t -= delta
+	if trace_t > 0.0:
+		return
+	trace_t = 1.0
+	var line := "t=%.1f fase=%s fps=%d mem=%dMB figure=%d frecce=%d polvere=%d gfx=%d\n" % [sim.tick * BattleSim.DT, sim.phase, Engine.get_frames_per_second(),
+		OS.get_static_memory_usage() / 1048576, sim.n, view.arrows_used, view.dust_used, Settings.quality]
+	var f := FileAccess.open("user://battle_trace.txt", FileAccess.READ_WRITE if FileAccess.file_exists("user://battle_trace.txt") else FileAccess.WRITE)
+	if f:
+		f.seek_end()
+		f.store_string(line)
+		f.close()
+
 func _process(delta: float) -> void:
+	_trace(delta)
 	if sim.phase == "battle" and not paused:
 		acc += delta * speed * Settings.battle_speed
 		var steps := 0

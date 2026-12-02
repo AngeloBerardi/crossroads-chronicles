@@ -106,7 +106,7 @@ func build(p_sim: BattleSim) -> void:
 	am.transform_format = MultiMesh.TRANSFORM_3D
 	am.mesh = MeshKit.arrow()
 	am.instance_count = 900
-	am.visible_instance_count = 0
+	_park(am, 0, am.instance_count)
 	arrows = MultiMeshInstance3D.new()
 	arrows.multimesh = am
 	arrows.extra_cull_margin = 400.0
@@ -131,7 +131,7 @@ func build(p_sim: BattleSim) -> void:
 	dq.material = dmat
 	dm.mesh = dq
 	dm.instance_count = 160
-	dm.visible_instance_count = 0
+	_park(dm, 0, dm.instance_count)
 	dust = MultiMeshInstance3D.new()
 	dust.multimesh = dm
 	dust.extra_cull_margin = 400.0
@@ -421,7 +421,18 @@ func _puffs() -> void:
 		n += 1
 		keep.append(pf)
 	puffs = keep
-	m.visible_instance_count = n
+	_park(m, n, dust_used)
+	dust_used = n
+
+var arrows_used := 0
+var dust_used := 0
+var PARKED := Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(0, -500, 0))
+
+## unused pool slots are hidden far below the ground instead of changing the visible count every
+## frame (some mobile GL drivers dislike a multimesh whose drawn count keeps changing, or is zero)
+func _park(m: MultiMesh, from: int, to: int) -> void:
+	for i in range(from, mini(to, m.instance_count)):
+		m.set_instance_transform(i, PARKED)
 
 func centroid(r: Regiment) -> Vector2:
 	var c := Vector2.ZERO
@@ -454,7 +465,8 @@ func _update_arrows() -> void:
 		var tr := Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP), p)
 		m.set_instance_transform(k, tr)
 		k += 1
-	m.visible_instance_count = k
+	_park(m, k, arrows_used)
+	arrows_used = k
 
 ## Order preview: little squares where the soldiers will stand, and an arrow for the facing.
 var ghost_key := ""
