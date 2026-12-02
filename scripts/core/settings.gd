@@ -70,9 +70,19 @@ func mark_battle(on: bool) -> void:
 		return
 	in_battle = on
 	battle_live = on
+	if on and not crashed:
+		# a fresh trace for each battle; after a crash the old one is kept to be read
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://battle_trace.txt"))
 	save_cfg()
 
 ## the tail of the previous session's log (Godot keeps old logs in user://logs)
+## the per-second trace of the last battle (written by the battle screen)
+static func battle_trace(lines := 25) -> String:
+	if not FileAccess.file_exists("user://battle_trace.txt"):
+		return ""
+	var all := FileAccess.get_file_as_string("user://battle_trace.txt").strip_edges().split("\n")
+	return "\n".join(all.slice(maxi(0, all.size() - lines)))
+
 static func last_log(lines := 70) -> String:
 	var d := DirAccess.open("user://logs")
 	if d == null:

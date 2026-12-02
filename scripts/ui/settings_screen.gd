@@ -97,7 +97,8 @@ func _show_log() -> void:
 	p.add_child(v)
 	v.add_child(UI.label(L.t("Registro (fai uno screenshot se l'app si è chiusa da sola)"), 20, UI.BRASS))
 	var t := TextEdit.new()
-	t.text = Settings.last_log()
+	var tr := Settings.battle_trace()
+	t.text = ("ULTIMA BATTAGLIA, UNA RIGA AL SECONDO\n" + tr + "\n\n" if tr != "" else "") + Settings.last_log()
 	t.editable = false
 	t.custom_minimum_size = Vector2(1060, 480)
 	t.add_theme_font_size_override("font_size", 13)
