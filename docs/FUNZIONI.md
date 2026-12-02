@@ -1,0 +1,101 @@
+# Funzioni del gioco di riferimento e dove sono da noi
+
+Elenco di ciò che i grandi giochi «sandbox» medievali (compagnia sulla mappa, regni, battaglie in campo) offrono,
+con lo stato da noi. Ci si ispira alle meccaniche, mai a nomi, grafica o testi.
+Legenda: **fatto**, *in parte*, — manca.
+
+## Mappa della campagna
+| Funzione | Stato | Dove |
+|---|---|---|
+| Barra in basso: personaggio, inventario, truppe, missioni, clan, regno, enciclopedia | **fatto** | `world/world_screen.gd` `_nav`, `world/libro.gd` |
+| Tempo: pausa, avanti, veloce, aspetta (accampati) | **fatto** | `world_screen.gd` `_time` |
+| Oro, influenza, uomini, viveri (giorni), morale sempre in vista | **fatto** | `_hud_update` |
+| Regni con re, capitali, castelli, confini, guerre e paci | **fatto** | `sim/campaign.gd` |
+| Signori con carattere che viaggiano, assediano, si alleano | **fatto** | `campaign.gd`, `sim/mondo.gd` |
+| Carovane, contadini, briganti, covi | **fatto** | `mondo.gd`, `regno.gd` |
+| Villaggi, monasteri, locande, rovine | **fatto** | `sim/cronache.gd` |
+| Eventi di strada | **fatto** | `cronache.gd` |
+| Stagioni e meteo | **fatto** | `cronache.gd` |
+
+## Città (menu sopra la mappa)
+| Funzione | Stato |
+|---|---|
+| Menu con voci: reclute, mercato, armaiolo, taverna, palazzo, arena, botteghe, aspetta | **fatto** (`_town_menu`) |
+| Taverna: mercenari, compagni, voci, mercante di riscatti, offrire da bere | **fatto** |
+| Palazzo: condotta (mercenari), incarichi dei notabili, giuramento di fedeltà, governo del feudo | **fatto** |
+| Arena: torneo a tre turni, allenamento | **fatto** |
+| Botteghe da comprare | **fatto** |
+| Taglie e guardie | **fatto** |
+| Camminare per le strade in prima persona | — (fuori per ora) |
+
+## Personaggio
+| Funzione | Stato |
+|---|---|
+| Sei attributi, diciotto abilità (0–300) che crescono facendo | **fatto** (`sim/eroe.gd`) |
+| Focus: limite e ritmo di apprendimento | **fatto** |
+| Talenti a scelta (due per soglia, tre soglie per abilità) | **fatto** (108 talenti) |
+| Livelli: un punto focus a livello, un punto attributo ogni tre | **fatto** |
+| Tratti (onore, misericordia, valore, generosità, calcolo) mossi dalle azioni, graditi o no dai signori | **fatto** |
+| Persuasione a più passi nei dialoghi | *in parte* (dialoghi a scelta, senza barra) |
+
+## Inventario ed equipaggiamento
+| Funzione | Stato |
+|---|---|
+| Undici slot: quattro armi, testa, mantello, corpo, mani, gambe, cavallo, bardatura | **fatto** (`sim/armeria.gd`) |
+| 55 pezzi in cinque gradi, per cultura; statistiche e peso | **fatto** |
+| Armaiolo per città, scorte che cambiano ogni settimana | **fatto** |
+| Bottino dopo la battaglia nelle salmerie | **fatto** |
+| Peso delle salmerie che rallenta la marcia | **fatto** |
+| Fucina: forgiare e fondere | **fatto** (semplificata) |
+| Equipaggiamento civile separato | — |
+| Equipaggiare i compagni | — |
+
+## Truppe
+| Funzione | Stato |
+|---|---|
+| Promozioni ad albero con esperienza | **fatto** |
+| Morale della compagnia (cibo vario, paghe, vittorie), diserzione | **fatto** |
+| Prigionieri: arruolarli, venderli, liberarli | **fatto** |
+| Limite di reparti dal comando e dal rango del clan | **fatto** |
+| Ruoli dei compagni: quartiermastro, esploratore, cerusico, ingegnere | **fatto** |
+
+## Clan e regno
+| Funzione | Stato |
+|---|---|
+| Rango del clan dalla fama | **fatto** (`sim/politica.gd`) |
+| Influenza | **fatto** |
+| Leggi votate dai signori (10) | **fatto** |
+| Eserciti: chiamare i signori con l'influenza, coesione | **fatto** |
+| Mercenario, vassallo, regno proprio | **fatto** |
+| Diplomazia: pace, alleanze, guerre | **fatto** |
+| Feudi: tasse, edifici, lealtà, governatore, guarnigione | **fatto** |
+| Squadre guidate dai compagni, carovane proprie | **fatto** |
+| Matrimonio | **fatto** |
+| Figli ed eredi | — |
+| Conti del clan | **fatto** |
+
+## Assedi
+| Funzione | Stato |
+|---|---|
+| Campo d'assedio: ariete, torri, trabucco | **fatto** |
+| Affamare la città | **fatto** |
+| Assalto con mura, porta, scale | **fatto** |
+| Difendere le proprie città in battaglia | — |
+
+## Battaglia
+| Funzione | Stato |
+|---|---|
+| Reparti dello stesso tipo uniti in un blocco | **fatto** |
+| Ordini di movimento: carica, avanza, arretra, tieni, seguimi, corsa, ritirata | **fatto** |
+| Fronte: verso il nemico, gira | **fatto** |
+| Formazioni: linea, serrata, sparsa, cerchio, quadrato, cuneo, colonna, con effetti | **fatto** |
+| Tiro a volontà o a comando | **fatto** |
+| Affidare reparti all'intelligenza del campo | **fatto** |
+| Minimappa del campo | **fatto** |
+| Il capitano in persona, con arco o balestra se li porta | **fatto** |
+| Resoconto della battaglia per reparto | **fatto** |
+
+## Enciclopedia
+| Funzione | Stato |
+|---|---|
+| Insediamenti, signori, truppe, oggetti, con ricerca | **fatto** |

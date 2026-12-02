@@ -38,6 +38,13 @@ func _ready() -> void:
 		col.add_child(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
 	col.add_child(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360))
 	col.add_child(UI.button(L.t("Come si gioca"), _help, 360))
+	if Settings.crashed:
+		Settings.crashed = false
+		var note := UI.card(12, Color(0.3, 0.08, 0.06, 0.9), UI.RED)
+		note.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		note.offset_left = -520; note.offset_top = 16; note.offset_right = -16
+		note.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Se succede ancora, in Impostazioni c'è il registro da mandare.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
+		add_child(note)
 	col.add_child(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360))
 	if not OS.has_feature("mobile"):
 		col.add_child(UI.button(L.t("Esci"), func(): get_tree().quit(), 360))
@@ -107,10 +114,12 @@ func _restart(vp: Node) -> void:
 
 const HELP := [
 	["La battaglia", "Tocca un plotone (o il suo stendardo) per sceglierlo. Tocca il campo per farlo marciare. Trascina il dito con un plotone scelto per disegnare la linea: la lunghezza è il fronte, il verso è avanti. Tocca un nemico per attaccarlo. Due dita: sposta, avvicina e ruota la visuale."],
-	["Ordini e capitano", "Il medaglione a sinistra apre gli ordini: carica, tieni, corsa, formazione larga, tiro libero, ripiega. Quello a destra ti mette in sella al capitano: joystick per muoverti, carica e grido per rianimare i reparti vicini."],
+	["Ordini e capitano", "La barra degli ordini a sinistra ha quattro famiglie: Muovi (carica, avanza, ripiega, tieni, seguimi, corsa, ritirata), Fronte (verso il nemico, gira), Schiera (linea, serrata, sparsa, cerchio, quadrato, cuneo, colonna) e Tiro (a volontà o a comando). Si può anche affidare un reparto all'intelligenza del campo. Il medaglione a destra ti mette in sella al capitano: joystick, carica e grido. La mappa in alto a destra mostra tutto il campo: toccala per spostare la vista."],
+	["Le formazioni", "Serrata: più difesa, più lenta, soffre i tiri. Sparsa: i tiri fanno poco. Cerchio e quadrato: niente fianchi scoperti, il quadrato ferma i cavalli. Cuneo: cariche più forti. Colonna: marcia svelta, poca difesa."],
 	["Come si vince", "Prendi il fianco e le spalle, tieni le alture, non stancare gli uomini prima dello scontro, usa i cavalli contro tiratori e reparti già impegnati. Le picche fermano le cariche. Un plotone che perde troppi uomini fugge, e la paura si propaga."],
 	["La campagna", "Tocca la mappa per marciare: il tempo scorre mentre la compagnia si muove. Ogni giorno paghi gli uomini e consumi viveri. Firma condotte con i regni, entra nelle città per arruolare, commerciare e armarti, visita villaggi, monasteri, locande e rovine."],
-	["Crescere", "Le vittorie danno esperienza: a ogni livello il capitano ha un punto da spendere in Comando, Tattica, Commercio, Carisma, Forza o Cavalcare. I compagni ingaggiati nelle locande portano doti uniche. Prendi una città per avere un feudo che rende."],
+	["Il libro del capitano", "In basso sulla mappa: Personaggio (sei attributi, diciotto abilità che crescono facendo, focus e talenti a scelta), Inventario (dieci slot di equipaggiamento, salmerie, armaiolo e fucina), Truppe (promozioni, morale, prigionieri), Missioni (incarichi e diario), Clan (rango, compagni con ruoli, feudi, conti), Regno (diplomazia, leggi da votare, eserciti radunati con l'influenza), Enciclopedia."],
+	["Città e assedi", "Entrando in città si apre il menu: reclute, mercato, armaiolo, taverna (mercenari, compagni, voci, riscatti), palazzo (condotte, incarichi, giuramento di fedeltà, governo del feudo), arena, botteghe. Davanti a mura nemiche si monta il campo: ariete, torri, trabucco, o la fame."],
 ]
 
 func _help() -> void:

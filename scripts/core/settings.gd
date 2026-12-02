@@ -13,25 +13,102 @@ var sfx_volume := 0.8
 var music_volume := 0.6
 var battle_speed := 1.0
 var camera_invert := false
+var quality := 1             # 0 light, 1 medium, 2 high
+var in_battle := false       # written while a battle runs: if it is still set at launch, the app died in battle
+var crashed := false
+const QUALITY := [
+	{"name": "Leggera", "figs": 180, "shadows": false, "trees": 0.45, "dust": false},
+	{"name": "Media", "figs": 300, "shadows": false, "trees": 0.8, "dust": true},
+	{"name": "Alta", "figs": 450, "shadows": true, "trees": 1.0, "dust": true}]
 
 func _ready() -> void:
 	load_cfg()
 	if OS.has_feature("headless"):
 		return
 	if not FileAccess.file_exists(PATH):
-		# first launch: lighter defaults on phones with few cores
-		if OS.get_processor_count() <= 4:
-			max_per_side = 250
-			shadows = false
+		# first launch: phones start light or medium, computers high
+		if OS.has_feature("mobile"):
+			apply_quality(0 if OS.get_processor_count() <= 4 else 1)
+		else:
+			apply_quality(2)
+	elif in_battle:
+		# the app closed in the middle of a battle: step the graphics down and say so
+		crashed = true
+		apply_quality(quality - 1)
+		mark_battle(false)
+
+## leaving the app on purpose in the middle of a battle is not a crash
+var battle_live := false
+
+func _notification(what: int) -> void:
+	if not battle_live:
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if in_battle:
+			in_battle = false
+			save_cfg()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if not in_battle:
+			in_battle = true
+			save_cfg()
+
+func apply_quality(q: int) -> void:
+	quality = clampi(q, 0, 2)
+	var p: Dictionary = QUALITY[quality]
+	max_per_side = int(p["figs"])
+	shadows = bool(p["shadows"])
+	save_cfg()
+
+func trees() -> float:
+	return float(QUALITY[quality]["trees"])
+
+func dust() -> bool:
+	return bool(QUALITY[quality]["dust"])
+
+func mark_battle(on: bool) -> void:
+	if OS.has_feature("headless"):
+		return
+	in_battle = on
+	battle_live = on
+	save_cfg()
+
+## the tail of the previous session's log (Godot keeps old logs in user://logs)
+static func last_log(lines := 70) -> String:
+	var d := DirAccess.open("user://logs")
+	if d == null:
+		return "Nessun registro trovato."
+	var best := ""
+	var best_t := 0
+	for f in d.get_files():
+		if not f.ends_with(".log") or f == "godot.log":
+			continue
+		var t := FileAccess.get_modified_time("user://logs/" + f)
+		if t > best_t:
+			best_t = t
+			best = f
+	if best == "":
+		best = "godot.log"
+	var txt := FileAccess.get_file_as_string("user://logs/" + best)
+	var all := txt.split("\n")
+	var start := maxi(0, all.size() - lines)
+	return best + "\n" + "\n".join(all.slice(start))
 
 func load_cfg() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
 		return
-	if int(c.get_value("game", "version", 1)) < 2:
+	var ver := int(c.get_value("game", "version", 1))
+	if ver < 2:
 		# new realistic look: drop the old pixel and outline choices once
 		c.set_value("video", "pixel_scale", 1)
 		c.set_value("video", "outline", false)
+	quality = int(c.get_value("video", "quality", quality))
+	in_battle = bool(c.get_value("run", "in_battle", false))
+	if ver < 3 and OS.has_feature("mobile"):
+		# battles crashed on some phones with shadows and many figures: start from medium
+		c.set_value("video", "shadows", false)
+		c.set_value("game", "max_per_side", 300)
+		quality = 1
 	max_per_side = int(c.get_value("game", "max_per_side", max_per_side))
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
@@ -44,7 +121,9 @@ func load_cfg() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
-	c.set_value("game", "version", 2)
+	c.set_value("game", "version", 3)
+	c.set_value("video", "quality", quality)
+	c.set_value("run", "in_battle", in_battle)
 	c.set_value("game", "max_per_side", max_per_side)
 	c.set_value("video", "pixel_scale", pixel_scale)
 	c.set_value("video", "outline", outline)

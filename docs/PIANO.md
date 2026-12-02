@@ -77,3 +77,13 @@ Pagamenti, server, servizi a pagamento, iOS.
 - 24 città, 14 castelli, villaggi attorno a ogni insediamento, monasteri, locande, rovine.
 - Terreno a 300×300 celle (quattro volte i poligoni), occlusione dai pendii, campi vicino alle città, strade; nebbia che si dirada allontanando la camera.
 - Restano: macchine d'assedio, difesa delle proprie città, eredi e politiche dei regni, armi a distanza del capitano, traduzioni EN delle nuove scritte.
+
+## Patch «Libro del capitano» (interfaccia nuova e sistemi da gioco di ruolo)
+- Interfaccia nuova: pannelli scuri a vetro, barra in basso con sette libri, tempo con pausa, città con menu a voci.
+- Personaggio a sei attributi e diciotto abilità, talenti a scelta, tratti (`sim/eroe.gd`).
+- Inventario vero: undici slot, 55 pezzi, armaiolo, bottino, fucina (`sim/armeria.gd`).
+- Clan, influenza, leggi votate, eserciti (`sim/politica.gd`); morale della compagnia.
+- Campo d'assedio con macchine; battaglia con quattro famiglie di ordini, sette formazioni, minimappa, capitano tiratore.
+- Contro i crash: qualità grafica a tre livelli, discesa automatica se l'app muore in battaglia, registro leggibile nelle impostazioni.
+- Elenco completo e stato: `docs/FUNZIONI.md`.
+- Restano: figli ed eredi, difesa delle proprie città, equipaggiare i compagni, persuasione a barra, traduzioni EN delle nuove scritte.

@@ -32,6 +32,7 @@ static func meet(c: Campaign, p: Dictionary) -> Dictionary:
 	var n: String = p["name"] + "|" + str(p["f"])
 	if not c.lords.has(n):
 		c.lords[n] = {"trait": TRAITS[c.rng.randi_range(0, TRAITS.size() - 1)], "rel": c.rng.randi_range(-5, 5), "met": false}
+		c.lords[n]["rel"] = int(c.lords[n]["rel"]) + Eroe.lord_liking(c, c.lords[n]["trait"])
 	return c.lords[n]
 
 static func lord_key(p: Dictionary) -> String:
@@ -215,13 +216,14 @@ static func greeting(c: Campaign, p: Dictionary) -> String:
 
 ## result: {"say": reply, "battle": bool, "end": bool, "trade": bool}
 static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
+	Eroe.practice(c, "fascino", 1.5)
 	var ratio := c.power(c.me()) / maxf(1.0, c.power(p))
 	match key:
 		"congedo":
 			return {"say": "Andate con Dio.", "end": true}
 		"arrenditi":
 			var L := meet(c, p)
-			var need := (1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)) - 0.12 * int(c.hero["sk"]["carisma"])
+			var need := (1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)) - 0.12 * Eroe.old_level(c, "carisma")
 			if ratio >= need:
 				# he yields: his men scatter, you take prisoners and a ransom
 				var n := int(c.men(p) * 0.4)
@@ -235,7 +237,7 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 			return {"say": "Arrendermi? A una banda di prezzolati? Alle armi!", "battle": true}
 		"tregua":
 			var L := meet(c, p)
-			var price := int((80 + int(c.power(c.me()) / 60.0)) * (1.0 - 0.07 * int(c.hero["sk"]["carisma"])))
+			var price := int((80 + int(c.power(c.me()) / 60.0)) * (1.0 - 0.07 * Eroe.old_level(c, "carisma")))
 			if L["trait"] == "avido" and c.gold >= price:
 				c.gold -= price
 				return {"say": "L'oro parla meglio di voi. Passate, e in fretta.", "end": true, "flee": true}
@@ -348,11 +350,12 @@ static func ransom_value(c: Campaign) -> int:
 	var v := 0
 	for k in c.prisoners:
 		v += int(float(DB.unit(k)["cost"]) * 0.06 * int(c.prisoners[k])) + 2 * int(c.prisoners[k])
-	return int(v * (1.0 + 0.05 * int(c.hero["sk"]["commercio"])))
+	return int(v * (1.0 + 0.05 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "ransom")))
 
 static func sell_prisoners(c: Campaign) -> int:
 	var v := ransom_value(c)
 	c.gold += v
+	Eroe.practice(c, "furfanteria", 4.0 + v / 60.0)
 	c.prisoners = {}
 	return v
 
@@ -366,7 +369,7 @@ static func recruit_prisoners(c: Campaign) -> String:
 	for k in c.prisoners:
 		if best == "" or int(c.prisoners[k]) > int(c.prisoners[best]):
 			best = k
-	var n := int(int(c.prisoners[best]) * (1.0 if c.talent("carisma", 6) else (0.5 + 0.08 * int(c.hero["sk"]["carisma"]))))
+	var n := int(int(c.prisoners[best]) * minf(1.0, 0.5 + 0.08 * Eroe.old_level(c, "carisma") + Eroe.fx(c, "turn")))
 	c.prisoners.erase(best)
 	if n < 3:
 		return "Nessuno di loro vuole servirvi."
@@ -480,6 +483,8 @@ static func progress(c: Campaign, event: String, arg: int) -> void:
 			q["done"] = true
 			c.gold += int(q["reward"])
 			c.gain_xp(60)
+			Eroe.deed(c, "onore", 1)
+			Eroe.practice(c, "fascino", 10.0)
 			c.renown += 3
 			var t: Dictionary = c.towns[int(q["town"])]
 			c.rep[t["f"]] = c.rep.get(t["f"], 0) + 6
@@ -496,7 +501,7 @@ static func workshop_income(t: Dictionary, g: String) -> int:
 	return int(12 + p * 0.6 * float(t.get("prosper", 1.0)))
 
 static func workshop_mult(c: Campaign) -> float:
-	return 1.3 if c.talent("commercio", 6) else 1.0
+	return 1.0 + Eroe.fx(c, "workshop")
 
 static func buy_workshop(c: Campaign, tid: int, g: String) -> String:
 	for w in c.workshops:

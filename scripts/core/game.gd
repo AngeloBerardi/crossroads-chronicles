@@ -21,6 +21,8 @@ const SCREENS := {
 }
 
 func goto(name: String) -> void:
+	if name != "battle" and Settings.in_battle:
+		Settings.mark_battle(false)
 	if screen:
 		screen.queue_free()
 		screen = null
@@ -33,9 +35,26 @@ func goto(name: String) -> void:
 func start_battle(cfg: Dictionary, from: String) -> void:
 	pending_battle = cfg
 	battle_from = from
+	Settings.mark_battle(true)
 	goto("battle")
 
 func battle_finished(res: Dictionary) -> void:
+	Settings.mark_battle(false)
+	if campaign and battle_from in ["tourney", "duel", "practice"]:
+		# fighting in person teaches the weapon in hand
+		var lo := Armeria.loadout(campaign)
+		var sk: String = Armeria.SKILL_OF.get((lo["melee"] as Dictionary).get("k", "spada"), "una_mano")
+		Eroe.practice(campaign, sk, 18.0 if res["winner"] == 0 else 8.0)
+		Eroe.practice(campaign, "atletica", 4.0)
+	if battle_from == "practice" and campaign:
+		if res["winner"] == 0:
+			campaign.gain_xp(20)
+			campaign._note("Il capitano batte il campione dell'arena in allenamento.")
+		else:
+			campaign._note("Il campione dell'arena ha la meglio, ma il capitano impara.")
+		save_campaign()
+		goto("world")
+		return
 	if battle_from == "tourney" and campaign:
 		var c := campaign
 		if res["winner"] == 0 and tourney_round < 3:

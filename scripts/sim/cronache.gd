@@ -148,6 +148,7 @@ static func food_per_day(c: Campaign) -> int:
 	var f := float(c.men(c.me())) / 25.0 + 1.0
 	if has(c, "food"):
 		f *= 0.75
+	f *= maxf(0.4, 1.0 - Eroe.fx(c, "food"))
 	return int(ceil(f))
 
 # ---------------------------------------------------------------- daily
@@ -290,6 +291,9 @@ static func buy_food(c: Campaign, qty: int, price_each: float) -> bool:
 static func raid(c: Campaign, site_id: int) -> void:
 	var s: Dictionary = c.sites[site_id]
 	s["used"] = c.day()
+	Eroe.deed(c, "misericordia", -2)
+	Eroe.deed(c, "onore", -1)
+	Eroe.practice(c, "furfanteria", 15.0)
 	var gain := c.rng.randi_range(80, 180)
 	c.gold += gain
 	c.food += 30
@@ -352,7 +356,7 @@ static func _prices(c: Campaign, t: Dictionary) -> void:
 	t["prices"] = p
 
 static func capacity(c: Campaign) -> int:
-	return 20 + c.men(c.me()) / 2
+	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo"))
 
 static func cargo_count(c: Campaign) -> int:
 	var n := 0
@@ -362,11 +366,11 @@ static func cargo_count(c: Campaign) -> int:
 
 static func buy_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * int(c.hero["sk"]["commercio"])) * (0.95 if c.talent("commercio", 3) else 1.0)))
+	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * Eroe.old_level(c, "commercio")) * (1.0 - Eroe.fx(c, "price"))))
 
 static func sell_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * int(c.hero["sk"]["commercio"])))
+	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price")))
 
 static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 	if qty > 0:
@@ -403,12 +407,8 @@ static func buy_equip(c: Campaign, slot: String, tier: int) -> String:
 	return ""
 
 static func captain_mods(c: Campaign) -> Dictionary:
-	var m := {"hp": 0.0, "atk": 0.0, "def": 0.0, "dmg": 0.0, "armor": 0.0, "spd": 0.0, "charge": 0.0}
-	for slot in EQUIP:
-		var it: Dictionary = EQUIP[slot][int(c.equip.get(slot, 0))]
-		for k in m:
-			m[k] += float(it.get(k, 0))
-	m["hp"] += c.renown * 0.5
+	var m := Armeria.captain_mods(c)
+	m["hp"] = float(m["hp"]) + minf(c.renown * 0.2, 80.0)
 	return m
 
 ## battle modifiers for the player's side
@@ -447,7 +447,7 @@ static func take_town(c: Campaign, t: Dictionary) -> void:
 # ---------------------------------------------------------------- diplomacy
 static func peace_cost(c: Campaign, f: String) -> int:
 	var base := 300 + maxi(0, -int(c.rep.get(f, 0))) * 12
-	return int(base * (0.6 if has(c, "diplomacy") else 1.0))
+	return int(base * (0.6 if has(c, "diplomacy") else 1.0) * (1.0 - Eroe.fx(c, "peace")))
 
 static func propose_peace(c: Campaign, f: String) -> String:
 	var cost := peace_cost(c, f)

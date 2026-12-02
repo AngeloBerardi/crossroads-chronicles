@@ -18,6 +18,10 @@ L="*res://scripts/core/lang.gd"
 Sfx="*res://scripts/core/sfx.gd"
 Game="*res://scripts/core/game.gd"
 
+[debug]
+
+file_logging/enable_file_logging=true
+
 [display]
 
 window/size/viewport_width=1280

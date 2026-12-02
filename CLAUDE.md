@@ -21,7 +21,10 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Cronache (tutto il resto del mondo) | `scripts/sim/cronache.gd` (`Cronache`, statico: stagioni e meteo, viveri, merci, bottega del capitano, compagni, villaggi/monasteri/locande/rovine, tornei, feudi, diplomazia, eventi di strada) |
 | Mondo vivo | `scripts/sim/mondo.gd` (`Mondo`, statico: signori con carattere e dialoghi, carovane e contadini, prigionieri, promozioni, incarichi, botteghe, marescialli, regni che cadono) |
 | Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
-| Campagna (vista) | `scripts/world/world_screen.gd` |
+| Eroe (attributi, abilità, talenti, tratti, ruoli) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
+| Armi, armature, cavalli, armaiolo, bottino, fucina | `scripts/sim/armeria.gd` (`Armeria`, statico) |
+| Influenza, leggi, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |
+| Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, `Glyph` icone disegnate), flusso in `scripts/core/game.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
@@ -32,7 +35,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 - Niente emoji: le icone sono `Glyph`. Un solo bottone d'ottone (`UI.primary`) per schermata. Bersagli di almeno 44 px.
 - Costo zero: nessun servizio a pagamento.
 - `Settings.max_per_side` decide quante figure per lato: oltre, ogni figura vale più uomini (`Regiment.ratio`). Mai un tetto fisso nel codice.
-- Il piano a fasi è in `docs/PIANO.md`; il perché delle scelte in `docs/DESIGN.md`.
+- Il piano a fasi è in `docs/PIANO.md`; il perché delle scelte in `docs/DESIGN.md`; le funzioni prese a modello e il loro stato in `docs/FUNZIONI.md`.
 
 ## Git
 Rami `feat/…`, `fix/…`, `art/…`; commit brevi in italiano all'imperativo; PR verso `main` (l'unione la fa l'utente). Un push alla volta.

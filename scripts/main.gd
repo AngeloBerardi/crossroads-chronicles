@@ -29,7 +29,17 @@ func smoke() -> void:
 	print("smoke: battle deploy")
 	var b = Game.screen
 	b._on_card(-1)
+	b._form("quadrato")
 	b._start()
+	b._toggle_fan()
+	for cat in ["muovi", "fronte", "schiera", "tiro"]:
+		b.order_cat = cat
+		b._fill_orders()
+	b._form("cuneo")
+	b._o_step(10.0)
+	b._o_face_enemy()
+	b._o_follow()
+	b._o_ai(true)
 	b.speed = 4.0
 	await tree.create_timer(3.0).timeout
 	b._set_direct(true)
@@ -92,6 +102,53 @@ func smoke() -> void:
 		c.event = -1
 		c.pending = -1
 	print("smoke: lordship")
+	w._close()
+	print("smoke: book")
+	c.gold += 5000
+	c.influence += 300
+	Eroe.practice(c, "comando", 400.0)
+	Armeria.add(c, "spada_lunga")
+	Armeria.add(c, "arco_lungo")
+	Armeria.add(c, "frecce")
+	Armeria.equip(c, "arco_lungo")
+	Armeria.equip(c, "frecce")
+	c.vassal_of = c.towns[2]["f"]
+	for tab in ["personaggio", "inventario", "truppe", "missioni", "clan", "regno", "enciclopedia"]:
+		w.open_book(tab)
+		await tree.process_frame
+	for sb in ["politiche", "esercito", "regni"]:
+		w.open_book("regno", sb)
+		await tree.process_frame
+	for sb in ["signori", "truppe", "oggetti"]:
+		w.open_book("enciclopedia", sb)
+		await tree.process_frame
+	for sb in ["bottega", "salmerie", "fucina"]:
+		w.open_book("inventario", sb, 0)
+		await tree.process_frame
+	Politica.propose(c, "mercato")
+	var cands := Politica.army_candidates(c)
+	if not cands.is_empty():
+		Politica.call_lord(c, int(cands[0]["id"]))
+	for k in 4:
+		c.advance(6.0)
+		c.event = -1
+		c.pending = -1
+	c.vassal_of = ""
+	w.close_book()
+	for tab in ["menu", "taverna", "rocca", "torneo"]:
+		w._open_town(2, tab)
+	print("smoke: siege camp")
+	var foe := -1
+	for t in c.towns:
+		if c.hostile_to_player(t["f"]) and foe < 0:
+			foe = int(t["id"])
+	if foe >= 0:
+		w._open_town(foe)
+		c.build_engine(foe, "ariete")
+		c.starve(foe)
+		w._open_town(foe)
+		c.event = -1
+		c.pending = -1
 	w._close()
 	print("smoke: panels")
 	c.gold += 5000
@@ -174,6 +231,9 @@ func shots(dir: String) -> void:
 	await tree.create_timer(6.0).timeout
 	await snap.call("battle")
 	b.dist = 22.0
+	b._toggle_fan()
+	b.order_cat = "schiera"
+	b._fill_orders()
 	await tree.create_timer(1.0).timeout
 	await snap.call("battle_close")
 	var t0 := Time.get_ticks_msec()
@@ -192,6 +252,16 @@ func shots(dir: String) -> void:
 	Game.screen._open_town(0)
 	await tree.create_timer(0.5).timeout
 	await snap.call("town")
+	var cc: Campaign = Game.campaign
+	Armeria.add(cc, "spada_lunga")
+	Armeria.add(cc, "cotta")
+	Armeria.add(cc, "arco_caccia")
+	cc.hero["sk"]["comando"] = 95
+	for tab in ["personaggio", "inventario", "truppe", "clan", "regno", "enciclopedia"]:
+		Game.screen.open_book(tab, "", 0 if tab == "inventario" else -1)
+		await tree.create_timer(0.4).timeout
+		await snap.call("book_" + tab)
+	Game.screen.close_book()
 	Game.start_battle(Game.campaign.siege_cfg(1, 400), "campaign")
 	await tree.create_timer(1.0).timeout
 	var sb = Game.screen

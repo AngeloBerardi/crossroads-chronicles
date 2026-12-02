@@ -139,7 +139,7 @@ func build(p_sim: BattleSim) -> void:
 	add_child(dust)
 	# order preview
 	ghost = MeshInstance3D.new()
-	ghost.mesh = ImmediateMesh.new()
+	ghost.mesh = ArrayMesh.new()
 	var gm := StandardMaterial3D.new()
 	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	gm.vertex_color_use_as_albedo = true
@@ -203,9 +203,12 @@ func _environment() -> void:
 	add_child(Look.environment(sim.weather))
 	sun = Look.sun(160.0, sim.weather)
 	add_child(sun)
-	var pr := Look.precipitation(sim.weather, 130.0)
-	pr.position = Vector3(sim.W * 0.5, 60, sim.H * 0.5)
-	add_child(pr)
+	if sim.weather == "Pioggia" or sim.weather == "Neve":
+		var pr := Look.precipitation(sim.weather, 130.0)
+		pr.position = Vector3(sim.W * 0.5, 60, sim.H * 0.5)
+		if Settings.quality == 0:
+			pr.amount = 160
+		add_child(pr)
 
 func _terrain() -> void:
 	var t := sim.terrain
@@ -255,10 +258,13 @@ func _terrain() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = t.seed + 99
 	var trees: Array = []
+	var tk := Settings.trees()
 	for j in N:
 		for i in N:
 			if t.forest[j * N + i] == 1:
 				for k in 2:
+					if rng.randf() > tk:
+						continue
 					var x := i * t.w / (N - 1) + rng.randf_range(-2.0, 2.0)
 					var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
 					trees.append(Vector3(x, t.height(x, y), y))
@@ -391,6 +397,8 @@ func update(alpha: float) -> void:
 
 ## kick up dust where the fighting is thick and where horses run
 func _puffs() -> void:
+	if not Settings.dust():
+		return
 	var dt := get_process_delta_time()
 	if sim.phase == "battle" and puffs.size() < 150:
 		var k := (sim.tick * 7) % maxi(1, sim.n)
@@ -449,22 +457,31 @@ func _update_arrows() -> void:
 	m.visible_instance_count = k
 
 ## Order preview: little squares where the soldiers will stand, and an arrow for the facing.
+var ghost_key := ""
+
+## built as a plain ArrayMesh, and only when the preview changes (steadier on phones than an immediate mesh)
 func draw_ghost(slots: Array, arrows_list: Array) -> void:
-	var im: ImmediateMesh = ghost.mesh
-	im.clear_surfaces()
+	var key := str(slots.size()) + "|" + str(arrows_list.size())
+	if not slots.is_empty():
+		key += str(slots[0]) + str(slots[-1])
+	if not arrows_list.is_empty():
+		key += str(arrows_list[0][0]) + str(arrows_list[0][1])
+	if key == ghost_key:
+		return
+	ghost_key = key
+	var am: ArrayMesh = ghost.mesh
+	am.clear_surfaces()
 	if slots.is_empty() and arrows_list.is_empty():
 		return
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
 	var c := Color(0.98, 0.84, 0.4)
 	for s in slots:
 		var p := world(s.x, s.y) + Vector3(0, 0.25, 0)
 		var h := 0.28
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, -h))
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, -h))
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, h))
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, -h))
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(h, 0, h))
-		im.surface_set_color(c); im.surface_add_vertex(p + Vector3(-h, 0, h))
+		for q in [Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, h)]:
+			verts.append(p + q)
+			cols.append(c)
 	for a in arrows_list:
 		var p0: Vector2 = a[0]
 		var f: Vector2 = a[1]
@@ -477,6 +494,12 @@ func draw_ghost(slots: Array, arrows_list: Array) -> void:
 		var tris := [[0, 1, 5], [0, 5, 6], [2, 3, 4]]
 		for tri in tris:
 			for v in tri:
-				im.surface_set_color(c)
-				im.surface_add_vertex(w3[v])
-	im.surface_end()
+				verts.append(w3[v])
+				cols.append(c)
+	if verts.size() < 3:
+		return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
