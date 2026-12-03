@@ -299,7 +299,7 @@ static func new_day(c: Campaign) -> void:
 	# brigand lairs breed bands
 	if c.day() % 5 == 0:
 		for s in c.sites:
-			if s.get("lair", false) and c.parties.filter(func(p): return p["kind"] == "bandit").size() < 9:
+			if s.get("lair", false) and c.parties.filter(func(p): return p["kind"] == "bandit").size() < 18:
 				var q := c._land_near(s["x"], s["y"], 15.0)
 				var b := c._party("bandit", "bandits", "Briganti", q.x, q.y, [{"type": "bandits", "men": c.rng.randi_range(25, 45), "xp": 0}, {"type": "brigands", "men": c.rng.randi_range(10, 25), "xp": 0}], false, 0)
 				b["goal"] = "roam"

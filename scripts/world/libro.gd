@@ -4,7 +4,7 @@ extends Control
 ## full screen over the campaign map with a tab bar on top. Built in code, rebuilt after every action.
 
 const TABS := [["personaggio", "person", "Personaggio"], ["inventario", "bag", "Inventario"], ["truppe", "people", "Truppe"],
-	["missioni", "scroll", "Missioni"], ["clan", "flag", "Clan"], ["regno", "castle", "Regno"], ["enciclopedia", "book", "Enciclopedia"]]
+	["missioni", "scroll", "Missioni"], ["mercante", "coin", "Mercante"], ["clan", "flag", "Clan"], ["regno", "castle", "Regno"], ["enciclopedia", "book", "Enciclopedia"]]
 
 var c: Campaign
 var ws: Node
@@ -70,13 +70,14 @@ func _refresh() -> void:
 		"inventario": _inventario(body)
 		"truppe": _truppe(body)
 		"missioni": _missioni(body)
+		"mercante": LibroMercante.build(self, body)
 		"clan": _clan(body)
 		"regno": _regno(body)
 		"enciclopedia": _enciclopedia(body)
 
 func _tab_button(glyph: String, text: String, active: bool, badge: String, cb: Callable) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(146, 56)
+	b.custom_minimum_size = Vector2(126, 56)
 	b.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.85) if active else Color(0, 0, 0, 0.35), UI.BRASS if active else UI.LINE, 1, 10, 0))
 	b.add_theme_stylebox_override("hover", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 10, 0))
 	b.pressed.connect(func():
@@ -95,7 +96,7 @@ func _tab_button(glyph: String, text: String, active: bool, badge: String, cb: C
 	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(g)
-	var l := UI.label(text, 15, UI.INK if active else UI.PARCH)
+	var l := UI.label(text, 14, UI.INK if active else UI.PARCH)
 	if active:
 		l.add_theme_constant_override("outline_size", 0)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE

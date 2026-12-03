@@ -214,7 +214,7 @@ static func _sites(c: Campaign) -> void:
 				c.sites.append({"id": id, "kind": "villaggio", "name": "%s di %s" % [vn[id % vn.size()], t["name"]] if k > 0 else vn[id % vn.size()], "x": x, "y": y, "used": -99, "comp": "", "town": int(t["id"])})
 				id += 1
 				break
-	var plan := {"monastero": 6, "locanda": 8, "rovina": 7}
+	var plan := {"monastero": 12, "locanda": 16, "rovina": 14}
 	for kind in plan:
 		var names: Array = SITE_NAMES[kind]
 		for k in plan[kind]:
@@ -354,11 +354,11 @@ static func cargo_count(c: Campaign) -> int:
 
 static func buy_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * Eroe.old_level(c, "commercio")) * (1.0 - Eroe.fx(c, "price"))))
+	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * Eroe.old_level(c, "commercio")) * (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))))
 
 static func sell_price(c: Campaign, t: Dictionary, g: String) -> int:
 	var p: int = t["prices"][g]
-	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price")))
+	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price")) * (1.0 - Commercio.duty(c, t)))
 
 static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 	if qty > 0:

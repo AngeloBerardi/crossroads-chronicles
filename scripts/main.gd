@@ -119,7 +119,7 @@ func smoke() -> void:
 	Armeria.equip(c, "arco_lungo")
 	Armeria.equip(c, "frecce")
 	c.vassal_of = c.towns[2]["f"]
-	for tab in ["personaggio", "inventario", "truppe", "missioni", "clan", "regno", "enciclopedia"]:
+	for tab in ["personaggio", "inventario", "truppe", "missioni", "mercante", "clan", "regno", "enciclopedia"]:
 		w.open_book(tab)
 		await tree.process_frame
 	for sb in ["politiche", "esercito", "regni"]:
@@ -157,6 +157,42 @@ func smoke() -> void:
 		w._open_town(2, "notabili")
 	w._open_town(2, "signori")
 	w._open_town(2, "bottega")
+	print("smoke: trade")
+	var tt := c.towns.filter(func(t): return t["kind"] == "town")
+	for t in tt:
+		Borghi.ensure_town(c, t)
+		Commercio.record(c, t)
+	var port_t := Strade.ports(c)
+	var bank_t := Commercio.banks(c)
+	for tab in ["mercato", "gilda"]:
+		w._open_town(int(tt[0]["id"]), tab)
+	if not c.orders.is_empty():
+		Commercio.take_order(c, int(c.orders[0]["id"]))
+		w._open_town(int(c.orders[0]["town"]), "gilda")
+	if not bank_t.is_empty():
+		Commercio.deposit(c, 100)
+		w._open_town(int(bank_t[0]["id"]), "banco")
+	if not port_t.is_empty():
+		var pm := c.me()
+		pm["x"] = float(port_t[0]["x"]) + 3.0
+		pm["y"] = float(port_t[0]["y"]) + 3.0
+		w._open_town(int(port_t[0]["id"]), "porto")
+	c.towns[int(tt[1]["id"])]["f"] = "player"
+	c.cargo["vino"] = 12
+	Commercio.store(c, tt[1], "vino", 5)
+	w._open_town(int(tt[1]["id"]), "magazzino")
+	w._open_town(int(tt[0]["id"]), "menu")
+	for st in c.sites:
+		if Commercio.is_work(st):
+			Commercio.buy_work(c, st)
+			w._open_site(int(st["id"]))
+			break
+	Eventi._start(c, "fiera")
+	Eventi._start(c, "tempesta")
+	for sb in ["rotte", "prezzi", "commesse", "banco", "possedimenti", "notizie"]:
+		w.open_book("mercante", sb)
+		await tree.process_frame
+	w.close_book()
 	c.towns[3]["f"] = "player"
 	w._open_town(3, "feudo")
 	Borghi.queue(c, 3, "mercato")
@@ -341,6 +377,29 @@ func shots(dir: String) -> void:
 	ws.open_book("enciclopedia", "signori")
 	await tree.create_timer(0.4).timeout
 	await snap.call("heroes")
+	ws.close_book()
+	# trade
+	for t in cc.towns:
+		Borghi.ensure_town(cc, t)
+		Commercio.record(cc, t)
+	var t1: Dictionary = cc.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player")[0]
+	cc.cargo["vino"] = 10
+	ws._open_town(int(t1["id"]), "mercato")
+	await tree.create_timer(0.4).timeout
+	await snap.call("market")
+	ws._open_town(int(t1["id"]), "gilda")
+	await tree.create_timer(0.4).timeout
+	await snap.call("guild")
+	ws.open_book("mercante", "rotte")
+	await tree.create_timer(0.4).timeout
+	await snap.call("book_mercante")
+	ws.close_book()
+	for st in cc.sites:
+		if Commercio.is_work(st):
+			ws._open_site(int(st["id"]))
+			break
+	await tree.create_timer(0.4).timeout
+	await snap.call("work")
 	ws._close()
 	Game.start_battle(Game.campaign.siege_cfg(1, 400), "campaign")
 	await tree.create_timer(1.0).timeout

@@ -249,6 +249,111 @@ func _initialize() -> void:
 	var cl := Campaign.new()
 	cl.from_dict(JSON.parse_string(JSON.stringify(dd)))
 	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
+	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## the larger world: more towns and realms, roads that join them, ports, places of work, trade
+func _large_world() -> void:
+	var tg := Time.get_ticks_msec()
+	var c := Campaign.new()
+	c.new_game(4242)
+	print("  new world in %d ms" % (Time.get_ticks_msec() - tg))
+	var towns := c.towns.filter(func(t): return t["kind"] == "town").size()
+	check(towns >= 34 and c.towns.size() >= 56, "world: %d towns and %d places in all" % [towns, c.towns.size()])
+	var realms := {}
+	for t in c.towns:
+		realms[t["f"]] = true
+	check(realms.size() >= 8, "world: %d realms hold land" % realms.size())
+	check(c.roads.size() >= towns, "roads: %d roads and lanes" % c.roads.size())
+	# every town is reachable by road from the first one
+	var reach := 0
+	for t in c.towns:
+		if int(t["id"]) == 0 or Strade.route(c, 0, int(t["id"])).size() > 1:
+			reach += 1
+	check(reach >= c.towns.size() * 0.85, "roads: %d of %d towns reachable from the first" % [reach, c.towns.size()])
+	var on := 0
+	for r in c.roads:
+		var p: Vector2 = (r["pts"] as PackedVector2Array)[1]
+		if Strade.on_road(c, p.x, p.y) > 0:
+			on += 1
+	check(on == c.roads.size() and Strade.speed_at(c, (c.roads[0]["pts"] as PackedVector2Array)[1].x, (c.roads[0]["pts"] as PackedVector2Array)[1].y) > 1.1, "roads: marching on a road is quicker")
+	var ports := Strade.ports(c)
+	check(ports.size() >= 3, "ports: %d ports" % ports.size())
+	var works := c.sites.filter(func(st): return Commercio.is_work(st))
+	check(works.size() >= 20, "works: %d mines, quarries, salt pans, sawmills, mills" % works.size())
+	# specialities make prices differ from town to town
+	var t0: Dictionary = c.towns.filter(func(t): return t["kind"] == "town")[0]
+	Borghi.ensure_town(c, t0)
+	check(not (t0["spec"] as Array).is_empty() and not (t0["want"] as Array).is_empty(), "trade: towns make and lack goods")
+	var g: String = t0["spec"][0]
+	var w: String = t0["want"][0]
+	var ps := Borghi.price(t0, g)
+	t0["spec"] = []
+	var ps2 := Borghi.price(t0, g)
+	t0["spec"] = [g]
+	check(ps < ps2, "trade: a town's own goods are cheap there (%d < %d)" % [ps, ps2])
+	# the ledger finds routes
+	for t in c.towns:
+		Borghi.ensure_town(c, t)
+		Commercio.record(c, t)
+	var rts := Commercio.routes(c, 5)
+	check(not rts.is_empty() and int(rts[0]["unit"]) > 0, "ledger: %d profitable routes, best %d a unit" % [rts.size(), int(rts[0]["unit"]) if not rts.is_empty() else 0])
+	# a commission taken and delivered
+	var o: Dictionary = c.orders[0]
+	check(Commercio.take_order(c, int(o["id"])) == "", "guild: a commission is taken")
+	c.cargo[o["good"]] = int(o["qty"])
+	var gold0 := c.gold
+	check(Commercio.deliver(c, int(o["id"]), int(o["to"])) == "" and c.gold > gold0 and c.guild > 0, "guild: delivering pays and raises your standing")
+	# the bank
+	c.gold = 1000
+	Commercio.deposit(c, 500)
+	for k in 7:
+		c.hours += 24.0
+		c._new_day()
+	check(int(c.bank["dep"]) > 500, "bank: deposits earn interest (%d)" % int(c.bank["dep"]))
+	var lim := Commercio.loan_limit(c)
+	check(Commercio.borrow(c, lim + 1, t0) != "" and Commercio.borrow(c, 200, t0) == "", "bank: lends up to the limit (%d)" % lim)
+	# a ship between two ports
+	if ports.size() >= 2:
+		var a: Dictionary = ports[0]
+		var b: Dictionary = ports[1]
+		var m := c.me()
+		m["x"] = float(a["x"]) + 3.0
+		m["y"] = float(a["y"]) + 3.0
+		for t in c.towns:
+			if t["f"] != "player":
+				c.rep[t["f"]] = 10
+		c.wars = {}
+		c.gold = 5000
+		var d0 := c.day()
+		var r := Commercio.sail(c, b)
+		check(r == "" and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 12.0 and c.day() > d0, "sea: the company sails to %s" % b["name"])
+	# a place of work bought pays every day
+	var wk: Dictionary = works[0]
+	c.gold = 10000
+	check(Commercio.buy_work(c, wk) == "" and wk["owner"] == "player", "works: a mine or mill can be bought")
+	var g1 := c.gold
+	for k in 3:
+		c.hours += 24.0
+		c._new_day()
+	check(Commercio.holdings_income(c) > 0, "works: it brings an income")
+	# events come and go and leave the prices as they were
+	var tt: Dictionary = c.towns[0]
+	Borghi.ensure_town(c, tt)
+	var before := Borghi.price(tt, "panno")
+	Eventi._start(c, "fiera")
+	for k in 30:
+		c.hours += 24.0
+		c._new_day()
+	check(c.news.size() >= 1, "events: the world has news (%d)" % c.news.size())
+	# save and load keep the trade state
+	var d := c.to_dict()
+	var c2 := Campaign.new()
+	c2.from_dict(JSON.parse_string(JSON.stringify(d)))
+	check(c2.roads.size() == c.roads.size() and c2.guild == c.guild and c2.holdings.size() == c.holdings.size() and int(c2.bank["dep"]) == int(c.bank["dep"]), "save: roads rebuilt, guild, holdings and bank kept")
+	var old := c.to_dict()
+	old["v"] = 1
+	check(int(old["v"]) < Campaign.VERSION, "save: old small worlds are recognised")

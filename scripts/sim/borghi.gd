@@ -13,18 +13,21 @@ const GOODS := {
 	"spezie": {"base": 60, "food": true},
 	"vino": {"base": 28, "food": true}, "olio": {"base": 30, "food": true}, "birra": {"base": 20, "food": true}, "panno": {"base": 46},
 	"cuoio": {"base": 38}, "attrezzi": {"base": 52}, "vasellame": {"base": 26}, "arredi": {"base": 40},
+	"formaggio": {"base": 22, "food": true}, "miele": {"base": 26, "food": true}, "marmo": {"base": 34}, "argento": {"base": 110},
+	"seta": {"base": 95}, "vetro": {"base": 48}, "carta": {"base": 44}, "tinture": {"base": 40},
 }
 const GOOD_NAME := {"grano": "Grano", "pesce": "Pesce", "uva": "Uva", "olive": "Olive", "lana": "Lana", "pelli": "Pelli", "ferro": "Ferro", "legno": "Legname",
 	"argilla": "Argilla", "sale": "Sale", "spezie": "Spezie", "vino": "Vino", "olio": "Olio", "birra": "Birra", "panno": "Panno", "cuoio": "Cuoio",
-	"attrezzi": "Attrezzi", "vasellame": "Vasellame", "arredi": "Arredi"}
+	"attrezzi": "Attrezzi", "vasellame": "Vasellame", "arredi": "Arredi", "formaggio": "Formaggio", "miele": "Miele", "marmo": "Marmo",
+	"argento": "Argento", "seta": "Seta", "vetro": "Vetro", "carta": "Carta", "tinture": "Tinture"}
 ## workshops: [input, output]
 const WORKSHOPS := {"cantina": ["uva", "vino"], "frantoio": ["olive", "olio"], "birrificio": ["grano", "birra"], "lanificio": ["lana", "panno"],
 	"conceria": ["pelli", "cuoio"], "fucina": ["ferro", "attrezzi"], "vasaio": ["argilla", "vasellame"], "falegnameria": ["legno", "arredi"]}
 const WORKSHOP_NAME := {"cantina": "Cantina", "frantoio": "Frantoio", "birrificio": "Birrificio", "lanificio": "Lanificio", "conceria": "Conceria",
 	"fucina": "Fucina", "vasaio": "Bottega del vasaio", "falegnameria": "Falegnameria"}
 ## what villages make, by culture
-const VILLAGE_GOODS := {"north": ["grano", "lana", "pelli", "ferro", "legno"], "south": ["grano", "uva", "olive", "pelli", "argilla"],
-	"coast": ["pesce", "sale", "uva", "olive", "lana"]}
+const VILLAGE_GOODS := {"north": ["grano", "lana", "pelli", "ferro", "legno", "formaggio"], "south": ["grano", "uva", "olive", "pelli", "argilla", "miele"],
+	"coast": ["pesce", "sale", "uva", "olive", "lana", "miele"]}
 
 # ---------------------------------------------------------------- buildings
 const BUILD_TOWN := ["mura", "caserma", "campi", "granaio", "fornaci", "mercato", "acquedotto", "foro", "officine"]
@@ -416,7 +419,14 @@ static func price(t: Dictionary, g: String) -> int:
 	var base := float(GOODS[g]["base"])
 	var d := demand(t, g)
 	var ratio := float(t["stock"].get(g, 0.0)) / (d * 60.0 + 8.0)
-	return maxi(2, int(base * clampf(1.55 - 0.55 * ratio, 0.5, 1.9)))
+	# what the town makes is cheap there, what it lacks is dear; fairs, famines and gluts (Eventi)
+	var k := 1.0
+	if (t.get("spec", []) as Array).has(g):
+		k *= 0.8
+	if (t.get("want", []) as Array).has(g):
+		k *= 1.3
+	k *= float((t.get("ev", {}) as Dictionary).get(g, 1.0))
+	return maxi(2, int(base * clampf(1.55 - 0.55 * ratio, 0.5, 1.9) * k))
 
 ## the player's workshop: buys its input in town, sells its output, keeps the difference
 static func workshop_income(c: Campaign, t: Dictionary, w: String) -> int:

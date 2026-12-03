@@ -36,6 +36,8 @@ func _ready() -> void:
 		col.add_child(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
 	else:
 		col.add_child(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
+	if Game.old_save:
+		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 16, UI.BRASS))
 	col.add_child(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360))
 	col.add_child(UI.button(L.t("Come si gioca"), _help, 360))
 	if Settings.crashed:

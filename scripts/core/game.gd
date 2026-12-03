@@ -109,8 +109,18 @@ func new_campaign(opts := {}) -> void:
 	save_campaign()
 	goto("world")
 
+var old_save := false
+
 func has_save() -> bool:
-	return FileAccess.file_exists(SAVE)
+	if not FileAccess.file_exists(SAVE):
+		return false
+	var f := FileAccess.open(SAVE, FileAccess.READ)
+	if f == null:
+		return false
+	var d = JSON.parse_string(f.get_as_text())
+	# campaigns of the old, smaller world cannot be continued
+	old_save = typeof(d) == TYPE_DICTIONARY and int(d.get("v", 1)) < Campaign.VERSION
+	return typeof(d) == TYPE_DICTIONARY and not old_save
 
 func load_campaign() -> bool:
 	var f := FileAccess.open(SAVE, FileAccess.READ)
@@ -118,6 +128,10 @@ func load_campaign() -> bool:
 		return false
 	var d = JSON.parse_string(f.get_as_text())
 	if typeof(d) != TYPE_DICTIONARY:
+		return false
+	if int(d.get("v", 1)) < Campaign.VERSION:
+		# a campaign of the old, smaller world: its towns would stand in the sea
+		old_save = true
 		return false
 	campaign = Campaign.new()
 	campaign.from_dict(d)

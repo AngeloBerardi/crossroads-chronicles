@@ -82,7 +82,7 @@ func _build_world() -> void:
 	world3d.add_child(Look.sun(260.0))
 	cam = Camera3D.new()
 	cam.fov = 40
-	cam.far = 3000
+	cam.far = 5000
 	vp.add_child(cam)
 	cam.current = true
 	_terrain()
@@ -101,6 +101,9 @@ func _build_world() -> void:
 		world3d.add_child(n)
 		site_nodes[int(st["id"])] = n
 		_site_meshes(n, st)
+	_ports()
+	var m0 := c.me()
+	tiles.warm(Vector2(m0["x"], m0["y"]))
 	_weather_particles()
 	dest = MeshInstance3D.new()
 	var dm := CylinderMesh.new()
@@ -115,118 +118,30 @@ func _build_world() -> void:
 	dest.material_override = dmat
 	world3d.add_child(dest)
 
-var ridge: FastNoiseLite
-var roll: FastNoiseLite
+var relief: Relief
+var tiles: WorldTiles
+var land_mat: ShaderMaterial
+var town_places := {}      # town id -> place record in the tiles
+var owner_ready := false
 
 func _h(x: float, y: float) -> float:
-	if ridge == null:
-		_noises()
-	var h := _smooth(x, y)
-	var v := _lift(h)
-	if h > 0.02:
-		# ridges and valleys on the mountains, gentle rolls on the plains (view only)
-		var m := clampf((h - 0.22) / 0.3, 0.0, 1.0)
-		var r := 1.0 - absf(ridge.get_noise_2d(x, y))
-		var r2 := 1.0 - absf(ridge.get_noise_2d(x * 2.7 + 50.0, y * 2.7))
-		v += (r * r * 26.0 - 9.0) * m + (r2 * r2 * 7.0 - 2.5) * m * m
-		v += roll.get_noise_2d(x, y) * 1.4 * clampf(h * 12.0, 0.0, 1.0) * (1.0 - m)
-	return v
+	return relief.h(x, y)
 
-func _noises() -> void:
-	ridge = FastNoiseLite.new()
-	ridge.seed = c.seed + 21
-	ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	ridge.frequency = 0.022
-	ridge.fractal_octaves = 3
-	roll = FastNoiseLite.new()
-	roll.seed = c.seed + 22
-	roll.frequency = 0.03
-
-## the campaign height, smoothed (Catmull-Rom) between the grid points
 func _smooth(x: float, y: float) -> float:
-	var NG := Campaign.NG
-	var fx := clampf(x / Campaign.SIZE * (NG - 1), 0.0, NG - 1.001)
-	var fy := clampf(y / Campaign.SIZE * (NG - 1), 0.0, NG - 1.001)
-	var i := int(fx)
-	var j := int(fy)
-	var tx := fx - i
-	var ty := fy - j
-	var r := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	for k in 4:
-		var jj := clampi(j - 1 + k, 0, NG - 1) * NG
-		r[k] = BattleTerrain._cr(c.heights[jj + clampi(i - 1, 0, NG - 1)], c.heights[jj + i], c.heights[jj + mini(i + 1, NG - 1)], c.heights[jj + mini(i + 2, NG - 1)], tx)
-	return BattleTerrain._cr(r[0], r[1], r[2], r[3], ty)
+	return relief.smooth(x, y)
 
-## land height on screen: gentle plains, mountains that really rise
-func _lift(h: float) -> float:
-	if h <= 0.0:
-		return h * 0.6 * VSCALE
-	var m := maxf(0.0, h - 0.3)
-	return h * VSCALE + m * m * 70.0
-
-## Smooth land drawn by shaders/land.gdshader: meadows, a patchwork of fields around towns and villages,
-## woods, rock and snow on the mountains, beaches. Then the sea, rivers, roads, forests and farms.
+## The large land: drawn in tiles that worker threads build around the camera (WorldTiles);
+## the sea, the rivers, the roads and bridges, the ports, the places, the realm wash.
 func _terrain() -> void:
-	var RES := 320
-	var step := Campaign.SIZE / RES
 	var t0 := Time.get_ticks_msec()
-	_noises()
-	var fn := FastNoiseLite.new()
-	fn.seed = c.seed + 5
-	fn.frequency = 0.025
-	var rng := RandomNumberGenerator.new()
-	rng.seed = c.seed
-	var roads := _road_list()
-	var farm := _farm_grid()
-	var road_mask := _road_grid(roads)
-	var W := RES + 1
-	var verts := PackedVector3Array()
-	var raw := PackedFloat32Array()
-	verts.resize(W * W)
-	raw.resize(W * W)
-	for j in W:
-		for i in W:
-			var x := i * step
-			var y := j * step
-			verts[j * W + i] = Vector3(x, _h(x, y), y)
-			raw[j * W + i] = _smooth(x, y)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in W:
-		for i in W:
-			var k := j * W + i
-			var x := i * step
-			var y := j * step
-			var hl := verts[j * W + maxi(i - 1, 0)].y
-			var hr := verts[j * W + mini(i + 1, W - 1)].y
-			var hd := verts[maxi(j - 1, 0) * W + i].y
-			var hu := verts[mini(j + 1, W - 1) * W + i].y
-			var nrm := Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
-			var h := raw[k]
-			var fm := _grid_at(farm, x, y) * clampf((0.3 - h) / 0.06, 0.0, 1.0) * clampf((nrm.y - 0.9) / 0.06, 0.0, 1.0)
-			var wood := 0.0
-			if h > 0.05 and h < 0.55:
-				wood = clampf((fn.get_noise_2d(x, y) + 0.05) * 5.0, 0.0, 1.0)
-				if h > 0.3:
-					wood = maxf(wood, clampf((fn.get_noise_2d(x, y) + 0.35) * 5.0, 0.0, 0.8))
-				wood *= 1.0 - fm
-			st.set_color(Color(fm, wood, _grid_at(road_mask, x, y), 1.0))
-			st.set_uv(Vector2(h, 0.0))
-			st.set_normal(nrm)
-			st.add_vertex(verts[k])
-	for j in RES:
-		for i in RES:
-			var a := j * W + i
-			for q in [a, a + 1, a + W + 1, a, a + W + 1, a + W]:
-				st.add_index(q)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var lm := ShaderMaterial.new()
-	lm.shader = load("res://shaders/land.gdshader")
-	mi.material_override = lm
-	world3d.add_child(mi)
-	land_mat = lm
+	relief = Relief.new()
+	relief.build(c)
+	land_mat = ShaderMaterial.new()
+	land_mat.shader = load("res://shaders/land.gdshader")
 	_season_look()
+	tiles = WorldTiles.new()
+	world3d.add_child(tiles)
+	tiles.setup(c, relief, land_mat)
 	# sea: depth from a height texture of the coast, so shallows and surf follow the land
 	var img := Image.create(Campaign.NG, Campaign.NG, false, Image.FORMAT_RF)
 	for j in Campaign.NG:
@@ -235,8 +150,8 @@ func _terrain() -> void:
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
-	pm.subdivide_width = 90
-	pm.subdivide_depth = 90
+	pm.subdivide_width = 120
+	pm.subdivide_depth = 120
 	sea.mesh = pm
 	sea.position = Vector3(Campaign.SIZE * 0.5, 0.25, Campaign.SIZE * 0.5)
 	var sm := ShaderMaterial.new()
@@ -246,14 +161,37 @@ func _terrain() -> void:
 	sea.material_override = sm
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world3d.add_child(sea)
-	_river_meshes()
-	_road_meshes(roads)
-	_forests(fn, farm, road_mask, rng)
-	_farms(farm, rng)
-	_realm_overlay()
-	print("mappa: terreno in %d ms" % (Time.get_ticks_msec() - t0))
+	# rivers, roads and bridges are long to work out on a large map: a worker does it
+	var rel := relief
+	var cc := c
+	tiles.add_job(func(): return _river_arrays(cc, rel), func(arr): _add_mesh(arr, _river_mat(), false))
+	tiles.add_job(func(): return _road_arrays(cc, rel), func(arr): _add_mesh(arr, _road_mat(), false))
+	tiles.add_job(func(): return Places.bridges(cc.bridges, func(x, z): return rel.h(x, z)), func(arr): _add_mesh(arr, tiles.arch_mat, true))
+	tiles.add_job(_owner_job.bind(rel), _owner_done)
+	print("mappa: terreno avviato in %d ms" % (Time.get_ticks_msec() - t0))
 
-var land_mat: ShaderMaterial
+static func _owner_job(rel: Relief) -> bool:
+	rel.build_owner()
+	return true
+
+func _owner_done(_r) -> void:
+	owner_ready = true
+	overlay_sig = ""
+	_realm_overlay()
+
+func _add_mesh(arr, mat: Material, arch: bool) -> void:
+	if arr == null or (arr as Array).is_empty() or (arr as Array)[Mesh.ARRAY_VERTEX] == null:
+		return
+	var mi := MeshInstance3D.new()
+	if arch:
+		mi.mesh = Places.mesh(arr)
+	else:
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mi.mesh = m
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world3d.add_child(mi)
 
 ## the land follows the seasons: dry late in the year, snow lower in winter
 func _season_look() -> void:
@@ -263,144 +201,75 @@ func _season_look() -> void:
 	land_mat.set_shader_parameter("snow_line", 0.42 if se == "Inverno" else (0.56 if se == "Autunno" else 0.6))
 	land_mat.set_shader_parameter("season_dry", 0.8 if se == "Autunno" else (0.5 if se == "Estate" else 0.0))
 
-## roads between nearby towns (and to the villages and castles around them)
-func _road_list() -> Array:
-	var roads: Array = []
-	var seen := {}
-	for t in c.towns:
-		var near: Array = c.towns.duplicate()
-		var tp := Vector2(t["x"], t["y"])
-		near.sort_custom(func(a1, b1): return Vector2(a1["x"], a1["y"]).distance_to(tp) < Vector2(b1["x"], b1["y"]).distance_to(tp))
-		for k in range(1, mini(4, near.size())):
-			var np := Vector2(near[k]["x"], near[k]["y"])
-			var key := "%d-%d" % [mini(int(t["id"]), int(near[k]["id"])), maxi(int(t["id"]), int(near[k]["id"]))]
-			if np.distance_to(tp) < 130.0 and not seen.has(key):
-				seen[key] = true
-				roads.append([tp, np])
-	return roads
-
-## a coarse grid (one cell every 4 units) with values 0..1, read with bilinear filtering
-const GRID := 181
-
-func _grid_at(g: PackedFloat32Array, x: float, y: float) -> float:
-	var fx := clampf(x / Campaign.SIZE * (GRID - 1), 0.0, GRID - 1.001)
-	var fy := clampf(y / Campaign.SIZE * (GRID - 1), 0.0, GRID - 1.001)
-	var i := int(fx)
-	var j := int(fy)
-	return lerpf(lerpf(g[j * GRID + i], g[j * GRID + i + 1], fx - i), lerpf(g[(j + 1) * GRID + i], g[(j + 1) * GRID + i + 1], fx - i), fy - j)
-
-## farmland: rings of fields around towns and villages, broken up by noise
-func _farm_grid() -> PackedFloat32Array:
-	var g := PackedFloat32Array()
-	g.resize(GRID * GRID)
-	var cn := FastNoiseLite.new()
-	cn.seed = c.seed + 9
-	cn.frequency = 0.04
-	var places: Array = []
-	for t in c.towns:
-		if t.get("kind", "town") == "town":
-			places.append([Vector2(t["x"], t["y"]), 36.0])
-		else:
-			places.append([Vector2(t["x"], t["y"]), 16.0])
-	for sv in c.sites:
-		if sv["kind"] == "villaggio":
-			places.append([Vector2(sv["x"], sv["y"]), 24.0])
-	var cell := Campaign.SIZE / (GRID - 1)
-	for j in GRID:
-		for i in GRID:
-			var p := Vector2(i * cell, j * cell)
-			var best := 0.0
-			for pl in places:
-				var d: float = (pl[0] as Vector2).distance_to(p)
-				var r: float = pl[1]
-				if d < r * 1.3:
-					best = maxf(best, 1.0 - smoothstep(r * 0.6, r * 1.3, d))
-			best *= clampf(0.75 + cn.get_noise_2d(p.x, p.y) * 1.2, 0.0, 1.0)
-			g[j * GRID + i] = best
-	return g
-
-## where the roads run (for keeping trees off them and darkening the verges)
-func _road_grid(roads: Array) -> PackedFloat32Array:
-	var g := PackedFloat32Array()
-	g.resize(GRID * GRID)
-	var cell := Campaign.SIZE / (GRID - 1)
-	for rd in roads:
-		var pts := _road_path(rd[0], rd[1])
-		for p in pts:
-			var i := int(round(p.x / cell))
-			var j := int(round(p.y / cell))
-			for oy in [-1, 0, 1]:
-				for ox in [-1, 0, 1]:
-					var ii: int = clampi(i + ox, 0, GRID - 1)
-					var jj: int = clampi(j + oy, 0, GRID - 1)
-					g[jj * GRID + ii] = maxf(g[jj * GRID + ii], 1.0 if (ox == 0 and oy == 0) else 0.3)
-	return g
-
-## a road winds a little between its two ends
-func _road_path(a: Vector2, b: Vector2) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	var d := a.distance_to(b)
-	var n := maxi(4, int(d / 2.0))
-	var side := (b - a).normalized().orthogonal()
-	var ph := float(int(a.x * 7.0 + b.y * 3.0) % 100)
-	for k in n + 1:
-		var t := float(k) / n
-		var w := sin(t * PI) * (sin(t * 9.0 + ph) * 3.2 + sin(t * 23.0 + ph * 2.0) * 1.1)
-		pts.append(a.lerp(b, t) + side * w)
-	return pts
-
-func _road_meshes(roads: Array) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var dirt := Color(0.6, 0.5, 0.36)
-	var verge := Color(0.42, 0.42, 0.26)
-	for rd in roads:
-		var pts := _road_path(rd[0], rd[1])
-		for k in pts.size() - 1:
-			var a := pts[k]
-			var b := pts[k + 1]
-			if _smooth(a.x, a.y) < 0.01 or _smooth(b.x, b.y) < 0.01:
-				continue
-			var na := (b - a).normalized().orthogonal()
-			var ws := PackedFloat32Array([-1.25, -0.7, 0.7, 1.25])
-			var cs := [verge, dirt, dirt, verge]
-			for q in 3:
-				var p0 := a + na * ws[q]
-				var p1 := a + na * ws[q + 1]
-				var p2 := b + na * ws[q + 1]
-				var p3 := b + na * ws[q]
-				var v := [Vector3(p0.x, _h(p0.x, p0.y) + 0.18, p0.y), Vector3(p1.x, _h(p1.x, p1.y) + 0.18, p1.y),
-					Vector3(p2.x, _h(p2.x, p2.y) + 0.18, p2.y), Vector3(p3.x, _h(p3.x, p3.y) + 0.18, p3.y)]
-				var vc := [cs[q], cs[q + 1], cs[q + 1], cs[q]]
-				for idx in [0, 1, 2, 0, 2, 3]:
-					st.set_color(vc[idx])
-					st.set_normal(Vector3.UP)
-					st.add_vertex(v[idx])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+func _road_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.roughness = 1.0
 	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world3d.add_child(mi)
+	return m
 
-## rivers: smoothed courses that widen towards the sea, drawn with the water shader in river mode
-func _river_meshes() -> void:
+func _river_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/water.gdshader")
+	m.set_shader_parameter("river", 1.0)
+	return m
+
+## the roads as ribbons of packed earth with grassy verges (lanes are narrower) — worker thread
+static func _road_arrays(cc: Campaign, rel: Relief) -> Array:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for rv in c.rivers:
-		var path: PackedVector2Array = _chaikin(rv, 3)
+	var dirt := Color(0.6, 0.5, 0.36)
+	var verge := Color(0.42, 0.42, 0.26)
+	for rd in cc.roads:
+		var pts: PackedVector2Array = Relief.chaikin(rd["pts"], 1)
+		var lane: bool = rd["kind"] != "strada"
+		var ws := PackedFloat32Array([-1.25, -0.7, 0.7, 1.25]) if not lane else PackedFloat32Array([-0.8, -0.4, 0.4, 0.8])
+		var cs := [verge, dirt, dirt, verge]
+		var ys := PackedFloat32Array()
+		ys.resize(pts.size() * 4)
+		for k in pts.size():
+			var a := pts[k]
+			var b := pts[mini(k + 1, pts.size() - 1)] if k < pts.size() - 1 else pts[k] + (pts[k] - pts[k - 1])
+			var na := (b - a).normalized().orthogonal()
+			var top := -INF
+			for q in 4:
+				var p := a + na * ws[q]
+				top = maxf(top, rel.h(p.x, p.y))
+			for q in 4:
+				ys[k * 4 + q] = top + 0.2
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			if rel.smooth(a.x, a.y) < 0.01 or rel.smooth(b.x, b.y) < 0.01:
+				continue
+			var na := (b - a).normalized().orthogonal()
+			for q in 3:
+				var p0 := a + na * ws[q]
+				var p1 := a + na * ws[q + 1]
+				var p2 := b + na * ws[q + 1]
+				var p3 := b + na * ws[q]
+				var v := [Vector3(p0.x, ys[k * 4 + q], p0.y), Vector3(p1.x, ys[k * 4 + q + 1], p1.y),
+					Vector3(p2.x, ys[(k + 1) * 4 + q + 1], p2.y), Vector3(p3.x, ys[(k + 1) * 4 + q], p3.y)]
+				var vc := [cs[q], cs[q + 1], cs[q + 1], cs[q]]
+				for idx in [0, 1, 2, 0, 2, 3]:
+					st.set_color(vc[idx])
+					st.set_normal(Vector3.UP)
+					st.add_vertex(v[idx])
+	return st.commit_to_arrays()
+
+## rivers: smoothed courses that widen towards the sea, drawn by the water shader in river mode — worker thread
+static func _river_arrays(cc: Campaign, rel: Relief) -> Array:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for rv in cc.rivers:
+		var path: PackedVector2Array = Relief.chaikin(rv, 3)
 		var along := 0.0
 		for k in path.size() - 1:
 			var a := path[k]
 			var b := path[k + 1]
-			var f0 := float(k) / path.size()
-			var f1 := float(k + 1) / path.size()
-			var wa := lerpf(1.0, 4.2, f0)
-			var wb := lerpf(1.0, 4.2, f1)
+			var wa := lerpf(1.0, 4.2, float(k) / path.size())
+			var wb := lerpf(1.0, 4.2, float(k + 1) / path.size())
 			var da := (b - a).normalized()
 			var db := da if k + 2 >= path.size() else (path[k + 2] - b).normalized()
 			var ra := da.orthogonal() * wa
@@ -412,307 +281,23 @@ func _river_meshes() -> void:
 			var v3: Array = []
 			for q in pa:
 				var qq: Vector2 = q
-				v3.append(Vector3(qq.x, maxf(_h(qq.x, qq.y), 0.0) + 0.35, qq.y))
+				v3.append(Vector3(qq.x, maxf(rel.h(qq.x, qq.y), 0.0) + 0.35, qq.y))
 			for idx in [0, 2, 1, 0, 3, 2]:
 				st.set_normal(Vector3.UP)
 				st.set_uv(uv[idx])
 				st.set_color(Color(1, 1, 1))
 				st.add_vertex(v3[idx])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/water.gdshader")
-	m.set_shader_parameter("river", 1.0)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world3d.add_child(mi)
-
-func _chaikin(src: PackedVector2Array, it: int) -> PackedVector2Array:
-	var p := src
-	for k in it:
-		var q := PackedVector2Array()
-		q.append(p[0])
-		for i in p.size() - 1:
-			q.append(p[i].lerp(p[i + 1], 0.25))
-			q.append(p[i].lerp(p[i + 1], 0.75))
-		q.append(p[p.size() - 1])
-		p = q
-	return p
-
-## Forests in two levels of detail: fuller trees in chunks near the camera, simple ones far away.
-## Oaks on the plains, firs on the mountains, umbrella pines and olives by the sea, cypresses near
-## the towns, poplars along the rivers.
-func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
-	var dens := Settings.trees()
-	var sp := {"oak": [], "fir": [], "pine": [], "olive": [], "cypress": [], "poplar": [], "birch": [], "chestnut": [], "willow": [], "fruit": []}
-	var step := 1.7
-	var n := int(Campaign.SIZE / step)
-	for j in n:
-		for i in n:
-			var x := (i + rng.randf()) * step
-			var y := (j + rng.randf()) * step
-			var h := _smooth(x, y)
-			if h < 0.03 or h > 0.6:
-				continue
-			if _grid_at(road_mask, x, y) > 0.55 or _near_town(Vector2(x, y), 10.0):
-				continue
-			var fm := _grid_at(farm, x, y)
-			var nv := fn.get_noise_2d(x, y)
-			var wood := nv > 0.0 or (h > 0.3 and nv > -0.3)
-			var p_tree := 0.0
-			if wood and fm < 0.45:
-				p_tree = minf(1.0, 1.3 * dens) * (1.0 if h < 0.48 else 0.45) * (1.0 - fm * 0.8)
-			elif fm > 0.3:
-				p_tree = 0.05 * dens
-			else:
-				p_tree = 0.02 * dens
-			if rng.randf() > p_tree:
-				continue
-			var p := Vector3(x, _h(x, y) - 0.15, y)
-			var r := rng.randf()
-			if h > 0.4:
-				sp["fir"].append(p)
-			elif h > 0.3:
-				sp["fir" if r < 0.5 else "oak"].append(p)
-			elif h < 0.1 and not wood:
-				sp["pine" if r < 0.55 else "olive"].append(p)
-			elif fm > 0.3:
-				# along the field edges: hedgerow trees
-				sp["cypress" if r < 0.45 else ("oak" if r < 0.75 else "fruit")].append(p)
-			elif h < 0.1:
-				sp["pine" if r < 0.45 else "oak"].append(p)
-			elif h > 0.18:
-				sp["chestnut" if r < 0.45 else ("oak" if r < 0.85 else "birch")].append(p)
-			else:
-				sp["oak" if r < 0.7 else ("chestnut" if r < 0.9 else "birch")].append(p)
-	for rv in c.rivers:
-		var path: PackedVector2Array = rv
-		for k in range(2, path.size() - 2, 2):
-			if rng.randf() > 0.55 * dens:
-				continue
-			var a := path[k]
-			var side := (path[k + 1] - a).normalized().orthogonal() * (5.5 + rng.randf() * 2.0) * (1.0 if rng.randf() < 0.5 else -1.0)
-			var q := a + side
-			if _smooth(q.x, q.y) > 0.03:
-				sp["poplar" if rng.randf() < 0.6 else "willow"].append(Vector3(q.x, _h(q.x, q.y) - 0.15, q.y))
-	# olive groves and orchards: trees in a grid on their plots
-	var done := {}
-	var fstep := 2.0
-	for j in int(Campaign.SIZE / fstep):
-		for i in int(Campaign.SIZE / fstep):
-			var x := i * fstep
-			var y := j * fstep
-			if _grid_at(farm, x, y) < 0.55:
-				continue
-			var fa := Places.field_at(Vector2(x, y))
-			if fa[0] != "orchard":
-				continue
-			var key := "%d_%d_%d" % [int(fa[1] * 1000), int(fa[2].x), int(fa[2].y)]
-			if done.has(key):
-				continue
-			done[key] = true
-			var olive := Places.hash12(fa[2] + Vector2(7.0, 3.0)) < 0.6
-			for a in 3:
-				for b in 2:
-					var q := Places.field_point(fa[1], fa[2], (a + 0.5) / 3.0, (b + 0.5) / 2.0)
-					var hh := _smooth(q.x, q.y)
-					if hh > 0.04 and hh < 0.3 and not _near_town(q, 9.0):
-						sp["olive" if olive else "fruit"].append(Vector3(q.x, _h(q.x, q.y) - 0.1, q.y))
-	var total := 0
-	for k in sp:
-		total += (sp[k] as Array).size()
-	print("mappa: %d alberi" % total)
-	var mat := Flora.material()
-	mat.set_shader_parameter("wind", 0.6)
-	var near := {"oak": Flora.oak(c.seed, 1), "fir": Flora.fir(c.seed, 1), "pine": Flora.stone_pine(c.seed, 1), "olive": Flora.olive(c.seed, 1),
-		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1),
-		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1)}
-	var far := {"oak": Flora.far("broad"), "fir": Flora.far("fir"), "pine": Flora.far("umbrella"), "olive": Flora.far("olive"),
-		"cypress": Flora.far("column"), "poplar": Flora.far("column_light"), "birch": Flora.far("broad_light"),
-		"chestnut": Flora.far("chestnut"), "willow": Flora.far("willow"), "fruit": Flora.far("fruit")}
-	for k in sp:
-		_chunked(sp[k], near[k], far[k], mat, rng, 0.55 if k in ["olive", "fruit"] else 0.85, 0.75 if k in ["olive", "fruit"] else 1.3)
-	_vineyards(farm, mat, rng)
-	_life(farm, rng)
-
-## near chunks of 150 units drawn up to 250 from the camera, far chunks of 240 units beyond that
-func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: RandomNumberGenerator, s0 := 0.85, s1 := 1.3) -> void:
-	if pts.is_empty():
-		return
-	for lvl in 2:
-		var CH := 150.0 if lvl == 0 else 240.0
-		var chunks := {}
-		for p in pts:
-			var key := Vector2i(int(p.x / CH), int(p.z / CH))
-			if not chunks.has(key):
-				chunks[key] = []
-			chunks[key].append(p)
-		var r2 := RandomNumberGenerator.new()
-		r2.seed = rng.seed
-		for key in chunks:
-			var list: Array = chunks[key]
-			var mi := Flora.scatter(world3d, near_mesh if lvl == 0 else far_mesh, list, r2, s0, s1, mat)
-			if lvl == 0:
-				mi.visibility_range_end = 200.0
-				mi.visibility_range_end_margin = 15.0
-			else:
-				mi.visibility_range_begin = 185.0
-				mi.visibility_range_begin_margin = 15.0
-
-## vineyards: rows of vines on their plots (drawn only near the camera)
-func _vineyards(farm: PackedFloat32Array, mat: Material, rng: RandomNumberGenerator) -> void:
-	var done := {}
-	var rows: Array = []
-	var fstep := 2.0
-	for j in int(Campaign.SIZE / fstep):
-		for i in int(Campaign.SIZE / fstep):
-			var x := i * fstep
-			var y := j * fstep
-			if _grid_at(farm, x, y) < 0.55:
-				continue
-			var fa := Places.field_at(Vector2(x, y))
-			if fa[0] != "vines":
-				continue
-			var key := "%d_%d_%d" % [int(fa[1] * 1000), int(fa[2].x), int(fa[2].y)]
-			if done.has(key):
-				continue
-			done[key] = true
-			for k in 9:
-				var a := Places.field_point(fa[1], fa[2], (k + 0.5) / 9.0, 0.08)
-				var b := Places.field_point(fa[1], fa[2], (k + 0.5) / 9.0, 0.92)
-				var m := (a + b) * 0.5
-				var hh := _smooth(m.x, m.y)
-				if hh < 0.04 or hh > 0.3 or _near_town(m, 9.0):
-					continue
-				rows.append([Vector3(m.x, _h(m.x, m.y) - 0.05, m.y), a.distance_to(b), atan2(b.x - a.x, b.y - a.y)])
-	if rows.is_empty():
-		return
-	var mesh := Flora.vine_row(c.seed)
-	var CH := 120.0
-	var chunks := {}
-	for r in rows:
-		var p: Vector3 = r[0]
-		var key := Vector2i(int(p.x / CH), int(p.z / CH))
-		if not chunks.has(key):
-			chunks[key] = []
-		chunks[key].append(r)
-	for key in chunks:
-		var list: Array = chunks[key]
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.use_custom_data = true
-		m.use_colors = true
-		m.mesh = mesh
-		m.instance_count = list.size()
-		for k in list.size():
-			var r: Array = list[k]
-			var b := Basis(Vector3.UP, r[2]).scaled(Vector3(0.9, 0.7, r[1]))
-			m.set_instance_transform(k, Transform3D(b, r[0]))
-			m.set_instance_custom_data(k, Color(rng.randf() * 0.3, rng.randf(), rng.randf(), 1))
-			m.set_instance_color(k, Color.WHITE)
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = m
-		mi.material_override = mat
-		mi.visibility_range_end = 170.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		world3d.add_child(mi)
-	print("mappa: %d filari di vite" % rows.size())
-
-## life in the countryside: peasants at work in the fields, flocks of sheep, cows by the farms
-func _life(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
-	var men: Array = []
-	var sheep: Array = []
-	var cows: Array = []
-	var homes: Array = []
-	for sv in c.sites:
-		if sv["kind"] == "villaggio":
-			homes.append(Vector2(sv["x"], sv["y"]))
-	for t in c.towns:
-		homes.append(Vector2(t["x"], t["y"]))
-	for hp in homes:
-		# a few peasants in the nearby plots
-		for k in 4:
-			var p: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(12.0, 26.0)
-			var fa := Places.field_at(p)
-			if _grid_at(farm, p.x, p.y) > 0.5 and fa[0] in ["wheat", "plough", "young"] and _smooth(p.x, p.y) > 0.04:
-				men.append([p, rng.randf() * TAU])
-		# a flock on the grass beyond the fields, with its shepherd
-		if rng.randf() < 0.7:
-			var fp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(26.0, 40.0)
-			var fh := _smooth(fp.x, fp.y)
-			if fh > 0.05 and fh < 0.4:
-				for k in rng.randi_range(7, 14):
-					sheep.append([fp + Vector2(rng.randf_range(-3.5, 3.5), rng.randf_range(-3.5, 3.5)), rng.randf() * TAU])
-				men.append([fp + Vector2(4.0, 0.0), rng.randf() * TAU])
-		if rng.randf() < 0.6:
-			var cp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(14.0, 22.0)
-			if _smooth(cp.x, cp.y) > 0.05:
-				for k in rng.randi_range(2, 4):
-					cows.append([cp + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)), rng.randf() * TAU])
-	var mat := _vc_mat()
-	for pair in [[MeshKit.tint(Figures.soldier("peasant"), Color(0.55, 0.45, 0.3)), men, 1.1], [Figures.sheep(), sheep, 0.9], [Figures.cow(), cows, 1.0]]:
-		var list: Array = pair[1]
-		if list.is_empty():
-			continue
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = pair[0]
-		m.instance_count = list.size()
-		for k in list.size():
-			var p: Vector2 = list[k][0]
-			var sc: float = pair[2] * rng.randf_range(0.9, 1.1)
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, list[k][1]).scaled(Vector3(sc, sc, sc)), Vector3(p.x, _h(p.x, p.y), p.y)))
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = m
-		mi.material_override = mat
-		mi.visibility_range_end = 160.0
-		world3d.add_child(mi)
-
-## farmhouses and haystacks scattered in the fields
-func _farms(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
-	var houses: Array = []
-	var stacks: Array = []
-	for k in 2600:
-		var x := rng.randf_range(10, Campaign.SIZE - 10)
-		var y := rng.randf_range(10, Campaign.SIZE - 10)
-		var fm := _grid_at(farm, x, y)
-		if fm < 0.45 or _near_town(Vector2(x, y), 12.0) or _smooth(x, y) < 0.04:
-			continue
-		if rng.randf() < 0.05:
-			houses.append(Vector3(x, _h(x, y), y))
-		elif rng.randf() < 0.06:
-			stacks.append(Vector3(x, _h(x, y), y))
-	# built at 1/0.6 scale inside a node scaled 0.6, to match the houses of the towns
-	var K := 1.0 / 0.6
-	var st := Arch.begin()
-	for p in houses:
-		var q: Vector3 = p * K
-		Arch.farmhouse(st, q + Vector3(0, -0.3, 0), rng.randf() * TAU, rng)
-		if rng.randf() < 0.5:
-			var bx := q.x + rng.randf_range(4.0, 5.0)
-			var bz := q.z + rng.randf_range(-3.0, 3.0)
-			Arch.barn(st, Vector3(bx, _h(bx / K, bz / K) * K - 0.2, bz), rng.randf() * TAU)
-	for p in stacks:
-		var q2: Vector3 = p * K
-		Arch.cylinder(st, q2, 0.7, 0.8, 7, Color(0.82, 0.7, 0.38), Arch.STRAW)
-		Arch.cone(st, q2 + Vector3(0, 0.8, 0), 0.75, 1.0, 7, Color(0.84, 0.72, 0.4), Arch.STRAW)
-	if houses.is_empty() and stacks.is_empty():
-		return
-	if arch_mat == null:
-		arch_mat = Arch.material()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = arch_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.scale = Vector3.ONE * 0.6
-	world3d.add_child(mi)
+	return st.commit_to_arrays()
 
 var overlay: MeshInstance3D
 var world_env: WorldEnvironment
 var overlay_sig := ""
 
 ## realms painted on the land: a light wash of each realm's colour, stronger on the borders
+## (the nearest town of every cell is worked out once, in a worker thread: Relief.build_owner)
 func _realm_overlay() -> void:
+	if not owner_ready:
+		return
 	var sig := ""
 	for t in c.towns:
 		sig += str(t["f"]).substr(0, 2)
@@ -721,25 +306,13 @@ func _realm_overlay() -> void:
 	overlay_sig = sig
 	if overlay:
 		overlay.queue_free()
-	var G := 180
+	var G := Relief.OWN_G - 1
 	var step := Campaign.SIZE / G
-	var own := []
+	var own := PackedStringArray()
 	own.resize((G + 1) * (G + 1))
-	for j in G + 1:
-		for i in G + 1:
-			var x := i * step
-			var y := j * step
-			if c.height(x, y) <= 0.02:
-				own[j * (G + 1) + i] = ""
-				continue
-			var best := ""
-			var bd := 1e9
-			for t in c.towns:
-				var d := Vector2(t["x"], t["y"]).distance_squared_to(Vector2(x, y))
-				if d < bd:
-					bd = d
-					best = t["f"]
-			own[j * (G + 1) + i] = best if bd < 110.0 * 110.0 else ""
+	for k in own.size():
+		var ti: int = relief.owner[k]
+		own[k] = "" if ti < 0 else str(c.towns[ti]["f"])
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for j in G:
@@ -763,7 +336,7 @@ func _realm_overlay() -> void:
 			for cc in corners:
 				var x: float = cc.x * step
 				var y: float = cc.y * step
-				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 1.2, y))
+				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 1.4, y))
 			for idx in [0, 2, 1, 0, 3, 2]:
 				st.set_color(col)
 				st.add_vertex(v3[idx])
@@ -785,7 +358,7 @@ func _near_road(p: Vector2, roads: Array, w: float) -> bool:
 			return true
 	return false
 
-func _near_town(p: Vector2, r: float) -> bool:
+func _near_town_old(p: Vector2, r: float) -> bool:
 	for t in c.towns:
 		if Vector2(t["x"], t["y"]).distance_to(p) < r:
 			return true
@@ -794,59 +367,72 @@ func _near_town(p: Vector2, r: float) -> bool:
 func _vc_mat() -> StandardMaterial3D:
 	return MeshKit.material(true, 0.07)
 
-var arch_mat: ShaderMaterial
-
 ## the ground under a place, in the place's own units (so houses follow the slope)
 func _ground_fn(n: Node3D) -> Callable:
 	var o := n.position
 	var sc := n.scale.x
-	return func(x: float, z: float) -> float: return (_h(o.x + x * sc, o.z + z * sc) - o.y) / sc
+	var rel := relief
+	return func(x: float, z: float) -> float: return (rel.h(o.x + x * sc, o.z + z * sc) - o.y) / sc
 
-## a place drawn twice: full detail near the camera, a lighter version far away
-func _two_lods(n: Node3D, near: ArrayMesh, far: ArrayMesh) -> void:
-	if arch_mat == null:
-		arch_mat = Arch.material()
-	var a := MeshInstance3D.new()
-	a.mesh = near
-	a.material_override = arch_mat
-	var r := 120.0 if Settings.quality == 0 else 200.0
-	a.visibility_range_end = r
-	a.visibility_range_end_margin = 15.0
-	n.add_child(a)
-	var b := MeshInstance3D.new()
-	b.mesh = far
-	b.material_override = arch_mat
-	b.visibility_range_begin = r - 15.0
-	b.visibility_range_begin_margin = 15.0
-	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	n.add_child(b)
-
-func _town_meshes(n: Node3D, t: Dictionary) -> void:
-	for ch in n.get_children():
-		ch.queue_free()
+func _town_build(n: Node3D, t: Dictionary) -> Callable:
 	var col := DB.faction_color(t["f"])
 	var g := _ground_fn(n)
 	var seed := int(t["id"]) * 31 + 7 + c.seed
 	if t.get("kind", "town") == "castle":
-		_two_lods(n, Places.castle(seed, col, g, 0), Places.castle(seed, col, g, 1))
-		return
+		return func(): return [Places.castle(seed, col, g, 0), Places.castle(seed, col, g, 1)]
 	var cap := t.has("capital")
 	var size := 1.15 if cap else clampf(0.85 + 0.15 * float(t.get("prosper", 1.0)), 0.9, 1.08)
-	_two_lods(n, Places.town(seed, col, cap, size, g, 0), Places.town(seed, col, cap, size, g, 1))
+	return func(): return [Places.town(seed, col, cap, size, g, 0), Places.town(seed, col, cap, size, g, 1)]
+
+func _town_meshes(n: Node3D, t: Dictionary) -> void:
+	var tid := int(t["id"])
+	if town_places.has(tid):
+		tiles.rebuild(town_places[tid], _town_build(n, t))
+	else:
+		town_places[tid] = tiles.add_place(n, _town_build(n, t))
 
 func _site_meshes(n: Node3D, st: Dictionary) -> void:
 	var g := _ground_fn(n)
 	var seed := int(st["id"]) * 17 + 3 + c.seed
-	match st["kind"]:
+	var kind: String = st["kind"]
+	var lair: bool = st.get("lair", false)
+	var build: Callable
+	match kind:
 		"villaggio":
-			_two_lods(n, Places.village(seed, g, 0), Places.village(seed, g, 1))
+			build = func(): return [Places.village(seed, g, 0), Places.village(seed, g, 1)]
 		"monastero":
-			_two_lods(n, Places.abbey(seed, g, 0), Places.abbey(seed, g, 1))
+			build = func(): return [Places.abbey(seed, g, 0), Places.abbey(seed, g, 1)]
 		"locanda":
-			_two_lods(n, Places.inn(seed, g, 0), Places.inn(seed, g, 1))
+			build = func(): return [Places.inn(seed, g, 0), Places.inn(seed, g, 1)]
+		"rovina":
+			build = func(): return [Places.ruin(seed, g, lair, 0), Places.ruin(seed, g, lair, 1)]
 		_:
-			var lair: bool = st.get("lair", false)
-			_two_lods(n, Places.ruin(seed, g, lair, 0), Places.ruin(seed, g, lair, 1))
+			build = func(): return [Places.work(kind, seed, g, 0), Places.work(kind, seed, g, 1)]
+	tiles.add_place(n, build)
+
+## a ship at the pier of every port, on the side where the sea is
+func _ports() -> void:
+	for t in Strade.ports(c):
+		var best := Vector2.ZERO
+		var bh := 1.0
+		for k in 24:
+			var a := TAU * k / 24.0
+			var p := Vector2(t["x"], t["y"]) + Vector2.from_angle(a) * 15.0
+			var h := c.height(p.x, p.y)
+			if h < bh:
+				bh = h
+				best = p
+		if bh > 0.0:
+			continue
+		var n := Node3D.new()
+		var dir := (best - Vector2(t["x"], t["y"])).normalized()
+		var shore := Vector2(t["x"], t["y"]) + dir * 9.0
+		n.position = Vector3(shore.x, 0.4, shore.y)
+		n.rotation.y = atan2(dir.x, dir.y) + PI
+		world3d.add_child(n)
+		var col := DB.faction_color(t["f"])
+		var seed := int(t["id"]) + c.seed
+		tiles.add_place(n, func(): return [Places.port(seed, col), Places.port(seed, col)])
 
 var clouds: Array = []
 
@@ -972,6 +558,8 @@ func _process(delta: float) -> void:
 		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0)
 	if overlay:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
+	if tiles:
+		tiles.update(Vector2(pivot.x, pivot.z))
 	if Engine.get_process_frames() % 120 == 0:
 		_realm_overlay()
 		_season_look()
@@ -1085,10 +673,11 @@ func _nav() -> void:
 			promo += 1
 	var items := [["person", "Personaggio", "personaggio", str(perks) if perks > 0 else ""], ["bag", "Inventario", "inventario", ""],
 		["people", "Truppe", "truppe", str(promo) if promo > 0 else ""], ["scroll", "Missioni", "missioni", str(c.quests.size()) if c.quests.size() > 0 else ""],
+		["coin", "Mercante", "mercante", str(Commercio.taken_orders(c).size()) if not Commercio.taken_orders(c).is_empty() else ""],
 		["flag", "Clan", "clan", ""], ["castle", "Regno", "regno", ""], ["book", "Enciclopedia", "enciclopedia", ""]]
 	for it in items:
 		var key: String = it[2]
-		nav_box.add_child(UI.tile(it[0], L.t(it[1]), func(): open_book(key), 112, 82, it[3]))
+		nav_box.add_child(UI.tile(it[0], L.t(it[1]), func(): open_book(key), 104, 82, it[3]))
 
 func _time(k: String) -> void:
 	match k:
@@ -1140,6 +729,16 @@ func go_to_town(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
 	c.move_to(t["x"], t["y"] + 4.0)
 	goal_town = tid
+	follow = true
+	paused = false
+	_time_marks()
+
+func go_to_site(sid: int) -> void:
+	_close()
+	var st: Dictionary = c.sites[sid]
+	c.move_to(st["x"], st["y"] + 3.0)
+	goal_site = sid
+	goal_town = -1
 	follow = true
 	paused = false
 	_time_marks()
@@ -1241,9 +840,9 @@ func _on_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist * 0.9, 40, 700)
+			dist = clampf(dist * 0.9, 40, 1400)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist * 1.1, 40, 700)
+			dist = clampf(dist * 1.1, 40, 1400)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -1266,7 +865,7 @@ func _on_input(e: InputEvent) -> void:
 			var v := touches.values()
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
-				dist = clampf(dist * pinch0 / maxf(10, d), 40, 700)
+				dist = clampf(dist * pinch0 / maxf(10, d), 40, 1400)
 			pinch0 = d
 			dragging = true
 			return
@@ -1418,7 +1017,8 @@ func _say(t: String) -> void:
 		Sfx.play("drum", 0.4)
 
 const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Notabili", "condotta": "Condotta",
-	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti"}
+	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti",
+	"gilda": "Gilda dei mercanti", "banco": "Banco", "porto": "Porto", "magazzino": "Magazzino"}
 const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odore di cuoio e di ferro battuto.",
 	"Bandiere sulle torri, carri alle porte, e la guardia che vi squadra dall'alto.",
 	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
@@ -1551,6 +1151,9 @@ func _town_menu(tid: int) -> void:
 			_close())
 		return
 	Mondo.progress(c, "town", tid)
+	if Eventi.plague_at(c, t) and int(t.get("pl_day", -1)) != c.day():
+		t["pl_day"] = c.day()
+		_toast(L.t(Eventi.on_enter(c, t)))
 	v.add_child(UI.wrap(L.t(TOWN_LINES[(tid + c.day() / 5) % TOWN_LINES.size()]), 17, UI.PARCH))
 	if Regno.feast_here(c, tid):
 		_entry(v, "crown", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
@@ -1574,6 +1177,7 @@ func _town_menu(tid: int) -> void:
 	if not castle:
 		_entry(v, "shield", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Allenamento con i campioni del posto"), func(): _open_town(tid, "torneo"))
 		_entry(v, "anvil", L.t("Botteghe"), L.t("Comprane una: rende ogni giorno"), func(): _open_town(tid, "bottega"))
+	TradeUI.town_entries(self, v, tid)
 	_entry(v, "hourglass", L.t("Aspetta qui un giorno"), L.t("Riposo per gli uomini; arrivano nuovi volontari e nuove merci"), func():
 		c.advance(24.0)
 		c.morale = minf(100.0, c.morale + 3.0)
@@ -1589,6 +1193,10 @@ func _open_town(tid: int, tab := "menu") -> void:
 		return
 	var own: bool = t["f"] == "player"
 	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 780)
+	if TradeUI.handles(tab):
+		TradeUI.page(self, v, tid, tab)
+		v.add_child(UI.primary(L.t("Indietro"), func(): _open_town(tid, "menu")))
+		return
 	match tab:
 		"rocca":
 			v.add_child(UI.wrap(L.t("Il castellano vi riceve nella sala grande. Chi governa qui decide condotte e incarichi."), 19))
@@ -1823,6 +1431,10 @@ func _open_town(tid: int, tab := "menu") -> void:
 func _open_site(sid: int) -> void:
 	var st: Dictionary = c.sites[sid]
 	var v := _modal(L.t(st["name"]), 680)
+	if Commercio.is_work(st):
+		TradeUI.site(self, v, sid)
+		v.add_child(UI.button(L.t("Riparti"), _close))
+		return
 	match st["kind"]:
 		"villaggio":
 			Borghi.ensure_village(c, st)

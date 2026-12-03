@@ -46,13 +46,15 @@ func _ready() -> void:
 	# the places of the campaign map, side by side on flat ground at z = 60
 	var am := Arch.material()
 	var flat := func(_x: float, _z: float) -> float: return 0.0
+	Places.prepare()
 	var places := [Places.town(3, Color(0.2, 0.35, 0.8), true, 1.15, flat), Places.town(4, Color(0.7, 0.2, 0.15), false, 1.0, flat),
-		Places.castle(5, Color(0.2, 0.5, 0.3), flat), Places.village(6, flat), Places.abbey(7, flat), Places.inn(8, flat), Places.ruin(9, flat, true)]
+		Places.castle(5, Color(0.2, 0.5, 0.3), flat), Places.village(6, flat), Places.abbey(7, flat), Places.inn(8, flat), Places.ruin(9, flat, true),
+		Places.work("miniera", 1, flat), Places.work("cava", 2, flat), Places.work("saline", 3, flat), Places.work("segheria", 4, flat), Places.work("mulino", 5, flat), Places.port(6, Color(0.7, 0.2, 0.15))]
 	for k in places.size():
 		var mi := MeshInstance3D.new()
-		mi.mesh = places[k]
+		mi.mesh = Places.mesh(places[k])
 		mi.material_override = am
-		mi.position = Vector3(-60.0 + k * 22.0, 0, 60.0)
+		mi.position = Vector3(-60.0 + k * 22.0, 0, 60.0) if k < 7 else Vector3(-60.0 + (k - 7) * 14.0, 0, 120.0)
 		add_child(mi)
 	var pmat := MeshKit.material(false)
 	var pkinds := ["player", "lord", "villagers", "caravan", "bandits"]
@@ -96,4 +98,8 @@ func _process(_d: float) -> void:
 		cam.look_at(Vector3(1, 1, 90))
 	if frame == 140:
 		get_viewport().get_texture().get_image().save_png(out + "/parties.png")
+		cam.position = Vector3(-22, 14, 140)
+		cam.look_at(Vector3(-24, 0, 120))
+	if frame == 160:
+		get_viewport().get_texture().get_image().save_png(out + "/works.png")
 		get_tree().quit()

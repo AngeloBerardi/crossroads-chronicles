@@ -429,6 +429,17 @@ static func append_mesh(st: SurfaceTool, src: ArrayMesh, xf: Transform3D) -> voi
 	for k in order:
 		_v(st, xf * vs[k], (xf.basis * ns[k]).normalized(), cs[k], PLAIN, Color(0, 0, 1, 1))
 
+## arrays of another mesh copied in with a transform (colours kept, plain surface)
+static func append_arrays(st: SurfaceTool, arr: Array, xf: Transform3D) -> void:
+	if arr.is_empty():
+		return
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var order: Array = Array(arr[Mesh.ARRAY_INDEX]) if arr[Mesh.ARRAY_INDEX] != null else range(vs.size())
+	for k in order:
+		_v(st, xf * vs[k], (xf.basis * ns[k]).normalized(), cs[k], PLAIN, Color(0, 0, 1, 1))
+
 static func commit(st: SurfaceTool, mat: Material = null) -> ArrayMesh:
 	var m := st.commit()
 	if mat:

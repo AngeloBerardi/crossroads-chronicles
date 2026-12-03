@@ -4,6 +4,21 @@ extends RefCounted
 ## ruins and bandit lairs. Each comes in two versions: `lod` 0 with every detail, 1 for far away.
 ## `ground` (Callable x, z -> y, local units) lets houses sit on the slope instead of floating.
 
+static var cart_arr: Array = []
+
+## call once on the main thread before building places in worker threads
+static func prepare() -> void:
+	if cart_arr.is_empty():
+		cart_arr = MeshKit.tint(MeshKit.cart(), Color(0.55, 0.34, 0.22)).surface_get_arrays(0)
+
+## arrays from the builders (made in worker threads) into a mesh, on the main thread
+static func mesh(arr: Array) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null or (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+		return m
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return m
+
 static func _y(ground: Callable, x: float, z: float) -> float:
 	return ground.call(x, z)
 
@@ -12,7 +27,7 @@ static func _at(ground: Callable, x: float, z: float) -> Vector3:
 
 ## a walled town: ring of walls with towers and gates, streets to a square with the town hall and a
 ## church (a domed cathedral in a capital), houses packed inside, a suburb outside the gates
-static func town(seed: int, banner: Color, capital: bool, size: float, ground: Callable, lod := 0) -> ArrayMesh:
+static func town(seed: int, banner: Color, capital: bool, size: float, ground: Callable, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -112,7 +127,7 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 	for k in [2, n / 2 + 2]:
 		var bp: Vector2 = ring[k % n]
 		Arch.flag(st, _at(ground, bp.x, bp.y) + Vector3(0, 3.0, 0), 0.6, banner)
-	return st.commit()
+	return st.commit_to_arrays()
 
 static func _simple_house(st: SurfaceTool, c: Vector3, rot: float, floors: int, rng: RandomNumberGenerator) -> void:
 	var b := Basis(Vector3.UP, rot)
@@ -123,7 +138,7 @@ static func _simple_house(st: SurfaceTool, c: Vector3, rot: float, floors: int, 
 
 ## a castle on its rise: curtain wall with corner towers, a tall keep, a gatehouse, the lord's hall,
 ## and a hamlet below the walls
-static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> ArrayMesh:
+static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -162,10 +177,10 @@ static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> Arra
 			var d := R + rng.randf_range(2.6, 5.0)
 			var p := Vector2(cos(t), sin(t)) * d
 			Arch.house(st, _at(ground, p.x, p.y) + Vector3(0, -0.15, 0), -t + PI * 0.5, rng.randf_range(1.4, 1.8), 1.3, 1, rng)
-	return st.commit()
+	return st.commit_to_arrays()
 
 ## a village: farmhouses with dovecotes, barns, a small church, a well, fences, haystacks
-static func village(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
+static func village(seed: int, ground: Callable, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -195,10 +210,10 @@ static func village(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
 			var c := _at(ground, p.x, p.y)
 			Arch.cylinder(st, c, 0.55, 0.6, 8, Color(0.82, 0.7, 0.38), Arch.STRAW)
 			Arch.cone(st, c + Vector3(0, 0.6, 0), 0.6, 0.8, 8, Color(0.84, 0.72, 0.4), Arch.STRAW)
-	return st.commit()
+	return st.commit_to_arrays()
 
 ## an abbey: church with bell tower, the cloister around a garden, the monks' wing, a walled orchard
-static func abbey(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
+static func abbey(seed: int, ground: Callable, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -229,10 +244,10 @@ static func abbey(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
 			Arch.block(st, (a + e) * 0.5 + Vector3(0, -0.3, 0), Vector3(4.4, 1.0, 0.3), b2, Arch.C_STONE_D, Arch.RUBBLE, Arch.RUBBLE)
 		for k in 5:
 			Arch.block(st, g + Vector3(-1.6 + k * 0.8, -0.1, 0), Vector3(0.4, 0.2, 3.4), Basis.IDENTITY, Color(0.36, 0.28, 0.18) if k % 2 == 0 else Color(0.3, 0.46, 0.18), Arch.PLAIN, Arch.PLAIN)
-	return st.commit()
+	return st.commit_to_arrays()
 
 ## a coaching inn: the inn with a sign, a stable, a walled yard with a cart, a well
-static func inn(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
+static func inn(seed: int, ground: Callable, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -249,11 +264,11 @@ static func inn(seed: int, ground: Callable, lod := 0) -> ArrayMesh:
 			var a := Vector3(1.4, y, 0.4) + b * Vector3(-2.6, 0, 2.6)
 			var e := Vector3(1.4, y, 0.4) + b * Vector3(2.6, 0, 2.6)
 			Arch.block(st, (a + e) * 0.5 + Vector3(0, -0.3, 0), Vector3(5.2, 1.1, 0.3), b, Arch.C_STONE_D, Arch.RUBBLE, Arch.RUBBLE)
-		Arch.append_mesh(st, MeshKit.tint(MeshKit.cart(), Color(0.55, 0.34, 0.22)), Transform3D(Basis(Vector3.UP, 0.6).scaled(Vector3.ONE * 0.7), Vector3(2.6, y, -1.6)))
-	return st.commit()
+		Arch.append_arrays(st, cart_arr, Transform3D(Basis(Vector3.UP, 0.6).scaled(Vector3.ONE * 0.7), Vector3(2.6, y, -1.6)))
+	return st.commit_to_arrays()
 
 ## a ruin: a broken tower, fallen walls in a ring, rubble, a toppled column
-static func ruin(seed: int, ground: Callable, lair: bool, lod := 0) -> ArrayMesh:
+static func ruin(seed: int, ground: Callable, lair: bool, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
@@ -274,7 +289,106 @@ static func ruin(seed: int, ground: Callable, lair: bool, lod := 0) -> ArrayMesh
 		Arch.tent(st, Vector3(-1.6, y - 0.1, 1.0), 0.5, Color(0.5, 0.42, 0.3))
 		Arch.tent(st, Vector3(1.8, y - 0.1, 1.6), -0.7, Color(0.42, 0.38, 0.3))
 		Arch.campfire(st, Vector3(0.2, y - 0.05, 1.6))
-	return st.commit()
+	return st.commit_to_arrays()
+
+## places of work: a mine in the rock, a marble quarry, salt pans, a sawmill, a water mill
+static func work(kind: String, seed: int, ground: Callable, lod := 0) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var st := Arch.begin()
+	var y := _y(ground, 0, 0)
+	match kind:
+		"miniera":
+			# the mouth of the gallery in a rock face, timber frame, spoil heap, carts on rails, a shed
+			Arch.block(st, Vector3(0, y - 0.5, -2.2), Vector3(5.0, 3.6, 2.4), Basis.IDENTITY, Color(0.5, 0.47, 0.42), Arch.RUBBLE, Arch.RUBBLE)
+			Arch.block(st, Vector3(0, y - 0.2, -0.98), Vector3(1.4, 1.7, 0.05), Basis.IDENTITY, Color(0.05, 0.04, 0.04), Arch.DARK)
+			for sx in [-0.75, 0.75]:
+				Arch.block(st, Vector3(sx, y - 0.2, -0.9), Vector3(0.2, 1.9, 0.2), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+			Arch.block(st, Vector3(0, y + 1.6, -0.9), Vector3(1.9, 0.22, 0.24), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+			Arch.cone(st, Vector3(2.6, y - 0.3, 1.2), 1.8, 1.4, 8, Color(0.42, 0.38, 0.34), Arch.RUBBLE)
+			if lod == 0:
+				for k in 2:
+					Arch.block(st, Vector3(-0.2 + k * 0.4, y - 0.05, 0.4 + k * 1.2), Vector3(0.06, 0.04, 1.3), Basis.IDENTITY, Color(0.3, 0.3, 0.32), Arch.PLAIN)
+				Arch.block(st, Vector3(0, y + 0.1, 1.2), Vector3(0.7, 0.5, 0.9), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.WOOD, Color(0.36, 0.3, 0.26))
+			Arch.block(st, Vector3(-2.8, y - 0.1, 1.0), Vector3(2.2, 1.6, 1.8), Basis.IDENTITY, Arch.C_WOOD.lightened(0.05), Arch.WOOD)
+			Arch.gable(st, Vector3(-2.8, y + 1.5, 1.0), 2.2, 1.8, 0.7, Basis.IDENTITY, Arch.C_ROOF.darkened(0.1), Arch.C_WOOD, Arch.WOOD)
+		"cava":
+			# white terraces cut into the hill, blocks waiting, a wooden crane
+			for k in 4:
+				Arch.block(st, Vector3(0, y - 0.6 + k * 0.9, -1.0 - k * 1.1), Vector3(6.0 - k * 0.8, 0.95, 2.4), Basis.IDENTITY, Color(0.9, 0.88, 0.84), Arch.STONE, Arch.STONE)
+			for k in 5 if lod == 0 else 2:
+				Arch.block(st, Vector3(rng.randf_range(-2.5, 2.5), y - 0.05, rng.randf_range(1.0, 3.0)), Vector3(0.8, 0.6, 0.6), Basis(Vector3.UP, rng.randf()), Color(0.92, 0.9, 0.86), Arch.STONE, Arch.STONE)
+			Arch.block(st, Vector3(2.6, y - 0.1, 1.2), Vector3(0.22, 3.6, 0.22), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+			Arch.block(st, Vector3(1.8, y + 3.3, 1.2), Vector3(2.0, 0.16, 0.16), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+		"saline":
+			# a grid of shallow pans, white heaps of salt, a low warehouse
+			for i in 4:
+				for j in 3:
+					var p := Vector3(-3.0 + i * 2.0, y - 0.05, -2.0 + j * 2.0)
+					Arch.block(st, p + Vector3(0, -0.1, 0), Vector3(1.9, 0.18, 1.9), Basis.IDENTITY, Color(0.55, 0.5, 0.42), Arch.PLAIN)
+					Arch.block(st, p + Vector3(0, -0.02, 0), Vector3(1.6, 0.12, 1.6), Basis.IDENTITY, Color(0.62, 0.74, 0.78) if (i + j) % 2 == 0 else Color(0.86, 0.86, 0.84), Arch.PLAIN)
+			for k in 3:
+				Arch.cone(st, Vector3(-2.5 + k * 1.6, y - 0.05, 4.0), 0.7, 0.8, 8, Color(0.96, 0.96, 0.94), Arch.PLAIN)
+			Arch.block(st, Vector3(4.6, y - 0.2, 0), Vector3(1.6, 1.6, 4.0), Basis.IDENTITY, Arch.PLASTERS[1], Arch.PLASTER)
+			Arch.gable(st, Vector3(4.6, y + 1.4, 0), 4.0, 1.6, 0.6, Basis(Vector3.UP, PI * 0.5), Arch.C_ROOF, Arch.PLASTERS[1])
+		"segheria":
+			# a mill house by the stream with its wheel, stacks of logs and planks
+			Arch.block(st, Vector3(0, y - 0.3, 0), Vector3(3.2, 2.4, 2.4), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+			Arch.gable(st, Vector3(0, y + 2.1, 0), 3.2, 2.4, 1.0, Basis.IDENTITY, Arch.C_ROOF.darkened(0.15), Arch.C_WOOD, Arch.WOOD)
+			Arch.cylinder(st, Vector3(1.7, y + 0.8, 0), 1.0, 0.3, 10 if lod == 0 else 6, Arch.C_WOOD.darkened(0.2), Arch.WOOD)
+			for k in 3 if lod == 0 else 1:
+				for q in 3:
+					Arch.cylinder(st, Vector3(-3.0 + q * 0.5, y + 0.25 + k * 0.45, 1.8), 0.22, 0.02, 6, Arch.C_WOOD, Arch.PLAIN)
+					Arch.block(st, Vector3(-2.5, y + 0.25 + k * 0.45 - 0.22, 1.8), Vector3(1.8, 0.44, 0.05), Basis.IDENTITY, Arch.C_WOOD.darkened(0.1), Arch.WOOD)
+		_:
+			# a water mill: stone house, a big wheel, the millrace
+			Arch.block(st, Vector3(0, y - 0.4, 0), Vector3(3.0, 3.0, 2.6), Basis.IDENTITY, Arch.C_STONE, Arch.STONE)
+			Arch.hip(st, Vector3(0, y + 2.6, 0), 3.0, 2.6, 0.9, Basis.IDENTITY, Arch.C_ROOF)
+			for k in (8 if lod == 0 else 4):
+				var t := TAU * k / (8.0 if lod == 0 else 4.0)
+				Arch.block(st, Vector3(1.75, y + 1.0 + sin(t) * 1.1, cos(t) * 1.1), Vector3(0.3, 0.12, 0.5), Basis(Vector3.RIGHT, -t), Arch.C_WOOD, Arch.WOOD)
+			Arch.cylinder(st, Vector3(1.75, y + 1.0, 0), 0.18, 0.02, 6, Color(0.2, 0.18, 0.16), Arch.PLAIN)
+			Arch.block(st, Vector3(2.4, y - 0.3, 0), Vector3(1.0, 0.3, 4.0), Basis.IDENTITY, Color(0.3, 0.45, 0.55), Arch.PLAIN)
+			Arch.block(st, Vector3(-2.2, y - 0.2, 1.2), Vector3(1.4, 1.2, 1.4), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD)
+	return st.commit_to_arrays()
+
+## a merchant ship at the pier of a port: hull, deck, mast with a furled sail, a pier of planks
+static func port(seed: int, banner: Color) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var st := Arch.begin()
+	for k in 6:
+		Arch.block(st, Vector3(0, -0.6, -1.0 - k * 1.2), Vector3(1.4, 0.9, 1.15), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.WOOD)
+	for k in 3:
+		Arch.block(st, Vector3(0.75, -1.4, -1.6 - k * 2.4), Vector3(0.18, 1.6, 0.18), Basis.IDENTITY, Arch.C_WOOD.darkened(0.2), Arch.WOOD)
+	var hull := Color(0.4, 0.27, 0.18)
+	var sx := 2.6
+	Arch.block(st, Vector3(sx, -0.9, -4.0), Vector3(1.8, 1.2, 6.0), Basis.IDENTITY, hull, Arch.WOOD, Arch.WOOD, hull.lightened(0.1))
+	Arch.block(st, Vector3(sx, -0.6, -7.4), Vector3(1.2, 0.9, 1.2), Basis(Vector3.UP, PI * 0.25), hull, Arch.WOOD, Arch.WOOD)
+	Arch.block(st, Vector3(sx, 0.3, -1.6), Vector3(1.6, 0.8, 1.4), Basis.IDENTITY, hull.lightened(0.05), Arch.WOOD, Arch.WOOD)
+	Arch.block(st, Vector3(sx, 0.3, -4.2), Vector3(0.16, 5.5, 0.16), Basis.IDENTITY, Arch.C_WOOD, Arch.PLAIN)
+	Arch.block(st, Vector3(sx, 4.6, -4.2), Vector3(3.6, 0.12, 0.12), Basis.IDENTITY, Arch.C_WOOD, Arch.PLAIN)
+	Arch.block(st, Vector3(sx, 4.1, -4.2), Vector3(3.2, 0.5, 0.3), Basis.IDENTITY, Color(0.9, 0.86, 0.74), Arch.PLAIN)
+	Arch.flag(st, Vector3(sx, 5.8, -4.2), 0.6, banner)
+	for k in 3:
+		Arch.block(st, Vector3(-0.2 + rng.randf() * 0.4, 0.0, -1.5 - k * 0.9), Vector3(0.5, 0.45, 0.5), Basis(Vector3.UP, rng.randf()), Arch.C_WOOD.lightened(0.1), Arch.WOOD, Arch.WOOD)
+	return st.commit_to_arrays()
+
+## stone bridges where the roads cross the rivers (one mesh for all)
+static func bridges(list: Array, ground: Callable) -> Array:
+	var st := Arch.begin()
+	for b in list:
+		var p: Vector2 = b["p"]
+		var d: Vector2 = b["dir"]
+		var w := float(b["w"]) * 2.0 + 3.0
+		var y := maxf(float(ground.call(p.x, p.y)), 0.0) + 0.5
+		var rot := atan2(-d.y, d.x)
+		var bs := Basis(Vector3.UP, rot)
+		Arch.block(st, Vector3(p.x, y - 0.4, p.y), Vector3(w, 0.7, 2.0), bs, Arch.C_STONE, Arch.STONE, Arch.COBBLE, Color(0.62, 0.58, 0.5))
+		for sx in [-1.0, 1.0]:
+			Arch.block(st, Vector3(p.x, y + 0.3, p.y) + bs * Vector3(0, 0, sx * 0.9), Vector3(w, 0.4, 0.2), bs, Arch.C_STONE.darkened(0.05), Arch.STONE, Arch.STONE)
+		Arch.block(st, Vector3(p.x, y - 1.6, p.y), Vector3(0.9, 1.3, 2.0), bs, Arch.C_STONE.darkened(0.1), Arch.STONE)
+	return st.commit_to_arrays()
 
 ## a company on the march: a leader on horseback with his banner and men on foot behind him
 static func party(kind: String, col: Color) -> ArrayMesh:

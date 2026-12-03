@@ -3,8 +3,9 @@ extends RefCounted
 ## The campaign map: realms, towns, lords, brigands and your company. Pure logic, seeded, saved as JSON.
 ## You are a condottiero: you sell your sword with contracts (condotte), and the realms rise and fall.
 
-const SIZE := 720.0
-const NG := 181               # height grid
+const SIZE := 1440.0
+const NG := 361               # height grid (one point every 4 units)
+const VERSION := 2            # saves of the smaller world (v1) cannot be continued
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -24,6 +25,17 @@ var pending := -1            # party id of the encounter waiting for an answer
 var renown := 0
 var war_since := {}           # "a|b" -> day the war began
 var rivers: Array = []        # PackedVector2Array per river (from the seed, not saved)
+var roads: Array = []         # {a, b, pts, kind} (rebuilt from the seed, not saved: see Strade)
+var bridges: Array = []
+var road_grid := PackedByteArray()
+# trade and the wider world (Commercio, Eventi)
+var ledger := {}              # town id -> {d: day seen, p: {good: price}}
+var orders: Array = []        # guild commissions: {id, town, good, qty, to, until, reward, taken}
+var guild := 0                # standing with the merchants' guilds
+var bank := {}                # {dep, loan, due, from}
+var holdings: Array = []      # places of work you own: site ids
+var news: Array = []          # world events: {kind, town, good, until, d}
+var stored := {}              # goods kept in your warehouses: "town" -> {good: qty}
 # Cronache: provisions, weather, kit, goods, companions, sites, allies, road events
 var food := 60
 var weather := "Sereno"
@@ -110,9 +122,10 @@ func new_game(p_seed: int, opts := {}) -> void:
 			if not ls.is_empty():
 				cs["owner"] = ls[rng.randi_range(0, ls.size() - 1)]["name"]
 	_rivers()
-	for k in 8:
+	for k in 16:
 		_spawn_bandits()
 	Cronache.init(self)
+	Commercio.init(self)
 	Mondo.init(self)
 	Nobili.init(self)
 	Borghi.init(self)
@@ -215,7 +228,7 @@ func _rivers() -> void:
 	srcs.sort_custom(func(a, b): return heights[a.y * NG + a.x] > heights[b.y * NG + b.x])
 	var used := {}
 	for sidx in srcs.size():
-		if rivers.size() >= 9:
+		if rivers.size() >= 16:
 			break
 		var p: Vector2i = srcs[sidx]
 		if used.has(p / 8):
@@ -279,7 +292,7 @@ func _towns() -> void:
 	var names: Array = DB.TOWN_NAMES.duplicate()
 	var cnames: Array = DB.CASTLE_NAMES.duplicate()
 	var tries := 0
-	while towns.size() < 24 and tries < 8000:
+	while towns.size() < 44 and tries < 20000:
 		tries += 1
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
@@ -288,14 +301,14 @@ func _towns() -> void:
 			continue
 		var ok := true
 		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 72.0:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 100.0:
 				ok = false
 				break
 		if ok:
 			towns.append({"id": towns.size(), "kind": "town", "name": names[towns.size() % names.size()], "x": x, "y": y, "f": "", "garrison": 90, "pool": {}, "prosper": 1.0, "owner": ""})
 	var castles := 0
 	tries = 0
-	while castles < 14 and tries < 8000:
+	while castles < 26 and tries < 20000:
 		tries += 1
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
@@ -304,7 +317,7 @@ func _towns() -> void:
 			continue
 		var ok := true
 		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 46.0:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 60.0:
 				ok = false
 				break
 		if ok:
@@ -434,10 +447,12 @@ func power(p: Dictionary) -> float:
 	return DB.army_power(p["regs"]) * (1.15 if p["captain"] else 1.0)
 
 func speed(p: Dictionary) -> float:
-	var s := 9.0
+	var s := 12.0
 	for r in p["regs"]:
 		var u: Dictionary = DB.unit(r["type"])
-		s = minf(s, 8.0 if u["kind"] == "cav" else 5.5)
+		s = minf(s, 10.5 if u["kind"] == "cav" else 7.5)
+	# roads are quick, woods and mountains slow (the world is large: roads matter)
+	s *= Strade.speed_at(self, float(p["x"]), float(p["y"]))
 	if p["kind"] == "player":
 		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self)
 	else:
@@ -627,6 +642,8 @@ func _new_day() -> void:
 	Politica.daily(self)
 	Nobili.new_day(self)
 	Borghi.new_day(self)
+	Commercio.new_day(self)
+	Eventi.new_day(self)
 	Politica.decisions_day(self)
 	_mood()
 	if vassal_of != "":
@@ -1044,7 +1061,7 @@ func autoresolve(pid: int) -> Dictionary:
 
 # ---------------------------------------------------------------- save
 func to_dict() -> Dictionary:
-	return {"v": 1, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
+	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
@@ -1052,7 +1069,8 @@ func to_dict() -> Dictionary:
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
 		"inv": inv, "gear": gear, "influence": influence, "influence_f": influence_f, "policies": policies, "army": army,
 		"morale": morale, "siege_camp": siege_camp,
-		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions}
+		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions,
+		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored}
 
 func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
@@ -1085,6 +1103,8 @@ func from_dict(d: Dictionary) -> void:
 	for st in sites:
 		st["id"] = int(st["id"])
 		st["used"] = int(st["used"])
+	Strade.build(self)
+	Commercio.load_fix(self, d)
 	diff = int(d.get("diff", 1))
 	if d.has("hero"):
 		hero = d["hero"]
