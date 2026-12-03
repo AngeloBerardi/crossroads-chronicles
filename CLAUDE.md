@@ -8,7 +8,8 @@ Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla �
 | `godot --headless --path . --import` | prima volta dopo il clone (registra le `class_name`) |
 | `godot --headless --path . --script res://tests/test_runner.gd` | test dei motori (battaglia, IA, scala): **prima di ogni commit** |
 | `godot --headless --path . -- --smoke` | passa per ogni schermata; deve stampare `smoke: done` senza `SCRIPT ERROR` |
-| `xvfb-run godot --path . --rendering-driver opengl3 -- --shots=/tmp/shots` | screenshot di menu, schieramento, battaglia, mappa, città (solo a fine lavoro) |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --shots=/tmp/shots` | screenshot di menu, schieramento, battaglia, mappa, città (solo a fine lavoro); stampa triangoli e chiamate di disegno |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --units=/tmp/units` | primi piani di soldati, cavalli e alberi (`scripts/tools/look_units.gd`) |
 L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barichello/godot-ci`) e lo pubblica nella release `android` a ogni unione in `main`.
 
 ## Dove si mette mano
@@ -16,6 +17,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 |---|---|
 | Numeri delle truppe, regni, culture | `scripts/core/data.gd` (`DB`, statico: usabile nei test) |
 | Battaglia (regole) | `scripts/sim/battle_sim.gd` (`BattleSim`), `regiment.gd`, `battle_terrain.gd`, IA `ai_general.gd` |
+| Alberi, cespugli, erba, sassi (modelli in codice, due livelli di dettaglio) | `scripts/battle/flora.gd` (`Flora`) + `shaders/foliage.gdshader` (vento, tinta per istanza) |
+| Suolo, mappa, acqua | `shaders/ground.gdshader` (campo), `shaders/land.gdshader` (campagna: campi, roccia, neve), `shaders/water.gdshader` (mare con fondali, fiumi), rumore in `shaders/noise.gdshaderinc` |
 | Battaglia (resa e comandi) | `scripts/battle/battle_view.gd` (MultiMesh, bandiere, frecce), `battle_screen.gd` (camera, gesti, HUD), `mesh_kit.gd` (modelli a blocchi), `shaders/` |
 | Campagna (regole) | `scripts/sim/campaign.gd` (`Campaign`: mappa, città, signori, condotte, capitano e livelli, difficoltà, assedi, salvataggio JSON) |
 | Cronache (tutto il resto del mondo) | `scripts/sim/cronache.gd` (`Cronache`, statico: stagioni e meteo, viveri, merci, bottega del capitano, compagni, villaggi/monasteri/locande/rovine, tornei, feudi, diplomazia, eventi di strada) |

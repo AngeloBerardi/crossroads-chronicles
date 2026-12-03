@@ -115,8 +115,47 @@ func _build_world() -> void:
 	dest.material_override = dmat
 	world3d.add_child(dest)
 
+var ridge: FastNoiseLite
+var roll: FastNoiseLite
+
 func _h(x: float, y: float) -> float:
-	return _lift(c.height(x, y))
+	if ridge == null:
+		_noises()
+	var h := _smooth(x, y)
+	var v := _lift(h)
+	if h > 0.02:
+		# ridges and valleys on the mountains, gentle rolls on the plains (view only)
+		var m := clampf((h - 0.22) / 0.3, 0.0, 1.0)
+		var r := 1.0 - absf(ridge.get_noise_2d(x, y))
+		var r2 := 1.0 - absf(ridge.get_noise_2d(x * 2.7 + 50.0, y * 2.7))
+		v += (r * r * 26.0 - 9.0) * m + (r2 * r2 * 7.0 - 2.5) * m * m
+		v += roll.get_noise_2d(x, y) * 1.4 * clampf(h * 12.0, 0.0, 1.0) * (1.0 - m)
+	return v
+
+func _noises() -> void:
+	ridge = FastNoiseLite.new()
+	ridge.seed = c.seed + 21
+	ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ridge.frequency = 0.022
+	ridge.fractal_octaves = 3
+	roll = FastNoiseLite.new()
+	roll.seed = c.seed + 22
+	roll.frequency = 0.03
+
+## the campaign height, smoothed (Catmull-Rom) between the grid points
+func _smooth(x: float, y: float) -> float:
+	var NG := Campaign.NG
+	var fx := clampf(x / Campaign.SIZE * (NG - 1), 0.0, NG - 1.001)
+	var fy := clampf(y / Campaign.SIZE * (NG - 1), 0.0, NG - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	var tx := fx - i
+	var ty := fy - j
+	var r := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	for k in 4:
+		var jj := clampi(j - 1 + k, 0, NG - 1) * NG
+		r[k] = BattleTerrain._cr(c.heights[jj + clampi(i - 1, 0, NG - 1)], c.heights[jj + i], c.heights[jj + mini(i + 1, NG - 1)], c.heights[jj + mini(i + 2, NG - 1)], tx)
+	return BattleTerrain._cr(r[0], r[1], r[2], r[3], ty)
 
 ## land height on screen: gentle plains, mountains that really rise
 func _lift(h: float) -> float:
@@ -125,173 +164,402 @@ func _lift(h: float) -> float:
 	var m := maxf(0.0, h - 0.3)
 	return h * VSCALE + m * m * 70.0
 
-## Faceted low-poly land: every triangle has its own flat normal and colour (meadows, fields near
-## towns, woods, rock on the steep slopes, snow on the peaks, beaches, dirt roads).
+## Smooth land drawn by shaders/land.gdshader: meadows, a patchwork of fields around towns and villages,
+## woods, rock and snow on the mountains, beaches. Then the sea, rivers, roads, forests and farms.
 func _terrain() -> void:
-	var RES := 300
+	var RES := 320
 	var step := Campaign.SIZE / RES
+	var t0 := Time.get_ticks_msec()
+	_noises()
 	var fn := FastNoiseLite.new()
 	fn.seed = c.seed + 5
 	fn.frequency = 0.025
-	var fields := FastNoiseLite.new()
-	fields.seed = c.seed + 9
-	fields.noise_type = FastNoiseLite.TYPE_CELLULAR
-	fields.frequency = 0.09
 	var rng := RandomNumberGenerator.new()
 	rng.seed = c.seed
-	# roads between nearby towns
-	var roads: Array = []
-	for t in c.towns:
-		var near: Array = c.towns.duplicate()
-		near.sort_custom(func(a1, b1): return Vector2(a1["x"], a1["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b1["x"], b1["y"]).distance_to(Vector2(t["x"], t["y"])))
-		for k in range(1, mini(3, near.size())):
-			if Vector2(near[k]["x"], near[k]["y"]).distance_to(Vector2(t["x"], t["y"])) < 120.0:
-				roads.append([Vector2(t["x"], t["y"]), Vector2(near[k]["x"], near[k]["y"])])
-	var P := func(i: int, j: int) -> Vector3:
-		var x := i * step
-		var y := j * step
-		var h := c.height(x, y)
-		return Vector3(x, _lift(h), y)
-	var pts: Array = []
-	for j in RES + 1:
-		var row: Array = []
-		for i in RES + 1:
-			row.append(P.call(i, j))
-		pts.append(row)
+	var roads := _road_list()
+	var farm := _farm_grid()
+	var road_mask := _road_grid(roads)
+	var W := RES + 1
+	var verts := PackedVector3Array()
+	var raw := PackedFloat32Array()
+	verts.resize(W * W)
+	raw.resize(W * W)
+	for j in W:
+		for i in W:
+			var x := i * step
+			var y := j * step
+			verts[j * W + i] = Vector3(x, _h(x, y), y)
+			raw[j * W + i] = _smooth(x, y)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var trees: Array = []
-	var pines: Array = []
-	var birches: Array = []
-	var rocks: Array = []
+	for j in W:
+		for i in W:
+			var k := j * W + i
+			var x := i * step
+			var y := j * step
+			var hl := verts[j * W + maxi(i - 1, 0)].y
+			var hr := verts[j * W + mini(i + 1, W - 1)].y
+			var hd := verts[maxi(j - 1, 0) * W + i].y
+			var hu := verts[mini(j + 1, W - 1) * W + i].y
+			var nrm := Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
+			var h := raw[k]
+			var fm := _grid_at(farm, x, y) * clampf((0.3 - h) / 0.06, 0.0, 1.0) * clampf((nrm.y - 0.9) / 0.06, 0.0, 1.0)
+			var wood := 0.0
+			if h > 0.05 and h < 0.55:
+				wood = clampf((fn.get_noise_2d(x, y) + 0.05) * 5.0, 0.0, 1.0)
+				if h > 0.3:
+					wood = maxf(wood, clampf((fn.get_noise_2d(x, y) + 0.35) * 5.0, 0.0, 0.8))
+				wood *= 1.0 - fm
+			st.set_color(Color(fm, wood, _grid_at(road_mask, x, y), 1.0))
+			st.set_uv(Vector2(h, 0.0))
+			st.set_normal(nrm)
+			st.add_vertex(verts[k])
 	for j in RES:
 		for i in RES:
-			var a: Vector3 = pts[j][i]
-			var b: Vector3 = pts[j][i + 1]
-			var cc: Vector3 = pts[j + 1][i]
-			var d: Vector3 = pts[j + 1][i + 1]
-			var tris := [[a, b, d], [a, d, cc]] if (i + j) % 2 == 0 else [[a, b, cc], [b, d, cc]]
-			for tri in tris:
-				var p0: Vector3 = tri[0]
-				var p1: Vector3 = tri[1]
-				var p2: Vector3 = tri[2]
-				var cen := (p0 + p1 + p2) / 3.0
-				var nrm := (p2 - p0).cross(p1 - p0).normalized()
-				if nrm.y < 0.0:
-					nrm = -nrm
-				var col := _land_colour(cen, nrm, fn, fields, roads, rng)
-				for v in [p0, p1, p2]:
-					st.set_color(col)
-					st.set_normal(nrm)
-					st.add_vertex(v)
-			# vegetation and stones for this cell
-			var cx := (i + 0.5) * step
-			var cy := (j + 0.5) * step
-			var h := c.height(cx, cy)
-			var nv := fn.get_noise_2d(cx, cy)
-			if h > 0.05 and h < 0.5 and not _near_road(Vector2(cx, cy), roads, 4.0) and not _near_town(Vector2(cx, cy), 13.0):
-				var wood := nv > 0.15 or h > 0.33
-				var dens := 0.42 if wood else 0.025
-				if rng.randf() < dens:
-					var tx := cx + rng.randf_range(-1.0, 1.0)
-					var ty := cy + rng.randf_range(-1.0, 1.0)
-					var tp := Vector3(tx, _h(tx, ty), ty)
-					if h > 0.32 or rng.randf() < 0.2:
-						pines.append(tp)
-					elif rng.randf() < 0.18:
-						birches.append(tp)
-					else:
-						trees.append(tp)
-			if h > 0.38 and h < 0.62 and rng.randf() < 0.08:
-				rocks.append(Vector3(cx, _h(cx, cy), cy))
+			var a := j * W + i
+			for q in [a, a + 1, a + W + 1, a, a + W + 1, a + W]:
+				st.add_index(q)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var gm := StandardMaterial3D.new()
-	gm.vertex_color_use_as_albedo = true
-	gm.roughness = 0.95
-	gm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mi.material_override = gm
+	var lm := ShaderMaterial.new()
+	lm.shader = load("res://shaders/land.gdshader")
+	mi.material_override = lm
 	world3d.add_child(mi)
-	# sea
+	land_mat = lm
+	_season_look()
+	# sea: depth from a height texture of the coast, so shallows and surf follow the land
+	var img := Image.create(Campaign.NG, Campaign.NG, false, Image.FORMAT_RF)
+	for j in Campaign.NG:
+		for i in Campaign.NG:
+			img.set_pixel(i, j, Color(c.heights[j * Campaign.NG + i], 0, 0))
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
-	pm.subdivide_width = 60
-	pm.subdivide_depth = 60
+	pm.subdivide_width = 90
+	pm.subdivide_depth = 90
 	sea.mesh = pm
 	sea.position = Vector3(Campaign.SIZE * 0.5, 0.25, Campaign.SIZE * 0.5)
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/water.gdshader")
+	sm.set_shader_parameter("hmap", ImageTexture.create_from_image(img))
+	sm.set_shader_parameter("map_size", Campaign.SIZE)
 	sea.material_override = sm
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world3d.add_child(sea)
-	_scatter_map(MeshKit.tree(false, c.seed), trees, rng, 0.55, 0.9)
-	_scatter_map(MeshKit.pine(), pines, rng, 0.6, 1.0)
-	_scatter_map(MeshKit.birch(c.seed), birches, rng, 0.55, 0.85)
-	_scatter_map(MeshKit.rock(), rocks, rng, 0.8, 1.8)
 	_river_meshes()
+	_road_meshes(roads)
+	_forests(fn, farm, road_mask, rng)
+	_farms(farm, rng)
 	_realm_overlay()
+	print("mappa: terreno in %d ms" % (Time.get_ticks_msec() - t0))
 
-func _land_colour(cen: Vector3, nrm: Vector3, fn: FastNoiseLite, fields: FastNoiseLite, roads: Array, rng: RandomNumberGenerator) -> Color:
-	var h := c.height(cen.x, cen.z)
-	var n := fn.get_noise_2d(cen.x, cen.z)
-	var jit := rng.randf_range(-0.035, 0.035)
-	var col: Color
-	if h < -0.02:
-		col = Color(0.5, 0.48, 0.36)
-	elif h < 0.035:
-		col = Color(0.86, 0.79, 0.58)
-	elif h > 0.66 and nrm.y > 0.55:
-		col = Color(0.9, 0.91, 0.94)
-	elif nrm.y < 0.72 or h > 0.46:
-		col = Color(0.42, 0.39, 0.34).lerp(Color(0.55, 0.52, 0.45), n * 0.5 + 0.5)
-	else:
-		col = Color(0.27, 0.43, 0.15).lerp(Color(0.41, 0.52, 0.19), n * 0.5 + 0.5)
-		if h > 0.3 or n > 0.15:
-			col = col.lerp(Color(0.2, 0.33, 0.14), 0.55)
-		# fields around the towns: a patchwork of crops
-		if _near_town(Vector2(cen.x, cen.z), 30.0) and h < 0.3:
-			var f := fields.get_noise_2d(cen.x, cen.z)
-			if f > 0.2:
-				col = Color(0.78, 0.68, 0.36)
-			elif f > -0.1:
-				col = Color(0.58, 0.56, 0.28)
-			elif f > -0.35:
-				col = Color(0.55, 0.42, 0.28)
-		if _near_road(Vector2(cen.x, cen.z), roads, 1.6):
-			col = Color(0.64, 0.55, 0.39)
-	var ao := lerpf(0.78, 1.0, clampf((nrm.y - 0.55) / 0.45, 0.0, 1.0))
-	return Color((col.r + jit) * ao, (col.g + jit) * ao, (col.b + jit * 0.6) * ao)
+var land_mat: ShaderMaterial
 
-func _river_meshes() -> void:
+## the land follows the seasons: dry late in the year, snow lower in winter
+func _season_look() -> void:
+	if land_mat == null:
+		return
+	var se := Cronache.season(c)
+	land_mat.set_shader_parameter("snow_line", 0.42 if se == "Inverno" else (0.56 if se == "Autunno" else 0.6))
+	land_mat.set_shader_parameter("season_dry", 0.8 if se == "Autunno" else (0.5 if se == "Estate" else 0.0))
+
+## roads between nearby towns (and to the villages and castles around them)
+func _road_list() -> Array:
+	var roads: Array = []
+	var seen := {}
+	for t in c.towns:
+		var near: Array = c.towns.duplicate()
+		var tp := Vector2(t["x"], t["y"])
+		near.sort_custom(func(a1, b1): return Vector2(a1["x"], a1["y"]).distance_to(tp) < Vector2(b1["x"], b1["y"]).distance_to(tp))
+		for k in range(1, mini(4, near.size())):
+			var np := Vector2(near[k]["x"], near[k]["y"])
+			var key := "%d-%d" % [mini(int(t["id"]), int(near[k]["id"])), maxi(int(t["id"]), int(near[k]["id"]))]
+			if np.distance_to(tp) < 130.0 and not seen.has(key):
+				seen[key] = true
+				roads.append([tp, np])
+	return roads
+
+## a coarse grid (one cell every 4 units) with values 0..1, read with bilinear filtering
+const GRID := 181
+
+func _grid_at(g: PackedFloat32Array, x: float, y: float) -> float:
+	var fx := clampf(x / Campaign.SIZE * (GRID - 1), 0.0, GRID - 1.001)
+	var fy := clampf(y / Campaign.SIZE * (GRID - 1), 0.0, GRID - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	return lerpf(lerpf(g[j * GRID + i], g[j * GRID + i + 1], fx - i), lerpf(g[(j + 1) * GRID + i], g[(j + 1) * GRID + i + 1], fx - i), fy - j)
+
+## farmland: rings of fields around towns and villages, broken up by noise
+func _farm_grid() -> PackedFloat32Array:
+	var g := PackedFloat32Array()
+	g.resize(GRID * GRID)
+	var cn := FastNoiseLite.new()
+	cn.seed = c.seed + 9
+	cn.frequency = 0.04
+	var places: Array = []
+	for t in c.towns:
+		if t.get("kind", "town") == "town":
+			places.append([Vector2(t["x"], t["y"]), 36.0])
+		else:
+			places.append([Vector2(t["x"], t["y"]), 16.0])
+	for sv in c.sites:
+		if sv["kind"] == "villaggio":
+			places.append([Vector2(sv["x"], sv["y"]), 24.0])
+	var cell := Campaign.SIZE / (GRID - 1)
+	for j in GRID:
+		for i in GRID:
+			var p := Vector2(i * cell, j * cell)
+			var best := 0.0
+			for pl in places:
+				var d: float = (pl[0] as Vector2).distance_to(p)
+				var r: float = pl[1]
+				if d < r * 1.3:
+					best = maxf(best, 1.0 - smoothstep(r * 0.6, r * 1.3, d))
+			best *= clampf(0.75 + cn.get_noise_2d(p.x, p.y) * 1.2, 0.0, 1.0)
+			g[j * GRID + i] = best
+	return g
+
+## where the roads run (for keeping trees off them and darkening the verges)
+func _road_grid(roads: Array) -> PackedFloat32Array:
+	var g := PackedFloat32Array()
+	g.resize(GRID * GRID)
+	var cell := Campaign.SIZE / (GRID - 1)
+	for rd in roads:
+		var pts := _road_path(rd[0], rd[1])
+		for p in pts:
+			var i := int(round(p.x / cell))
+			var j := int(round(p.y / cell))
+			for oy in [-1, 0, 1]:
+				for ox in [-1, 0, 1]:
+					var ii: int = clampi(i + ox, 0, GRID - 1)
+					var jj: int = clampi(j + oy, 0, GRID - 1)
+					g[jj * GRID + ii] = maxf(g[jj * GRID + ii], 1.0 if (ox == 0 and oy == 0) else 0.3)
+	return g
+
+## a road winds a little between its two ends
+func _road_path(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var d := a.distance_to(b)
+	var n := maxi(4, int(d / 2.0))
+	var side := (b - a).normalized().orthogonal()
+	var ph := float(int(a.x * 7.0 + b.y * 3.0) % 100)
+	for k in n + 1:
+		var t := float(k) / n
+		var w := sin(t * PI) * (sin(t * 9.0 + ph) * 3.2 + sin(t * 23.0 + ph * 2.0) * 1.1)
+		pts.append(a.lerp(b, t) + side * w)
+	return pts
+
+func _road_meshes(roads: Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for rv in c.rivers:
-		var path: PackedVector2Array = rv
-		for k in path.size() - 1:
-			var a := path[k]
-			var b := path[k + 1]
-			var w := lerpf(1.2, 4.5, float(k) / path.size())
-			var dir := (b - a).normalized()
-			var rt := Vector2(-dir.y, dir.x) * w
-			var pa := [a + rt, a - rt, b - rt, b + rt]
-			var v3: Array = []
-			for q in pa:
-				var qq: Vector2 = q
-				v3.append(Vector3(qq.x, maxf(_h(qq.x, qq.y), 0.0) + 0.45, qq.y))
-			for idx in [0, 2, 1, 0, 3, 2]:
-				st.set_normal(Vector3.UP)
-				st.set_color(Color(0.26, 0.48, 0.62))
-				st.add_vertex(v3[idx])
+	var dirt := Color(0.6, 0.5, 0.36)
+	var verge := Color(0.42, 0.42, 0.26)
+	for rd in roads:
+		var pts := _road_path(rd[0], rd[1])
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			if _smooth(a.x, a.y) < 0.01 or _smooth(b.x, b.y) < 0.01:
+				continue
+			var na := (b - a).normalized().orthogonal()
+			var ws := PackedFloat32Array([-1.25, -0.7, 0.7, 1.25])
+			var cs := [verge, dirt, dirt, verge]
+			for q in 3:
+				var p0 := a + na * ws[q]
+				var p1 := a + na * ws[q + 1]
+				var p2 := b + na * ws[q + 1]
+				var p3 := b + na * ws[q]
+				var v := [Vector3(p0.x, _h(p0.x, p0.y) + 0.18, p0.y), Vector3(p1.x, _h(p1.x, p1.y) + 0.18, p1.y),
+					Vector3(p2.x, _h(p2.x, p2.y) + 0.18, p2.y), Vector3(p3.x, _h(p3.x, p3.y) + 0.18, p3.y)]
+				var vc := [cs[q], cs[q + 1], cs[q + 1], cs[q]]
+				for idx in [0, 1, 2, 0, 2, 3]:
+					st.set_color(vc[idx])
+					st.set_normal(Vector3.UP)
+					st.add_vertex(v[idx])
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.2
+	m.roughness = 1.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world3d.add_child(mi)
+
+## rivers: smoothed courses that widen towards the sea, drawn with the water shader in river mode
+func _river_meshes() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for rv in c.rivers:
+		var path: PackedVector2Array = _chaikin(rv, 3)
+		var along := 0.0
+		for k in path.size() - 1:
+			var a := path[k]
+			var b := path[k + 1]
+			var f0 := float(k) / path.size()
+			var f1 := float(k + 1) / path.size()
+			var wa := lerpf(1.0, 4.2, f0)
+			var wb := lerpf(1.0, 4.2, f1)
+			var da := (b - a).normalized()
+			var db := da if k + 2 >= path.size() else (path[k + 2] - b).normalized()
+			var ra := da.orthogonal() * wa
+			var rb := db.orthogonal() * wb
+			var l0 := along
+			along += a.distance_to(b)
+			var pa := [a + ra, a - ra, b - rb, b + rb]
+			var uv := [Vector2(l0, 0), Vector2(l0, 1), Vector2(along, 1), Vector2(along, 0)]
+			var v3: Array = []
+			for q in pa:
+				var qq: Vector2 = q
+				v3.append(Vector3(qq.x, maxf(_h(qq.x, qq.y), 0.0) + 0.35, qq.y))
+			for idx in [0, 2, 1, 0, 3, 2]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(uv[idx])
+				st.set_color(Color(1, 1, 1))
+				st.add_vertex(v3[idx])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/water.gdshader")
+	m.set_shader_parameter("river", 1.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world3d.add_child(mi)
+
+func _chaikin(src: PackedVector2Array, it: int) -> PackedVector2Array:
+	var p := src
+	for k in it:
+		var q := PackedVector2Array()
+		q.append(p[0])
+		for i in p.size() - 1:
+			q.append(p[i].lerp(p[i + 1], 0.25))
+			q.append(p[i].lerp(p[i + 1], 0.75))
+		q.append(p[p.size() - 1])
+		p = q
+	return p
+
+## Forests in two levels of detail: fuller trees in chunks near the camera, simple ones far away.
+## Oaks on the plains, firs on the mountains, umbrella pines and olives by the sea, cypresses near
+## the towns, poplars along the rivers.
+func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
+	var dens := Settings.trees()
+	var sp := {"oak": [], "fir": [], "pine": [], "olive": [], "cypress": [], "poplar": [], "birch": []}
+	var step := 1.7
+	var n := int(Campaign.SIZE / step)
+	for j in n:
+		for i in n:
+			var x := (i + rng.randf()) * step
+			var y := (j + rng.randf()) * step
+			var h := _smooth(x, y)
+			if h < 0.03 or h > 0.6:
+				continue
+			if _grid_at(road_mask, x, y) > 0.55 or _near_town(Vector2(x, y), 10.0):
+				continue
+			var fm := _grid_at(farm, x, y)
+			var nv := fn.get_noise_2d(x, y)
+			var wood := nv > 0.0 or (h > 0.3 and nv > -0.3)
+			var p_tree := 0.0
+			if wood and fm < 0.45:
+				p_tree = minf(1.0, 1.3 * dens) * (1.0 if h < 0.48 else 0.45) * (1.0 - fm * 0.8)
+			elif fm > 0.3:
+				p_tree = 0.05 * dens
+			else:
+				p_tree = 0.02 * dens
+			if rng.randf() > p_tree:
+				continue
+			var p := Vector3(x, _h(x, y) - 0.15, y)
+			var r := rng.randf()
+			if h > 0.4:
+				sp["fir"].append(p)
+			elif h > 0.3:
+				sp["fir" if r < 0.5 else "oak"].append(p)
+			elif h < 0.1 and not wood:
+				sp["pine" if r < 0.55 else "olive"].append(p)
+			elif fm > 0.3:
+				sp["olive" if r < 0.45 else ("cypress" if r < 0.8 else "oak")].append(p)
+			elif h < 0.1:
+				sp["pine" if r < 0.45 else "oak"].append(p)
+			else:
+				sp["oak" if r < 0.8 else "birch"].append(p)
+	for rv in c.rivers:
+		var path: PackedVector2Array = rv
+		for k in range(2, path.size() - 2, 2):
+			if rng.randf() > 0.55 * dens:
+				continue
+			var a := path[k]
+			var side := (path[k + 1] - a).normalized().orthogonal() * (5.5 + rng.randf() * 2.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var q := a + side
+			if _smooth(q.x, q.y) > 0.03:
+				sp["poplar"].append(Vector3(q.x, _h(q.x, q.y) - 0.15, q.y))
+	var total := 0
+	for k in sp:
+		total += (sp[k] as Array).size()
+	print("mappa: %d alberi" % total)
+	var mat := Flora.material()
+	mat.set_shader_parameter("wind", 0.6)
+	var near := {"oak": Flora.oak(c.seed, 1), "fir": Flora.fir(c.seed, 1), "pine": Flora.stone_pine(c.seed, 1), "olive": Flora.olive(c.seed, 1),
+		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1)}
+	var far := {"oak": Flora.far("broad"), "fir": Flora.far("fir"), "pine": Flora.far("umbrella"), "olive": Flora.far("olive"),
+		"cypress": Flora.far("column"), "poplar": Flora.far("column_light"), "birch": Flora.far("broad_light")}
+	for k in sp:
+		_chunked(sp[k], near[k], far[k], mat, rng)
+
+## near chunks of 150 units drawn up to 250 from the camera, far chunks of 240 units beyond that
+func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: RandomNumberGenerator) -> void:
+	if pts.is_empty():
+		return
+	for lvl in 2:
+		var CH := 150.0 if lvl == 0 else 240.0
+		var chunks := {}
+		for p in pts:
+			var key := Vector2i(int(p.x / CH), int(p.z / CH))
+			if not chunks.has(key):
+				chunks[key] = []
+			chunks[key].append(p)
+		var r2 := RandomNumberGenerator.new()
+		r2.seed = rng.seed
+		for key in chunks:
+			var list: Array = chunks[key]
+			var mi := Flora.scatter(world3d, near_mesh if lvl == 0 else far_mesh, list, r2, 0.85, 1.3, mat)
+			if lvl == 0:
+				mi.visibility_range_end = 250.0
+				mi.visibility_range_end_margin = 20.0
+			else:
+				mi.visibility_range_begin = 230.0
+				mi.visibility_range_begin_margin = 20.0
+
+## farmhouses and haystacks scattered in the fields
+func _farms(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
+	var houses: Array = []
+	var stacks: Array = []
+	for k in 2600:
+		var x := rng.randf_range(10, Campaign.SIZE - 10)
+		var y := rng.randf_range(10, Campaign.SIZE - 10)
+		var fm := _grid_at(farm, x, y)
+		if fm < 0.45 or _near_town(Vector2(x, y), 12.0) or _smooth(x, y) < 0.04:
+			continue
+		if rng.randf() < 0.05:
+			houses.append(Vector3(x, _h(x, y), y))
+		elif rng.randf() < 0.06:
+			stacks.append(Vector3(x, _h(x, y), y))
+	var mat := _vc_mat()
+	for pair in [[MeshKit.house(Color(0.72, 0.4, 0.26), false), houses, 0.5], [MeshKit.haystack(), stacks, 0.7]]:
+		var list: Array = pair[1]
+		if list.is_empty():
+			continue
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.mesh = pair[0]
+		m.instance_count = list.size()
+		for k in list.size():
+			var sc: float = pair[2] * rng.randf_range(0.85, 1.15)
+			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), list[k]))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.visibility_range_end = 320.0
+		world3d.add_child(mi)
 
 var overlay: MeshInstance3D
 var world_env: WorldEnvironment
@@ -307,7 +575,7 @@ func _realm_overlay() -> void:
 	overlay_sig = sig
 	if overlay:
 		overlay.queue_free()
-	var G := 120
+	var G := 180
 	var step := Campaign.SIZE / G
 	var own := []
 	own.resize((G + 1) * (G + 1))
@@ -315,7 +583,7 @@ func _realm_overlay() -> void:
 		for i in G + 1:
 			var x := i * step
 			var y := j * step
-			if c.height(x, y) <= 0.0:
+			if c.height(x, y) <= 0.02:
 				own[j * (G + 1) + i] = ""
 				continue
 			var best := ""
@@ -334,17 +602,22 @@ func _realm_overlay() -> void:
 			if o == "":
 				continue
 			var border := false
+			var sea := false
 			for q in [own[j * (G + 1) + i + 1], own[(j + 1) * (G + 1) + i], own[(j + 1) * (G + 1) + i + 1]]:
-				if q != o:
+				if q == "":
+					sea = true
+				elif q != o:
 					border = true
+			if sea:
+				continue
 			var col := DB.faction_color(o)
-			col.a = 0.55 if border else 0.16
+			col.a = 0.5 if border else 0.1
 			var corners := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
 			var v3: Array = []
 			for cc in corners:
 				var x: float = cc.x * step
 				var y: float = cc.y * step
-				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 0.9, y))
+				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 1.2, y))
 			for idx in [0, 2, 1, 0, 3, 2]:
 				st.set_color(col)
 				st.add_vertex(v3[idx])
@@ -371,35 +644,6 @@ func _near_town(p: Vector2, r: float) -> bool:
 		if Vector2(t["x"], t["y"]).distance_to(p) < r:
 			return true
 	return false
-
-## vegetation in 120 m chunks: far chunks are culled, so the forests can be dense up close
-func _scatter_map(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
-	if pts.is_empty():
-		return
-	var CH := 120.0
-	var chunks := {}
-	for p in pts:
-		var key := Vector2i(int(p.x / CH), int(p.z / CH))
-		if not chunks.has(key):
-			chunks[key] = []
-		chunks[key].append(p)
-	var mat := _vc_mat()
-	for key in chunks:
-		var list: Array = chunks[key]
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = mesh
-		m.instance_count = list.size()
-		for k in list.size():
-			var sc := rng.randf_range(s0, s1)
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), list[k]))
-		var tm := MultiMeshInstance3D.new()
-		tm.multimesh = m
-		tm.material_override = mat
-		tm.visibility_range_end = 330.0
-		tm.visibility_range_end_margin = 30.0
-		tm.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		world3d.add_child(tm)
 
 func _vc_mat() -> StandardMaterial3D:
 	return MeshKit.material(true, 0.07)
@@ -568,15 +812,7 @@ func _party_node(p: Dictionary) -> Node3D:
 	return n
 
 func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
-	var arr := src.surface_get_arrays(0)
-	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	for k in cols.size():
-		var cc := cols[k]
-		if cc.r > 0.9 and cc.g < 0.1 and cc.b > 0.9:
-			cols[k] = col
-	arr[Mesh.ARRAY_COLOR] = cols
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var m := MeshKit.tint(src, col)
 	m.surface_set_material(0, _vc_mat())
 	return m
 
@@ -632,6 +868,7 @@ func _process(delta: float) -> void:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if Engine.get_process_frames() % 120 == 0:
 		_realm_overlay()
+		_season_look()
 	dest.visible = moving
 	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
 	if follow:

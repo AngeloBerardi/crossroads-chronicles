@@ -10,9 +10,9 @@ const INK := Color(0.09, 0.06, 0.05)
 ## grass colours per biome (green, autumn, snow)
 static func grass(biome: String) -> Array:
 	match biome:
-		"snow": return [Color(0.82, 0.85, 0.88), Color(0.9, 0.92, 0.95)]
-		"autumn": return [Color(0.52, 0.5, 0.22), Color(0.66, 0.52, 0.26)]
-	return [GRASS, GRASS_HI]
+		"snow": return [Color(0.3, 0.36, 0.22), Color(0.4, 0.42, 0.28)]
+		"autumn": return [Color(0.4, 0.42, 0.18), Color(0.55, 0.48, 0.22)]
+	return [Color(0.23, 0.37, 0.12), Color(0.35, 0.45, 0.16)]
 
 static func environment(weather := "Sereno", haze := false) -> WorldEnvironment:
 	var env := Environment.new()
@@ -33,6 +33,12 @@ static func environment(weather := "Sereno", haze := false) -> WorldEnvironment:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.04
 	env.adjustment_contrast = 1.06
+	if not haze:
+		# battle: a light haze that pushes the far hills back
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.74, 0.79, 0.84)
+		env.fog_density = 0.0009
+		env.fog_sky_affect = 0.0
 	if haze:
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.78, 0.8, 0.82)

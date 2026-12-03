@@ -1,29 +1,81 @@
 shader_type spatial;
 render_mode specular_disabled;
-// Painterly ground: vertex colours, large soft colour patches, fine grain, and the deployment zone.
+// Battlefield ground in layers: two greens in wide patches, dry meadow, clover, bare earth with
+// pebbles, wild flowers, leaf litter under the woods, rock on the steep banks, snow; plus the
+// deployment zone. Vertex colour: r = woods, g = height (0..1), b = skirt outside the field.
+#include "res://shaders/noise.gdshaderinc"
 uniform vec4 zone = vec4(0.0);          // x0, z0, x1, z1 (world)
 uniform float zone_on = 0.0;
 uniform vec3 zone_col : source_color = vec3(0.95, 0.78, 0.35);
-uniform float patch_scale = 0.045;
+uniform vec3 grass_a : source_color = vec3(0.24, 0.39, 0.13);
+uniform vec3 grass_b : source_color = vec3(0.36, 0.47, 0.17);
+uniform vec3 dry : source_color = vec3(0.58, 0.54, 0.3);
+uniform vec3 earth : source_color = vec3(0.42, 0.33, 0.22);
+uniform vec3 rock : source_color = vec3(0.5, 0.48, 0.43);
+uniform float dryness = 0.25;
+uniform float snow = 0.0;
+uniform float detail = 1.0;
+uniform float town_z = -100000.0;       // sieges: streets and yards inside the walls (z < town_z)              // 0 on the lightest quality: no flowers or pebbles
 varying vec3 wpos;
-
-float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
-}
+varying vec3 wnrm;
+varying float vdist;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vdist = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 void fragment() {
-	vec3 c = COLOR.rgb;
-	float n = vnoise(wpos.xz * patch_scale) * 0.6 + vnoise(wpos.xz * patch_scale * 3.1) * 0.4;
-	c *= 0.9 + 0.16 * n;
-	c = mix(c, c * vec3(1.06, 1.02, 0.86), step(0.62, n) * 0.6);
+	vec2 p = wpos.xz;
+	float near = clamp(1.0 - vdist / 140.0, 0.0, 1.0) * detail;
+	// wide patches of two greens and dry meadow
+	float macro = fbm3(p * 0.011);
+	vec3 c = mix(grass_a, grass_b, smoothstep(0.3, 0.7, macro));
+	float meadow = fbm3(p * 0.045 + 7.0);
+	c = mix(c, dry, smoothstep(0.55 - dryness * 0.3, 0.85, meadow) * (0.35 + dryness));
+	// clover: small darker rounds
+	float clover = vnoise(p * 0.6 + 3.1);
+	c = mix(c, grass_a * 0.92, smoothstep(0.72, 0.86, clover) * 0.3);
+	// grain of the blades, fading with distance (no shimmer far away)
+	float grain = vnoise(p * 2.7) * 0.6 + vnoise(p * 6.3 + 9.0) * 0.4;
+	c *= 1.0 + (grain - 0.5) * 0.22 * (0.4 + 0.6 * near);
+	// bare earth and pebbles
+	float bare = fbm3(p * 0.028 + 31.0);
+	float earth_k = smoothstep(0.64, 0.7, bare);
+	vec3 e = earth * (0.85 + 0.3 * vnoise(p * 1.3));
+	if (near > 0.0 && earth_k > 0.0) {
+		vec2 peb = cells(p * 2.2);
+		e = mix(e, rock * 1.1, step(peb.x, 0.16) * step(0.55, peb.y) * near);
+	}
+	c = mix(c, e, earth_k);
+	c = mix(c, mix(c, e, 0.4), smoothstep(0.58, 0.64, bare) * (1.0 - earth_k));
+	// wild flowers
+	if (near > 0.0) {
+		vec2 fl = cells(p * 1.8 + 5.0);
+		float flower = step(fl.x, 0.09) * step(0.9, fl.y) * step(0.45, vnoise(p * 0.08)) * near * (1.0 - earth_k) * (1.0 - COLOR.r);
+		vec3 fc = fl.y > 0.975 ? vec3(0.8, 0.22, 0.18) : (fl.y > 0.95 ? vec3(0.92, 0.82, 0.3) : (fl.y > 0.925 ? vec3(0.6, 0.48, 0.8) : vec3(0.92, 0.92, 0.86)));
+		c = mix(c, fc, flower * (1.0 - snow));
+	}
+	// leaf litter and moss under the trees
+	vec3 litter = mix(vec3(0.27, 0.24, 0.13), vec3(0.18, 0.27, 0.11), vnoise(p * 0.9));
+	c = mix(c, litter, smoothstep(0.2, 0.8, COLOR.r) * 0.8);
+	// rock on steep banks, with strata
+	float slope = 1.0 - clamp(wnrm.y, 0.0, 1.0);
+	float strata = vnoise(vec2(wpos.y * 2.5, p.x * 0.05 + p.y * 0.05));
+	vec3 r = rock * (0.8 + 0.35 * strata);
+	c = mix(c, r, smoothstep(0.32, 0.5, slope + (fbm3(p * 0.2) - 0.5) * 0.15));
+	// snow: lies on the flats, thins on the slopes
+	float sn = snow * smoothstep(0.35, 0.15, slope) * (0.75 + 0.25 * vnoise(p * 0.4));
+	c = mix(c, vec3(0.9, 0.92, 0.96) * (0.92 + 0.08 * grain), clamp(sn, 0.0, 1.0));
+	// inside the walls: packed earth and cobbles
+	if (wpos.z < town_z) {
+		vec2 cb = cells(p * 1.4);
+		vec3 cob = mix(vec3(0.5, 0.46, 0.4), vec3(0.62, 0.58, 0.5), cb.y) * (0.75 + 0.25 * smoothstep(0.1, 0.4, cb.x));
+		c = mix(vec3(0.46, 0.4, 0.3) * (0.9 + 0.2 * vnoise(p * 0.5)), cob, smoothstep(0.3, 0.6, vnoise(p * 0.07)));
+	}
+	// the land beyond the field is a little hazier
+	c = mix(c, c * vec3(0.95, 0.98, 1.0), COLOR.b * 0.4);
 	if (zone_on > 0.5 && wpos.x > zone.x && wpos.x < zone.z && wpos.z > zone.y && wpos.z < zone.w) {
 		float border = step(min(min(wpos.x - zone.x, zone.z - wpos.x), min(wpos.z - zone.y, zone.w - wpos.z)), 1.0);
 		c = mix(c, zone_col, 0.10 + border * 0.6);

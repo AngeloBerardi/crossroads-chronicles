@@ -1,9 +1,14 @@
 class_name MeshKit
 extends RefCounted
 ## Low-poly models built from boxes (no imported assets): soldiers, horses, trees, houses.
-## Soldiers face -Z. Magenta = team colour; UV.x = 1 weapon arm, UV.y = 1 legs (see soldier.gdshader).
+## Soldiers face -Z. Magenta = team colour, cyan = team accent (stripes, plumes), both shaded like
+## any other colour (the shader keeps the shade); UV.x = 1 weapon arm, UV.y = 1 legs (soldier.gdshader).
 
 const TEAM := Color(1, 0, 1)
+const ACCENT := Color(0, 1, 1)
+const CLOTH := Color(0.55, 0.5, 0.42)
+const BOOT := Color(0.24, 0.17, 0.12)
+const MAIL := Color(0.5, 0.52, 0.55)
 const SKIN := Color(0.86, 0.68, 0.52)
 const STEEL := Color(0.62, 0.64, 0.68)
 const DARK := Color(0.25, 0.22, 0.2)
@@ -22,7 +27,7 @@ static func box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color, uvf := Vect
 	for f in faces:
 		var nrm: Vector3 = f[4]
 		var shade := 1.0 if nrm.y > 0.5 else (0.78 if nrm.y < -0.5 else (0.9 if absf(nrm.x) > 0.5 else 0.84))
-		var cc := col if col == TEAM else Color(col.r * shade, col.g * shade, col.b * shade)
+		var cc := Color(col.r * shade, col.g * shade, col.b * shade)
 		for k in [0, 2, 1, 0, 3, 2]:   # clockwise seen from outside = front face in Godot
 			st.set_color(cc)
 			st.set_uv(uvf)
@@ -126,93 +131,229 @@ static func _begin() -> SurfaceTool:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return st
 
-static func _foot(st: SurfaceTool, helmet := STEEL) -> void:
+## team colours into a mesh that carries the magenta / cyan markers (map figures, banners)
+static func tint(src: ArrayMesh, team: Color, accent := Color(0.92, 0.86, 0.7)) -> ArrayMesh:
+	var arr := src.surface_get_arrays(0)
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	for k in cols.size():
+		var c := cols[k]
+		if c.r > 0.5 and c.g < 0.1 and c.b > 0.5:
+			cols[k] = Color(team.r * c.r, team.g * c.r, team.b * c.r)
+		elif c.r < 0.1 and c.g > 0.5 and c.b > 0.5:
+			cols[k] = Color(accent.r * c.g, accent.g * c.g, accent.b * c.g)
+	arr[Mesh.ARRAY_COLOR] = cols
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+## box tilted about x (forward lean, sloped parts)
+static func xbox(st: SurfaceTool, c: Vector3, s: Vector3, ang: float, col: Color, uvf := Vector2.ZERO) -> void:
+	_obox_uv(st, c, s, Basis(Vector3.RIGHT, ang), col, uvf)
+
+static func _obox_uv(st: SurfaceTool, c: Vector3, s: Vector3, b: Basis, col: Color, uvf: Vector2) -> void:
+	var tmp := SurfaceTool.new()
+	tmp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(tmp, Vector3.ZERO, s, col)
+	var arr := tmp.commit().surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	for k in vs.size():
+		st.set_color(cs[k])
+		st.set_uv(uvf)
+		st.set_normal(b * ns[k])
+		st.add_vertex(c + b * vs[k])
+
+## helmets of the age: open sallet, kettle hat, barbute, leather cap, closed great helm
+static func _helmet(st: SurfaceTool, kind: String, y: float, z := 0.0) -> void:
+	match kind:
+		"kettle":
+			box(st, Vector3(0, y + 0.1, z), Vector3(0.3, 0.14, 0.3), STEEL)
+			box(st, Vector3(0, y + 0.03, z), Vector3(0.5, 0.03, 0.5), STEEL.darkened(0.1))
+		"sallet":
+			box(st, Vector3(0, y + 0.1, z), Vector3(0.3, 0.16, 0.32), STEEL)
+			xbox(st, Vector3(0, y + 0.0, z + 0.2), Vector3(0.28, 0.04, 0.18), -0.5, STEEL.darkened(0.08))
+		"barbute":
+			box(st, Vector3(0, y + 0.02, z + 0.01), Vector3(0.3, 0.32, 0.3), STEEL)
+			box(st, Vector3(0, y - 0.02, z - 0.155), Vector3(0.07, 0.18, 0.02), DARK)
+		"cap":
+			box(st, Vector3(0, y + 0.08, z), Vector3(0.29, 0.12, 0.29), LEATHER)
+		"great":
+			box(st, Vector3(0, y + 0.0, z), Vector3(0.32, 0.36, 0.32), STEEL.lightened(0.05))
+			box(st, Vector3(0, y + 0.02, z - 0.165), Vector3(0.24, 0.03, 0.02), DARK)
+			box(st, Vector3(0, y + 0.26, z + 0.02), Vector3(0.05, 0.16, 0.22), ACCENT)
+		"hood":
+			box(st, Vector3(0, y + 0.05, z + 0.02), Vector3(0.31, 0.24, 0.31), Color(0.32, 0.36, 0.22))
+		_:
+			box(st, Vector3(0, y + 0.08, z), Vector3(0.29, 0.12, 0.29), STEEL)
+
+## a man on foot: hose and boots, tabard over mail, belt, shoulders, head and helmet, left arm
+static func _foot(st: SurfaceTool, helmet := "kettle", armour := MAIL, heavy := false) -> void:
 	var legs := Vector2(0, 1)
-	box(st, Vector3(-0.12, 0.42, 0), Vector3(0.17, 0.84, 0.2), DARK, legs)
-	box(st, Vector3(0.12, 0.42, 0), Vector3(0.17, 0.84, 0.2), DARK, legs)
-	box(st, Vector3(0, 1.12, 0), Vector3(0.5, 0.62, 0.3), TEAM)
-	box(st, Vector3(0, 0.86, 0), Vector3(0.52, 0.1, 0.32), LEATHER)
-	box(st, Vector3(0, 1.58, 0), Vector3(0.25, 0.27, 0.25), SKIN)
-	box(st, Vector3(0, 1.75, 0), Vector3(0.3, 0.13, 0.3), helmet)
-	box(st, Vector3(-0.32, 1.12, -0.05), Vector3(0.14, 0.52, 0.16), TEAM)
+	for sx in [-0.11, 0.11]:
+		box(st, Vector3(sx, 0.5, 0), Vector3(0.15, 0.62, 0.17), DARK, legs)
+		box(st, Vector3(sx, 0.12, -0.03), Vector3(0.16, 0.24, 0.26), BOOT, legs)
+	# mail shirt showing at the hips, tabard in the team colour with the accent stripe
+	box(st, Vector3(0, 0.86, 0), Vector3(0.46, 0.18, 0.28), armour)
+	box(st, Vector3(0, 1.17, 0), Vector3(0.48, 0.52, 0.3), TEAM)
+	box(st, Vector3(0, 0.83, -0.005), Vector3(0.5, 0.22, 0.3), TEAM)
+	box(st, Vector3(0, 1.1, -0.155), Vector3(0.12, 0.62, 0.02), ACCENT)
+	box(st, Vector3(0, 0.95, 0), Vector3(0.5, 0.07, 0.32), LEATHER)
+	box(st, Vector3(0.12, 0.93, -0.17), Vector3(0.08, 0.08, 0.03), GOLD)
+	if heavy:
+		box(st, Vector3(0, 1.22, -0.13), Vector3(0.42, 0.42, 0.08), STEEL)
+	# shoulders and neck
+	for sx in [-0.27, 0.27]:
+		box(st, Vector3(sx, 1.4, 0), Vector3(0.18, 0.12, 0.26), STEEL if heavy else armour)
+	box(st, Vector3(0, 1.48, 0), Vector3(0.14, 0.08, 0.14), SKIN)
+	box(st, Vector3(0, 1.62, 0), Vector3(0.24, 0.26, 0.25), SKIN)
+	box(st, Vector3(0, 1.58, -0.13), Vector3(0.06, 0.06, 0.03), SKIN.darkened(0.15))
+	_helmet(st, helmet, 1.72)
+	# left (shield) arm
+	box(st, Vector3(-0.32, 1.2, -0.03), Vector3(0.13, 0.4, 0.15), armour)
+	box(st, Vector3(-0.33, 0.97, -0.1), Vector3(0.11, 0.12, 0.12), SKIN)
+
+## the right arm, which thrusts (UV.x = 1)
+static func _arm(st: SurfaceTool, fwd := 0.12) -> void:
+	var arm := Vector2(1, 0)
+	box(st, Vector3(0.32, 1.22, -0.04), Vector3(0.13, 0.36, 0.15), MAIL, arm)
+	box(st, Vector3(0.33, 1.03, -fwd), Vector3(0.12, 0.2, 0.14), TEAM, arm)
+	box(st, Vector3(0.33, 0.97, -fwd - 0.08), Vector3(0.1, 0.1, 0.1), SKIN, arm)
+
+## heater shield with the team field, an accent band and a steel rim
+static func _shield(st: SurfaceTool, c: Vector3, h := 0.66, w := 0.5) -> void:
+	box(st, c, Vector3(0.06, h, w), TEAM)
+	box(st, c + Vector3(-0.035, 0, 0), Vector3(0.02, h * 0.95, w * 0.28), ACCENT)
+	box(st, c + Vector3(0, -h * 0.5 - 0.06, 0), Vector3(0.06, 0.14, w * 0.5), TEAM)
+	box(st, c + Vector3(0.0, h * 0.5, 0), Vector3(0.07, 0.03, w + 0.02), STEEL.darkened(0.1))
+	box(st, c + Vector3(-0.045, h * 0.1, 0), Vector3(0.03, 0.08, 0.08), STEEL)
+
+static func _horse(st: SurfaceTool, hc: Color, barded: bool) -> void:
+	var legs := Vector2(0, 1)
+	var hoof := Color(0.15, 0.12, 0.1)
+	for lx in [-0.19, 0.19]:
+		for lz in [-0.6, 0.62]:
+			box(st, Vector3(lx, 0.72, lz), Vector3(0.16, 0.34, 0.2), hc, legs)
+			box(st, Vector3(lx, 0.36, lz), Vector3(0.11, 0.46, 0.12), hc.darkened(0.08), legs)
+			box(st, Vector3(lx, 0.07, lz - 0.01), Vector3(0.13, 0.1, 0.15), hoof, legs)
+	# barrel, chest and rump
+	box(st, Vector3(0, 1.17, 0), Vector3(0.54, 0.56, 1.25), hc)
+	box(st, Vector3(0, 1.14, -0.62), Vector3(0.5, 0.5, 0.3), hc.lightened(0.03))
+	box(st, Vector3(0, 1.2, 0.6), Vector3(0.52, 0.52, 0.36), hc.darkened(0.03))
+	# neck, head, ears, mane, tail
+	xbox(st, Vector3(0, 1.62, -0.88), Vector3(0.26, 0.66, 0.34), -0.55, hc)
+	xbox(st, Vector3(0, 1.9, -1.14), Vector3(0.22, 0.24, 0.52), -0.7, hc)
+	xbox(st, Vector3(0, 1.74, -1.31), Vector3(0.17, 0.15, 0.14), -0.7, hc.darkened(0.25))
+	for ex in [-0.07, 0.07]:
+		box(st, Vector3(ex, 2.13, -1.0), Vector3(0.05, 0.12, 0.05), hc.darkened(0.1))
+	xbox(st, Vector3(0, 1.74, -0.76), Vector3(0.06, 0.6, 0.12), -0.55, DARK)
+	xbox(st, Vector3(0, 1.05, 0.88), Vector3(0.1, 0.66, 0.12), -0.35, DARK)
+	# saddle and harness
+	box(st, Vector3(0, 1.48, 0.0), Vector3(0.58, 0.08, 0.6), LEATHER)
+	box(st, Vector3(0, 1.56, 0.26), Vector3(0.4, 0.14, 0.08), LEATHER.darkened(0.2))
+	xbox(st, Vector3(0, 1.95, -1.05), Vector3(0.24, 0.04, 0.3), -0.7, LEATHER.darkened(0.3))
+	if barded:
+		# caparison in the team colour down to the knees, accent hem, steel chanfron
+		box(st, Vector3(0, 1.1, 0.02), Vector3(0.62, 0.54, 1.56), TEAM)
+		box(st, Vector3(0, 0.84, 0.02), Vector3(0.64, 0.05, 1.58), ACCENT)
+		xbox(st, Vector3(0, 1.62, -0.88), Vector3(0.3, 0.6, 0.38), -0.55, TEAM)
+		xbox(st, Vector3(0, 1.93, -1.15), Vector3(0.24, 0.1, 0.46), -0.7, STEEL)
+	else:
+		box(st, Vector3(0, 1.42, 0.02), Vector3(0.6, 0.12, 0.9), TEAM)
+
+## rider seated on the saddle
+static func _rider(st: SurfaceTool, helmet: String, body: Color, heavy: bool) -> void:
+	var y := 0.55
+	for sx in [-0.27, 0.27]:
+		box(st, Vector3(sx, 1.44, -0.08), Vector3(0.14, 0.18, 0.44), DARK)
+		box(st, Vector3(sx, 1.15, -0.25), Vector3(0.13, 0.42, 0.15), BOOT)
+	box(st, Vector3(0, 1.62 + y * 0.6, 0.02), Vector3(0.46, 0.5, 0.3), body)
+	box(st, Vector3(0, 1.62 + y * 0.6 - 0.02, -0.155), Vector3(0.11, 0.48, 0.02), ACCENT)
+	box(st, Vector3(0, 1.62, 0.02), Vector3(0.5, 0.18, 0.34), body)
+	box(st, Vector3(0, 1.72, 0.02), Vector3(0.5, 0.06, 0.34), LEATHER)
+	for sx in [-0.26, 0.26]:
+		box(st, Vector3(sx, 2.18, 0.02), Vector3(0.17, 0.11, 0.26), STEEL if heavy else MAIL)
+	box(st, Vector3(0, 2.36, 0.02), Vector3(0.24, 0.26, 0.25), SKIN)
+	_helmet(st, helmet, 2.46, 0.02)
+	box(st, Vector3(-0.31, 1.97, -0.06), Vector3(0.13, 0.42, 0.15), MAIL)
 
 static func soldier(kind: String) -> ArrayMesh:
 	var st := _begin()
 	var arm := Vector2(1, 0)
 	match kind:
 		"sword":
-			_foot(st)
-			box(st, Vector3(0.32, 1.14, -0.12), Vector3(0.14, 0.5, 0.16), TEAM, arm)
-			box(st, Vector3(0.34, 1.0, -0.55), Vector3(0.07, 0.07, 0.75), STEEL, arm)
-			box(st, Vector3(-0.42, 1.08, -0.15), Vector3(0.08, 0.62, 0.5), TEAM)
-			box(st, Vector3(-0.465, 1.08, -0.15), Vector3(0.02, 0.4, 0.3), GOLD)
+			_foot(st, "sallet", MAIL, true)
+			_arm(st)
+			box(st, Vector3(0.34, 0.97, -0.3), Vector3(0.05, 0.05, 0.12), DARK, arm)
+			box(st, Vector3(0.34, 0.97, -0.36), Vector3(0.22, 0.04, 0.04), STEEL, arm)
+			box(st, Vector3(0.34, 1.0, -0.75), Vector3(0.05, 0.03, 0.78), STEEL.lightened(0.1), arm)
+			_shield(st, Vector3(-0.44, 1.12, -0.14))
 		"spear":
-			_foot(st)
-			box(st, Vector3(0.32, 1.14, -0.1), Vector3(0.14, 0.5, 0.16), TEAM, arm)
-			box(st, Vector3(0.32, 1.32, -0.55), Vector3(0.06, 0.06, 2.4), WOOD, arm)
-			box(st, Vector3(0.32, 1.32, -1.82), Vector3(0.09, 0.09, 0.22), STEEL, arm)
-			box(st, Vector3(-0.42, 1.08, -0.12), Vector3(0.08, 0.5, 0.42), TEAM)
+			_foot(st, "kettle")
+			_arm(st, 0.1)
+			box(st, Vector3(0.34, 1.0, -0.4), Vector3(0.05, 0.05, 2.5), WOOD, arm)
+			box(st, Vector3(0.34, 1.0, -1.74), Vector3(0.03, 0.09, 0.26), STEEL.lightened(0.1), arm)
+			_shield(st, Vector3(-0.44, 1.12, -0.12), 0.6, 0.46)
 		"militia":
-			_foot(st, LEATHER)
-			box(st, Vector3(0.32, 1.14, -0.1), Vector3(0.14, 0.5, 0.16), TEAM, arm)
-			box(st, Vector3(0.32, 1.25, -0.45), Vector3(0.06, 0.06, 1.9), WOOD, arm)
-			box(st, Vector3(0.32, 1.25, -1.45), Vector3(0.08, 0.08, 0.18), STEEL, arm)
+			_foot(st, "cap", CLOTH)
+			_arm(st, 0.1)
+			box(st, Vector3(0.34, 1.0, -0.3), Vector3(0.05, 0.05, 2.0), WOOD, arm)
+			xbox(st, Vector3(0.34, 1.04, -1.38), Vector3(0.03, 0.18, 0.24), 0.3, STEEL, arm)
 		"halberd":
-			_foot(st)
-			box(st, Vector3(0.3, 1.14, -0.1), Vector3(0.14, 0.5, 0.16), TEAM, arm)
-			box(st, Vector3(0.3, 1.5, -0.55), Vector3(0.06, 2.3, 0.06), WOOD, arm)
-			box(st, Vector3(0.3, 2.55, -0.62), Vector3(0.08, 0.36, 0.34), STEEL, arm)
-			box(st, Vector3(0.3, 2.85, -0.55), Vector3(0.05, 0.3, 0.05), STEEL, arm)
+			_foot(st, "barbute", MAIL, true)
+			_arm(st, 0.08)
+			box(st, Vector3(0.3, 1.5, -0.55), Vector3(0.05, 2.4, 0.05), WOOD, arm)
+			box(st, Vector3(0.3, 2.5, -0.68), Vector3(0.03, 0.34, 0.24), STEEL, arm)
+			box(st, Vector3(0.3, 2.48, -0.45), Vector3(0.03, 0.12, 0.18), STEEL, arm)
+			box(st, Vector3(0.3, 2.86, -0.55), Vector3(0.03, 0.36, 0.04), STEEL.lightened(0.1), arm)
 		"xbow":
-			_foot(st)
-			box(st, Vector3(0.32, 1.18, -0.12), Vector3(0.14, 0.48, 0.16), TEAM, arm)
-			box(st, Vector3(0.1, 1.3, -0.45), Vector3(0.1, 0.1, 0.75), WOOD, arm)
-			box(st, Vector3(0.1, 1.3, -0.78), Vector3(0.75, 0.06, 0.06), DARK, arm)
-			box(st, Vector3(-0.42, 1.0, 0.0), Vector3(0.08, 0.7, 0.5), TEAM)
+			_foot(st, "kettle")
+			_arm(st, 0.16)
+			box(st, Vector3(0.12, 1.24, -0.42), Vector3(0.08, 0.08, 0.72), WOOD, arm)
+			box(st, Vector3(0.12, 1.24, -0.76), Vector3(0.7, 0.04, 0.05), DARK, arm)
+			box(st, Vector3(0.12, 1.2, -0.82), Vector3(0.1, 0.1, 0.03), STEEL, arm)
+			# the big pavise slung on the back
+			box(st, Vector3(0, 1.15, 0.24), Vector3(0.62, 1.05, 0.05), TEAM)
+			box(st, Vector3(0, 1.15, 0.27), Vector3(0.16, 0.95, 0.02), ACCENT)
 		"pike":
-			_foot(st, DARK)
-			box(st, Vector3(0.3, 1.14, -0.1), Vector3(0.14, 0.5, 0.16), TEAM, arm)
-			box(st, Vector3(0.22, 1.38, -1.5), Vector3(0.06, 0.06, 4.2), WOOD, arm)
-			box(st, Vector3(0.22, 1.38, -3.65), Vector3(0.08, 0.08, 0.25), STEEL, arm)
+			_foot(st, "barbute", MAIL, true)
+			_arm(st, 0.1)
+			box(st, Vector3(0.24, 1.32, -1.55), Vector3(0.05, 0.05, 4.4), WOOD, arm)
+			box(st, Vector3(0.24, 1.32, -3.8), Vector3(0.04, 0.04, 0.22), STEEL.lightened(0.1), arm)
+			box(st, Vector3(-0.3, 1.24, -0.22), Vector3(0.11, 0.12, 0.2), SKIN)
 		"archer":
-			_foot(st, Color(0.3, 0.38, 0.22))
-			box(st, Vector3(0.32, 1.18, -0.12), Vector3(0.14, 0.48, 0.16), TEAM, arm)
-			box(st, Vector3(-0.4, 1.3, -0.3), Vector3(0.06, 1.5, 0.08), WOOD)
-			box(st, Vector3(-0.4, 2.02, -0.22), Vector3(0.06, 0.12, 0.16), WOOD)
-			box(st, Vector3(-0.4, 0.58, -0.22), Vector3(0.06, 0.12, 0.16), WOOD)
-			box(st, Vector3(0.12, 1.25, 0.2), Vector3(0.14, 0.45, 0.12), LEATHER)
+			_foot(st, "hood", Color(0.42, 0.38, 0.3))
+			_arm(st, 0.1)
+			# the longbow held in the left hand, a quiver on the back
+			box(st, Vector3(-0.38, 1.25, -0.28), Vector3(0.04, 0.9, 0.05), WOOD)
+			xbox(st, Vector3(-0.38, 1.86, -0.24), Vector3(0.04, 0.4, 0.05), 0.35, WOOD)
+			xbox(st, Vector3(-0.38, 0.65, -0.24), Vector3(0.04, 0.4, 0.05), -0.35, WOOD)
+			box(st, Vector3(-0.38, 1.25, -0.16), Vector3(0.01, 1.6, 0.01), Color(0.9, 0.88, 0.8))
+			xbox(st, Vector3(0.12, 1.3, 0.2), Vector3(0.14, 0.5, 0.12), 0.25, LEATHER)
+			xbox(st, Vector3(0.12, 1.6, 0.26), Vector3(0.12, 0.12, 0.08), 0.25, Color(0.9, 0.88, 0.8))
 		"cav", "knight", "captain":
-			var legs := Vector2(0, 1)
-			var hc := HORSE if kind != "knight" else Color(0.32, 0.3, 0.3)
-			if kind == "captain":
-				hc = Color(0.9, 0.88, 0.84)
-			for lx in [-0.2, 0.2]:
-				for lz in [-0.62, 0.62]:
-					box(st, Vector3(lx, 0.45, lz), Vector3(0.15, 0.9, 0.15), hc, legs)
-			box(st, Vector3(0, 1.18, 0), Vector3(0.52, 0.56, 1.6), hc)
-			box(st, Vector3(0, 1.08, 0.05), Vector3(0.58, 0.36, 1.25), TEAM)
-			box(st, Vector3(0, 1.6, -0.86), Vector3(0.3, 0.62, 0.36), hc)
-			box(st, Vector3(0, 1.86, -1.12), Vector3(0.24, 0.26, 0.55), hc)
-			box(st, Vector3(0, 1.2, 0.86), Vector3(0.1, 0.5, 0.12), DARK)
-			# rider
-			box(st, Vector3(-0.27, 1.55, -0.05), Vector3(0.14, 0.42, 0.2), DARK)
-			box(st, Vector3(0.27, 1.55, -0.05), Vector3(0.14, 0.42, 0.2), DARK)
-			box(st, Vector3(0, 1.95, -0.05), Vector3(0.46, 0.58, 0.3), TEAM if kind != "captain" else GOLD)
-			box(st, Vector3(0, 2.4, -0.05), Vector3(0.25, 0.27, 0.25), SKIN)
-			box(st, Vector3(0, 2.57, -0.05), Vector3(0.3, 0.14, 0.3), STEEL if kind != "captain" else GOLD)
-			box(st, Vector3(-0.3, 1.98, -0.1), Vector3(0.13, 0.48, 0.15), TEAM)
-			box(st, Vector3(0.3, 1.98, -0.15), Vector3(0.13, 0.48, 0.15), TEAM, arm)
+			var hc := HORSE
 			if kind == "knight":
-				box(st, Vector3(0.32, 2.0, -1.2), Vector3(0.08, 0.08, 3.0), WOOD, arm)
-				box(st, Vector3(0.32, 2.0, -2.75), Vector3(0.11, 0.11, 0.2), STEEL, arm)
+				hc = Color(0.3, 0.29, 0.28)
+			elif kind == "captain":
+				hc = Color(0.88, 0.86, 0.82)
+			_horse(st, hc, kind != "cav")
+			_rider(st, "great" if kind == "knight" else ("sallet" if kind == "cav" else "great"), TEAM if kind != "captain" else GOLD, kind != "cav")
+			box(st, Vector3(0.31, 1.97, -0.1), Vector3(0.13, 0.42, 0.15), MAIL, arm)
+			if kind == "knight":
+				box(st, Vector3(0.33, 2.0, -1.3), Vector3(0.07, 0.07, 3.2), WOOD.lightened(0.1), arm)
+				box(st, Vector3(0.33, 2.0, -0.35), Vector3(0.14, 0.14, 0.18), STEEL, arm)
+				box(st, Vector3(0.33, 2.0, -2.94), Vector3(0.05, 0.05, 0.16), STEEL, arm)
+				_shield(st, Vector3(-0.42, 2.0, -0.05), 0.55, 0.42)
 			elif kind == "cav":
-				box(st, Vector3(0.32, 2.1, -0.9), Vector3(0.06, 0.06, 2.4), WOOD, arm)
-				box(st, Vector3(0.32, 2.35, -1.9), Vector3(0.04, 0.3, 0.5), TEAM, arm)
+				box(st, Vector3(0.33, 2.05, -0.85), Vector3(0.05, 0.05, 2.5), WOOD, arm)
+				box(st, Vector3(0.33, 2.05, -2.15), Vector3(0.03, 0.08, 0.22), STEEL, arm)
+				box(st, Vector3(0.33, 2.12, -1.85), Vector3(0.02, 0.22, 0.36), TEAM, arm)
 			else:
-				box(st, Vector3(0.34, 1.9, -0.6), Vector3(0.07, 0.07, 0.85), STEEL, arm)
-			if kind == "captain":
-				box(st, Vector3(0, 2.85, 0.05), Vector3(0.08, 0.4, 0.3), Color(0.75, 0.12, 0.1))
-				box(st, Vector3(0, 2.0, 0.3), Vector3(0.5, 0.75, 0.08), Color(0.7, 0.12, 0.1))
+				box(st, Vector3(0.34, 1.95, -0.6), Vector3(0.05, 0.04, 0.85), STEEL.lightened(0.1), arm)
+				box(st, Vector3(0.34, 1.95, -0.2), Vector3(0.2, 0.04, 0.04), GOLD, arm)
+				box(st, Vector3(0, 2.15, 0.2), Vector3(0.52, 0.8, 0.06), Color(0.68, 0.1, 0.09))
+				box(st, Vector3(0, 2.86, 0.04), Vector3(0.06, 0.26, 0.24), Color(0.85, 0.14, 0.1))
 	return st.commit()
 
 static func tree(dark := false, seed := 1) -> ArrayMesh:
@@ -339,6 +480,12 @@ static func cathedral() -> ArrayMesh:
 	cone(st, Vector3(0, 10.0, -5.0), 2.2, 4.5, Color(0.45, 0.44, 0.48), 8)
 	box(st, Vector3(0, 2.2, 4.55), Vector3(1.6, 3.0, 0.1), DARK)
 	box(st, Vector3(0, 4.0, 4.55), Vector3(1.2, 1.2, 0.1), Color(0.3, 0.4, 0.6))
+	return st.commit()
+
+static func haystack() -> ArrayMesh:
+	var st := _begin()
+	box(st, Vector3(0, 0.45, 0), Vector3(1.9, 0.9, 1.9), Color(0.8, 0.68, 0.36))
+	cone(st, Vector3(0, 0.9, 0), 1.35, 1.2, Color(0.84, 0.72, 0.4), 8)
 	return st.commit()
 
 static func flag() -> ArrayMesh:

@@ -160,7 +160,7 @@ func _walls() -> void:
 		var x1 := minf(x + 8.0, sim.W + 40.0)
 		var mid := (x + x1) * 0.5
 		if not (mid > sim.gate0 - 3.0 and mid < sim.gate1 + 3.0):
-			var h := sim.terrain.height(clampf(mid, 0, sim.W), sim.wall_y)
+			var h := sim.terrain.height_view(clampf(mid, 0, sim.W), sim.wall_y)
 			MeshKit.box(st, Vector3(mid, h + 2.2, sim.wall_y), Vector3(x1 - x, 4.4, 2.2), stone)
 			for q in 3:
 				MeshKit.box(st, Vector3(x + 1.3 + q * 2.7, h + 4.8, sim.wall_y + 0.8), Vector3(1.2, 0.8, 0.5), stone.darkened(0.05))
@@ -169,16 +169,17 @@ func _walls() -> void:
 				MeshKit.gable(st, Vector3(mid, h + 7.0, sim.wall_y), 4.0, 4.0, 2.2, Color(0.62, 0.3, 0.2))
 		x = x1
 	for gx in [sim.gate0 - 2.0, sim.gate1 + 2.0]:
-		var h2 := sim.terrain.height(gx, sim.wall_y)
+		var h2 := sim.terrain.height_view(gx, sim.wall_y)
 		MeshKit.box(st, Vector3(gx, h2 + 4.0, sim.wall_y), Vector3(4.5, 8.0, 4.5), stone.darkened(0.1))
 		MeshKit.gable(st, Vector3(gx, h2 + 8.0, sim.wall_y), 4.5, 4.5, 2.4, Color(0.62, 0.3, 0.2))
 	var w := MeshInstance3D.new()
 	w.mesh = st.commit()
 	w.material_override = MeshKit.material(true, 0.08)
 	add_child(w)
+	_town_inside()
 	var g := SurfaceTool.new()
 	g.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var gh := sim.terrain.height(sim.W * 0.5, sim.wall_y)
+	var gh := sim.terrain.height_view(sim.W * 0.5, sim.wall_y)
 	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y), Vector3(sim.gate1 - sim.gate0, 5.0, 0.8), MeshKit.WOOD)
 	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y + 0.45), Vector3(sim.gate1 - sim.gate0 - 1.0, 0.3, 0.1), MeshKit.DARK)
 	gate_node = MeshInstance3D.new()
@@ -186,18 +187,58 @@ func _walls() -> void:
 	gate_node.material_override = MeshKit.material(true, 0.06)
 	add_child(gate_node)
 
+## the town behind the walls: blocks of houses along streets, a church, the main street from the gate
+func _town_inside() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sim.terrain.seed + 5
+	var roofs := [Color(0.72, 0.36, 0.22), Color(0.66, 0.4, 0.26), Color(0.6, 0.46, 0.34), Color(0.76, 0.44, 0.28)]
+	var meshes: Array = []
+	for r in roofs:
+		meshes.append(MeshKit.house(r, rng.randf() < 0.5))
+	var lists: Array = [[], [], [], []]
+	var big: Array = []
+	var gx := (sim.gate0 + sim.gate1) * 0.5
+	var y := sim.wall_y - 7.0
+	while y > -70.0:
+		var x := -30.0
+		while x < sim.W + 30.0:
+			# the square behind the wall stays open: the defenders form up there
+			var square := x > 4.0 and x < sim.W - 4.0 and y > sim.wall_y - 50.0
+			if not square and absf(x - gx) > 6.0 and fmod(absf(x + 400.0), 26.0) > 4.0:
+				var p := Vector3(x + rng.randf_range(-0.5, 0.5), _ground_y(x, y), y + rng.randf_range(-0.4, 0.4))
+				if rng.randf() < 0.03 and big.is_empty():
+					big.append(p)
+				else:
+					lists[rng.randi() % 4].append(p)
+			x += rng.randf_range(4.2, 5.4)
+		y -= 7.5 if int(y) % 2 == 0 else 9.0
+	var mat := MeshKit.material(true, 0.06)
+	for k in 4:
+		var list: Array = lists[k]
+		if list.is_empty():
+			continue
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.mesh = meshes[k]
+		m.instance_count = list.size()
+		for q in list.size():
+			var sc := rng.randf_range(1.0, 1.35)
+			m.set_instance_transform(q, Transform3D(Basis(Vector3.UP, PI if rng.randf() < 0.5 else 0.0).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), list[q]))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		add_child(mi)
+	var ch := MeshInstance3D.new()
+	ch.mesh = MeshKit.cathedral()
+	ch.material_override = mat
+	ch.position = Vector3(gx + 24.0, _ground_y(gx + 24.0, sim.wall_y - 62.0), sim.wall_y - 62.0)
+	ch.scale = Vector3.ONE * 1.4
+	add_child(ch)
+	ground_mat.set_shader_parameter("town_z", sim.wall_y + 1.5)
+
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
-	var src := MeshKit.flag()
-	var arr := src.surface_get_arrays(0)
-	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	for k in cols.size():
-		var c := cols[k]
-		if c.r > 0.9 and c.g < 0.1 and c.b > 0.9:
-			cols[k] = col
-	arr[Mesh.ARRAY_COLOR] = cols
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var m := MeshKit.tint(MeshKit.flag(), col)
 	m.surface_set_material(0, MeshKit.material(true, 0.05))
 	return m
 
@@ -214,110 +255,222 @@ func _environment() -> void:
 
 func _terrain() -> void:
 	var t := sim.terrain
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)   # faceted, like the campaign map
 	var N := BattleTerrain.N
-	var margin := 60.0
-	# a wider skirt around the field so the horizon is not empty
-	var ext := N + 8
-	var cols := PackedColorArray()
+	# the field drawn at twice the grid density with smooth normals, plus a skirt of hills around it
+	var SUB := 2
+	var cells_n := (N - 1) * SUB
+	var step := t.w / cells_n
+	var skirt := 14
+	var ext := cells_n + 1 + skirt * 2
 	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	verts.resize(ext * ext)
+	cols.resize(ext * ext)
 	for j in ext:
 		for i in ext:
-			var x := (i - 4) * t.w / (N - 1)
-			var y := (j - 4) * t.h / (N - 1)
-			var hv := t.height(clampf(x, 0, t.w), clampf(y, 0, t.h))
-			var out := x < 0 or y < 0 or x > t.w or y > t.h
+			var x := (i - skirt) * step
+			var y := (j - skirt) * (t.h / cells_n)
+			var out := x < 0.0 or y < 0.0 or x > t.w or y > t.h
+			var hv := t.height_view(clampf(x, 0, t.w), clampf(y, 0, t.h))
 			if out:
-				hv += 2.0 + absf(sin(x * 0.07) * cos(y * 0.05)) * 6.0
-			verts.append(Vector3(x, hv, y))
-			var gc: Array = Look.grass(t.biome)
-			var g: Color = gc[0].lerp(gc[1], clampf(hv / 9.0 + 0.4, 0, 1))
-			if not out and t.is_forest(x, y):
-				g = gc[0].darkened(0.18)
-			if hv > 6.0:
-				g = g.lerp(Color(0.62, 0.6, 0.48), 0.35)
-			cols.append(g)
+				var d := maxf(maxf(-x, x - t.w), maxf(-y, y - t.h))
+				hv += smoothstep(0.0, 40.0, d) * (4.0 + absf(sin(x * 0.045) * cos(y * 0.037)) * 9.0)
+			verts[j * ext + i] = Vector3(x, hv, y)
+			cols[j * ext + i] = Color(_wood_at(x, y), clampf(hv / 12.0 + 0.5, 0.0, 1.0), 1.0 if out else 0.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in verts.size():
+		st.set_color(cols[k])
+		st.add_vertex(verts[k])
 	for j in ext - 1:
 		for i in ext - 1:
 			var a := j * ext + i
-			var quad := [a, a + 1, a + ext + 1, a, a + ext + 1, a + ext]
-			for q in quad:
-				st.set_color(cols[q])
-				st.add_vertex(verts[q])
+			for q in [a, a + 1, a + ext + 1, a, a + ext + 1, a + ext]:
+				st.add_index(q)
 	st.generate_normals()
 	ground = MeshInstance3D.new()
 	ground.mesh = st.commit()
 	ground_mat = ShaderMaterial.new()
 	ground_mat.shader = load("res://shaders/ground.gdshader")
+	var gc: Array = Look.grass(t.biome)
+	ground_mat.set_shader_parameter("grass_a", gc[0])
+	ground_mat.set_shader_parameter("grass_b", gc[1])
+	ground_mat.set_shader_parameter("dryness", 0.8 if t.biome == "autumn" else 0.25)
+	ground_mat.set_shader_parameter("snow", 1.0 if t.biome == "snow" else 0.0)
+	ground_mat.set_shader_parameter("detail", 0.0 if Settings.quality == 0 else 1.0)
 	ground.material_override = ground_mat
 	add_child(ground)
 	var z := sim.deploy_zone(0)
 	ground_mat.set_shader_parameter("zone", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
 	ground_mat.set_shader_parameter("zone_on", 1.0)
-	# woods and rocks
+	_vegetation()
+
+## how wooded a point is (0..1), smoothed between the grid points
+func _wood_at(x: float, y: float) -> float:
+	var t := sim.terrain
+	var N := BattleTerrain.N
+	var fx := clampf(x / t.w * (N - 1), 0.0, N - 1.001)
+	var fy := clampf(y / t.h * (N - 1), 0.0, N - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	var a := float(t.forest[j * N + i]); var b := float(t.forest[j * N + i + 1])
+	var c := float(t.forest[(j + 1) * N + i]); var d := float(t.forest[(j + 1) * N + i + 1])
+	return lerpf(lerpf(a, b, fx - i), lerpf(c, d, fx - i), fy - j)
+
+## inside the walls (sieges): no woods there, the town is drawn instead
+func _in_town(p: Vector3) -> bool:
+	return sim.siege and p.z < sim.wall_y + 4.0
+
+func _keep_out(list: Array) -> Array:
+	return list.filter(func(p): return not _in_town(p))
+
+## woods, lone trees, a tree line on the horizon, bushes, stones, logs and grass
+func _vegetation() -> void:
+	var t := sim.terrain
+	var N := BattleTerrain.N
 	var rng := RandomNumberGenerator.new()
 	rng.seed = t.seed + 99
-	var trees: Array = []
 	var tk := Settings.trees()
+	var lod := 1 if Settings.quality == 0 else 0
+	var snow := t.biome == "snow"
+	var mat := Flora.material()
+	mat.set_shader_parameter("dryness", 0.65 if t.biome == "autumn" else 0.05)
+	var sh := Settings.shadows
+	var oaks: Array = []
+	var firs: Array = []
+	var birches: Array = []
+	var bushes: Array = []
 	for j in N:
 		for i in N:
-			if t.forest[j * N + i] == 1:
-				for k in 2:
-					if rng.randf() > tk:
-						continue
-					var x := i * t.w / (N - 1) + rng.randf_range(-2.0, 2.0)
-					var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
-					trees.append(Vector3(x, t.height(x, y), y))
-	for k in 70:
-		var x := rng.randf_range(-margin, t.w + margin)
-		var y := rng.randf_range(-margin, t.h + margin)
-		if x < -4 or y < -4 or x > t.w + 4 or y > t.h + 4:
-			trees.append(Vector3(x, t.height(clampf(x, 0, t.w), clampf(y, 0, t.h)) + 2.0, y))
+			if t.forest[j * N + i] != 1:
+				continue
+			var edge := false
+			for o in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var ii: int = clampi(i + o[0], 0, N - 1)
+				var jj: int = clampi(j + o[1], 0, N - 1)
+				if t.forest[jj * N + ii] == 0:
+					edge = true
+			for k in 3:
+				if rng.randf() > tk * 0.85:
+					continue
+				var x := i * t.w / (N - 1) + rng.randf_range(-2.0, 2.0)
+				var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
+				var p := Vector3(x, t.height_view(x, y) - 0.1, y)
+				var r := rng.randf()
+				if snow or r < 0.3:
+					firs.append(p)
+				elif r < 0.4:
+					birches.append(p)
+				else:
+					oaks.append(p)
+			if edge and rng.randf() < 0.7 * tk:
+				var x2 := i * t.w / (N - 1) + rng.randf_range(-2.5, 2.5)
+				var y2 := j * t.h / (N - 1) + rng.randf_range(-2.5, 2.5)
+				bushes.append(Vector3(x2, t.height_view(x2, y2), y2))
+	# lone trees and rows of cypresses in the open: the Italian countryside
+	var cypresses: Array = []
 	var pines: Array = []
-	var oaks: Array = []
-	for k in trees.size():
-		(pines if k % 3 == 0 else oaks).append(trees[k])
-	_scatter(MeshKit.tree(false, t.seed), oaks, rng, 0.8, 1.3)
-	_scatter(MeshKit.pine(), pines, rng, 0.9, 1.4)
-	var bushes: Array = []
-	var rocks: Array = []
-	for k in 50:
+	var olives: Array = []
+	var deploy := [sim.deploy_zone(0), sim.deploy_zone(1)]
+	for k in int(18 * tk):
+		var x := rng.randf_range(8, t.w - 8)
+		var y := rng.randf_range(8, t.h - 8)
+		if t.is_forest(x, y) or (deploy[0] as Rect2).has_point(Vector2(x, y)) or (deploy[1] as Rect2).has_point(Vector2(x, y)):
+			continue
+		var p := Vector3(x, t.height_view(x, y) - 0.1, y)
+		var r := rng.randf()
+		if snow:
+			firs.append(p)
+		elif r < 0.35:
+			# a short row of cypresses along a lane
+			var dir := Vector2.from_angle(rng.randf() * TAU)
+			for q in rng.randi_range(3, 6):
+				var qx := x + dir.x * q * 4.5
+				var qy := y + dir.y * q * 4.5
+				if qx > 2 and qy > 2 and qx < t.w - 2 and qy < t.h - 2:
+					cypresses.append(Vector3(qx, t.height_view(qx, qy) - 0.1, qy))
+		elif r < 0.6:
+			pines.append(p)
+		elif r < 0.85:
+			olives.append(p)
+		else:
+			oaks.append(p)
+	# a tree line all around, beyond the field, so the horizon is never bare
+	var far: Array = []
+	var far_firs: Array = []
+	var count := int(160 * maxf(tk, 0.5))
+	for k in count:
+		var side := k % 4
+		var u := rng.randf()
+		var d := rng.randf_range(10.0, 60.0)
+		var x := 0.0
+		var y := 0.0
+		match side:
+			0: x = u * t.w; y = -d
+			1: x = u * t.w; y = t.h + d
+			2: x = -d; y = u * t.h
+			_: x = t.w + d; y = u * t.h
+		var p := Vector3(x, _ground_y(x, y) - 0.2, y)
+		(far_firs if (snow or rng.randf() < 0.35) else far).append(p)
+	for lst in [oaks, firs, birches, cypresses, pines, olives, bushes]:
+		var kept := _keep_out(lst)
+		lst.clear()
+		lst.append_array(kept)
+	Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat, sh)
+	Flora.scatter(self, Flora.fir(t.seed + 1, lod), firs, rng, 0.85, 1.3, mat, sh)
+	Flora.scatter(self, Flora.birch(t.seed + 2, lod), birches, rng, 0.85, 1.2, mat, sh)
+	Flora.scatter(self, Flora.cypress(t.seed + 3, lod), cypresses, rng, 0.85, 1.15, mat, sh)
+	Flora.scatter(self, Flora.stone_pine(t.seed + 4, lod), pines, rng, 0.85, 1.2, mat, sh)
+	Flora.scatter(self, Flora.olive(t.seed + 5, lod), olives, rng, 0.9, 1.25, mat, sh)
+	Flora.scatter(self, Flora.oak(t.seed + 7, 2), far, rng, 1.0, 1.6, mat)
+	Flora.scatter(self, Flora.fir(t.seed + 8, 2), far_firs, rng, 1.0, 1.5, mat)
+	Flora.scatter(self, Flora.bush(t.seed, lod), bushes, rng, 0.8, 1.6, mat)
+	# stones, small clusters, and a few fallen logs
+	var stones: Array = []
+	for k in 14:
 		var x := rng.randf_range(5, t.w - 5)
 		var y := rng.randf_range(5, t.h - 5)
-		bushes.append(Vector3(x, t.height(x, y), y))
-	for k in 24:
+		for q in rng.randi_range(1, 4):
+			var sx := x + rng.randf_range(-2.5, 2.5)
+			var sy := y + rng.randf_range(-2.5, 2.5)
+			stones.append(Vector3(sx, t.height_view(sx, sy), sy))
+	Flora.scatter(self, Flora.stone(t.seed, not snow), _keep_out(stones), rng, 0.35, 1.3, mat)
+	var logs: Array = []
+	for k in 6:
 		var x := rng.randf_range(5, t.w - 5)
 		var y := rng.randf_range(5, t.h - 5)
-		rocks.append(Vector3(x, t.height(x, y), y))
-	_scatter(MeshKit.bush(t.seed), bushes, rng, 0.7, 1.5)
-	_scatter(MeshKit.rock(), rocks, rng, 0.6, 1.6)
+		logs.append(Vector3(x, t.height_view(x, y), y))
+	Flora.scatter(self, Flora.log_mesh(), _keep_out(logs), rng, 0.8, 1.2, mat)
+	# grass tufts and flowers (none on the lightest quality, none under snow)
+	var tufts: int = 0 if snow else [1500, 5000, 12000][Settings.quality]
+	var grass: Array = []
+	var flowers: Array = []
+	for k in tufts:
+		var x := rng.randf_range(0, t.w)
+		var y := rng.randf_range(0, t.h)
+		var p := Vector3(x, t.height_view(x, y) - 0.05, y)
+		(flowers if rng.randf() < 0.12 else grass).append(p)
+	var gmat := Flora.material()
+	gmat.set_shader_parameter("dryness", 0.75 if t.biome == "autumn" else 0.15)
+	gmat.set_shader_parameter("wind", 2.0)
+	Flora.scatter(self, Flora.tuft(t.seed), _keep_out(grass), rng, 0.8, 1.5, gmat)
+	Flora.scatter(self, Flora.tuft(t.seed + 1, true), _keep_out(flowers), rng, 0.8, 1.3, gmat)
 
-func _scatter(mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float) -> void:
-	if pts.is_empty():
-		return
-	var m := MultiMesh.new()
-	m.transform_format = MultiMesh.TRANSFORM_3D
-	m.mesh = mesh
-	m.instance_count = pts.size()
-	for k in pts.size():
-		var s := rng.randf_range(s0, s1)
-		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
-		m.set_instance_transform(k, Transform3D(b, pts[k]))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = m
-	mi.material_override = MeshKit.material(true, 0.08)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+## ground height also beyond the edge of the field (the skirt of hills)
+func _ground_y(x: float, y: float) -> float:
+	var t := sim.terrain
+	var hv := t.height_view(clampf(x, 0, t.w), clampf(y, 0, t.h))
+	var d := maxf(maxf(-x, x - t.w), maxf(-y, y - t.h))
+	if d > 0.0:
+		hv += smoothstep(0.0, 40.0, d) * (4.0 + absf(sin(x * 0.045) * cos(y * 0.037)) * 9.0)
+	return hv
 
-## Copy positions before a sim step, for smooth interpolation between ticks.
 func snapshot() -> void:
 	px = sim.sx.duplicate()
 	py = sim.sy.duplicate()
 
 func world(x: float, y: float) -> Vector3:
-	return Vector3(x, sim.terrain.height(x, y), y)
+	return Vector3(x, sim.terrain.height_view(x, y), y)
 
 func update(alpha: float) -> void:
 	ground_mat.set_shader_parameter("zone_on", 1.0 if sim.phase == "deploy" else 0.0)
@@ -336,7 +489,7 @@ func update(alpha: float) -> void:
 			continue
 		var x := lerpf(px[i], sim.sx[i], alpha)
 		var y := lerpf(py[i], sim.sy[i], alpha)
-		var h := t.height(x, y)
+		var h := t.height_view(x, y)
 		if sim.siege:
 			if y < sim.wall_y and y > sim.wall_y - 2.6 and not (x > sim.gate0 and x < sim.gate1):
 				h += 4.4   # on the wall walk

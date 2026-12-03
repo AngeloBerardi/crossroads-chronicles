@@ -10,6 +10,12 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			shots(a.substr(8))
+		if a.begins_with("--units="):
+			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
+			u.out = a.substr(8)
+			for ch in get_children():
+				ch.queue_free()
+			add_child(u)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -265,7 +271,7 @@ func shots(dir: String) -> void:
 	var snap := func(n: String):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(dir + "/" + n + ".png")
-		print("shot ", n)
+		print("shot ", n, "  triangoli=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " disegni=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 	await tree.create_timer(2.5).timeout
 	await snap.call("menu")
 	Game.goto("quick")

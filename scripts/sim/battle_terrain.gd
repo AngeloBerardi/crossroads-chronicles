@@ -52,6 +52,30 @@ func height(x: float, y: float) -> float:
 	var d := heights[(j + 1) * N + i + 1]
 	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), ty)
 
+## smooth (Catmull-Rom) height between the grid points, for drawing: round hills instead of facets
+## (the rules keep the plain height above; the two differ by a few centimetres)
+func height_view(x: float, y: float) -> float:
+	var fx := clampf(x / w * (N - 1), 0.0, N - 1.001)
+	var fy := clampf(y / h * (N - 1), 0.0, N - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	var tx := fx - i
+	var ty := fy - j
+	var r0 := _row(i, j - 1, tx)
+	var r1 := _row(i, j, tx)
+	var r2 := _row(i, j + 1, tx)
+	var r3 := _row(i, j + 2, tx)
+	return _cr(r0, r1, r2, r3, ty)
+
+func _at(i: int, j: int) -> float:
+	return heights[clampi(j, 0, N - 1) * N + clampi(i, 0, N - 1)]
+
+func _row(i: int, j: int, t: float) -> float:
+	return _cr(_at(i - 1, j), _at(i, j), _at(i + 1, j), _at(i + 2, j), t)
+
+static func _cr(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
+	return p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
+
 func is_forest(x: float, y: float) -> bool:
 	var i := clampi(int(round(x / w * (N - 1))), 0, N - 1)
 	var j := clampi(int(round(y / h * (N - 1))), 0, N - 1)
