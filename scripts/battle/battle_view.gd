@@ -150,91 +150,106 @@ func build(p_sim: BattleSim) -> void:
 	add_child(ghost)
 	snapshot()
 
-## the town wall across the field, with towers and a gate that falls
+## the town wall across the field: a walkway at the height the sim uses (4.4), swallowtail merlons,
+## square towers every forty metres, a gatehouse with two towers, and a gate of planks that falls
 func _walls() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stone := Color(0.78, 0.74, 0.66)
-	var x := -40.0
-	while x < sim.W + 40.0:
-		var x1 := minf(x + 8.0, sim.W + 40.0)
+	var st := Arch.begin()
+	var stone := Arch.C_STONE
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sim.terrain.seed + 3
+	var x := -60.0
+	while x < sim.W + 60.0:
+		var x1 := minf(x + 8.0, sim.W + 60.0)
 		var mid := (x + x1) * 0.5
-		if not (mid > sim.gate0 - 3.0 and mid < sim.gate1 + 3.0):
-			var h := sim.terrain.height_view(clampf(mid, 0, sim.W), sim.wall_y)
-			MeshKit.box(st, Vector3(mid, h + 2.2, sim.wall_y), Vector3(x1 - x, 4.4, 2.2), stone)
-			for q in 3:
-				MeshKit.box(st, Vector3(x + 1.3 + q * 2.7, h + 4.8, sim.wall_y + 0.8), Vector3(1.2, 0.8, 0.5), stone.darkened(0.05))
-			if int(x) % 40 == 0:
-				MeshKit.box(st, Vector3(mid, h + 3.5, sim.wall_y), Vector3(4.0, 7.0, 4.0), stone.darkened(0.08))
-				MeshKit.gable(st, Vector3(mid, h + 7.0, sim.wall_y), 4.0, 4.0, 2.2, Color(0.62, 0.3, 0.2))
+		if not (mid > sim.gate0 - 4.0 and mid < sim.gate1 + 4.0):
+			var a := Vector3(x, _ground_y(x, sim.wall_y), sim.wall_y)
+			var b := Vector3(x1, _ground_y(x1, sim.wall_y), sim.wall_y)
+			Arch.wall(st, a, b, 4.4, 2.4, stone.darkened(rng.randf_range(0.0, 0.05)))
+			if int(round(x)) % 40 == 0:
+				Arch.square_tower(st, Vector3(mid, _ground_y(mid, sim.wall_y) - 0.6, sim.wall_y - 0.4), 4.4, 8.2, stone.darkened(0.06),
+					Arch.C_ROOF if int(round(x)) % 80 == 0 else Color(-1, 0, 0))
 		x = x1
-	for gx in [sim.gate0 - 2.0, sim.gate1 + 2.0]:
-		var h2 := sim.terrain.height_view(gx, sim.wall_y)
-		MeshKit.box(st, Vector3(gx, h2 + 4.0, sim.wall_y), Vector3(4.5, 8.0, 4.5), stone.darkened(0.1))
-		MeshKit.gable(st, Vector3(gx, h2 + 8.0, sim.wall_y), 4.5, 4.5, 2.4, Color(0.62, 0.3, 0.2))
+	# the gatehouse: two tall towers and a bridge of stone over the gate with an arch
+	for gx in [sim.gate0 - 2.4, sim.gate1 + 2.4]:
+		Arch.square_tower(st, Vector3(gx, _ground_y(gx, sim.wall_y) - 0.6, sim.wall_y - 0.3), 4.8, 9.4, stone.darkened(0.1))
+	var gm := (sim.gate0 + sim.gate1) * 0.5
+	var gy := _ground_y(gm, sim.wall_y)
+	Arch.block(st, Vector3(gm, gy + 5.2, sim.wall_y - 0.3), Vector3(sim.gate1 - sim.gate0 + 0.4, 3.4, 2.8), Basis.IDENTITY, stone.darkened(0.04), Arch.STONE, Arch.STONE)
+	Arch.merlons(st, Vector3(sim.gate0, gy + 8.6, sim.wall_y + 1.1), Vector3(sim.gate1, gy + 8.6, sim.wall_y + 1.1), 0.3, stone, true, 0.6)
+	Arch.flag(st, Vector3(sim.gate0 - 2.4, _ground_y(sim.gate0, sim.wall_y) + 10.6, sim.wall_y - 0.3), 1.6, soldier_mat.get_shader_parameter("team1"))
 	var w := MeshInstance3D.new()
 	w.mesh = st.commit()
-	w.material_override = MeshKit.material(true, 0.08)
+	w.material_override = Arch.material()
 	add_child(w)
-	_town_inside()
-	var g := SurfaceTool.new()
-	g.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var gh := sim.terrain.height_view(sim.W * 0.5, sim.wall_y)
-	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y), Vector3(sim.gate1 - sim.gate0, 5.0, 0.8), MeshKit.WOOD)
-	MeshKit.box(g, Vector3(sim.W * 0.5, gh + 2.5, sim.wall_y + 0.45), Vector3(sim.gate1 - sim.gate0 - 1.0, 0.3, 0.1), MeshKit.DARK)
+	var g := Arch.begin()
+	var gw := sim.gate1 - sim.gate0
+	Arch.block(g, Vector3(gm, gy - 0.2, sim.wall_y + 0.2), Vector3(gw, 5.4, 0.6), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.WOOD)
+	for k in 3:
+		Arch.block(g, Vector3(gm, gy + 0.8 + k * 1.6, sim.wall_y + 0.53), Vector3(gw - 0.3, 0.18, 0.06), Basis.IDENTITY, Color(0.2, 0.2, 0.22), Arch.PLAIN, Arch.PLAIN)
 	gate_node = MeshInstance3D.new()
 	gate_node.mesh = g.commit()
-	gate_node.material_override = MeshKit.material(true, 0.06)
+	gate_node.material_override = w.material_override
 	add_child(gate_node)
+	_town_inside()
 
-## the town behind the walls: blocks of houses along streets, a church, the main street from the gate
+## the town behind the walls: rows of houses along streets, the cathedral and the town hall beyond
+## the open square where the defenders form up
 func _town_inside() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sim.terrain.seed + 5
-	var roofs := [Color(0.72, 0.36, 0.22), Color(0.66, 0.4, 0.26), Color(0.6, 0.46, 0.34), Color(0.76, 0.44, 0.28)]
-	var meshes: Array = []
-	for r in roofs:
-		meshes.append(MeshKit.house(r, rng.randf() < 0.5))
-	var lists: Array = [[], [], [], []]
-	var big: Array = []
+	var st := Arch.begin()
 	var gx := (sim.gate0 + sim.gate1) * 0.5
 	var y := sim.wall_y - 7.0
-	while y > -70.0:
-		var x := -30.0
-		while x < sim.W + 30.0:
-			# the square behind the wall stays open: the defenders form up there
+	var row := 0
+	while y > -75.0:
+		var x := -40.0
+		while x < sim.W + 40.0:
 			var square := x > 4.0 and x < sim.W - 4.0 and y > sim.wall_y - 50.0
-			if not square and absf(x - gx) > 6.0 and fmod(absf(x + 400.0), 26.0) > 4.0:
-				var p := Vector3(x + rng.randf_range(-0.5, 0.5), _ground_y(x, y), y + rng.randf_range(-0.4, 0.4))
-				if rng.randf() < 0.03 and big.is_empty():
-					big.append(p)
-				else:
-					lists[rng.randi() % 4].append(p)
-			x += rng.randf_range(4.2, 5.4)
-		y -= 7.5 if int(y) % 2 == 0 else 9.0
-	var mat := MeshKit.material(true, 0.06)
-	for k in 4:
-		var list: Array = lists[k]
-		if list.is_empty():
-			continue
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = meshes[k]
-		m.instance_count = list.size()
-		for q in list.size():
-			var sc := rng.randf_range(1.0, 1.35)
-			m.set_instance_transform(q, Transform3D(Basis(Vector3.UP, PI if rng.randf() < 0.5 else 0.0).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), list[q]))
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = m
-		mi.material_override = mat
-		add_child(mi)
-	var ch := MeshInstance3D.new()
-	ch.mesh = MeshKit.cathedral()
-	ch.material_override = mat
-	ch.position = Vector3(gx + 24.0, _ground_y(gx + 24.0, sim.wall_y - 62.0), sim.wall_y - 62.0)
-	ch.scale = Vector3.ONE * 1.4
-	add_child(ch)
+			var w := rng.randf_range(4.0, 6.0)
+			if not square and absf(x - gx) > 7.0 and fmod(absf(x + 400.0), 30.0) > 5.0:
+				Arch.house(st, Vector3(x, _ground_y(x, y) - 0.2, y), PI if row % 2 == 0 else 0.0, w - 0.3, rng.randf_range(3.2, 4.2), rng.randi_range(2, 3), rng)
+			x += w
+		y -= 6.0 if row % 2 == 0 else 9.0
+		row += 1
+	Arch.church(st, Vector3(gx + 26.0, _ground_y(gx + 26.0, sim.wall_y - 64.0) - 0.2, sim.wall_y - 64.0), PI, 2.2, true)
+	Arch.palazzo(st, Vector3(gx - 24.0, _ground_y(gx - 24.0, sim.wall_y - 60.0) - 0.2, sim.wall_y - 60.0), 0.0, 2.0, soldier_mat.get_shader_parameter("team1"))
+	Arch.well(st, Vector3(gx + 12.0, _ground_y(gx + 12.0, sim.wall_y - 30.0), sim.wall_y - 30.0), 1.6)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = Arch.material()
+	add_child(mi)
 	ground_mat.set_shader_parameter("town_z", sim.wall_y + 1.5)
+
+## farmhouses, barns and haystacks on the hills around the field (never on the field itself)
+func _countryside() -> void:
+	if sim.siege or sim.arena:
+		return
+	var t := sim.terrain
+	var rng := RandomNumberGenerator.new()
+	rng.seed = t.seed + 11
+	var st := Arch.begin()
+	for k in 4:
+		var left := k % 2 == 0
+		var x := -rng.randf_range(22.0, 40.0) if left else t.w + rng.randf_range(22.0, 40.0)
+		var y := rng.randf_range(30.0, t.h - 30.0)
+		var c := Vector3(x, _ground_y(x, y) - 0.2, y)
+		var rot := rng.randf() * TAU
+		Arch.farmhouse(st, c, rot, rng)
+		Arch.barn(st, c + Basis(Vector3.UP, rot) * Vector3(4.5, 0, 2.5), rot + 0.3)
+		for q in 3:
+			var hp := c + Basis(Vector3.UP, rot) * Vector3(-3.0 - q * 1.6, 0, 4.0)
+			Arch.cylinder(st, hp, 0.6, 0.7, 8, Color(0.82, 0.7, 0.38), Arch.STRAW)
+			Arch.cone(st, hp + Vector3(0, 0.7, 0), 0.65, 0.9, 8, Color(0.84, 0.72, 0.4), Arch.STRAW)
+		Arch.fence(st, c + Basis(Vector3.UP, rot) * Vector3(-4, 0, -3), c + Basis(Vector3.UP, rot) * Vector3(4, 0, -4))
+	if rng.randf() < 0.7:
+		# a watchtower on the far hill
+		var x2 := t.w * rng.randf_range(0.2, 0.8)
+		var y2 := -rng.randf_range(25.0, 40.0)
+		Arch.square_tower(st, Vector3(x2, _ground_y(x2, y2) - 0.5, y2), 3.6, 9.0, Arch.C_STONE.darkened(0.05))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = Arch.material()
+	add_child(mi)
 
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
@@ -453,6 +468,7 @@ func _vegetation() -> void:
 	var gmat := Flora.material()
 	gmat.set_shader_parameter("dryness", 0.75 if t.biome == "autumn" else 0.15)
 	gmat.set_shader_parameter("wind", 2.0)
+	_countryside()
 	Flora.scatter(self, Flora.tuft(t.seed), _keep_out(grass), rng, 0.8, 1.5, gmat)
 	Flora.scatter(self, Flora.tuft(t.seed + 1, true), _keep_out(flowers), rng, 0.8, 1.3, gmat)
 

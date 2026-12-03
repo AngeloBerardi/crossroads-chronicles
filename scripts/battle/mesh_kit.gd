@@ -429,20 +429,47 @@ static func tower(col: Color) -> ArrayMesh:
 	box(st, Vector3(0.7, 8.3, 0), Vector3(1.3, 0.8, 0.06), col)
 	return st.commit()
 
+static func _wheel(st: SurfaceTool, c: Vector3, r: float) -> void:
+	# an eight-spoked wheel: rim as an octagon of boards, a hub, two crossed spokes
+	for k in 8:
+		var t := TAU * k / 8.0
+		obox(st, c + Vector3(0, sin(t) * r, cos(t) * r), Vector3(0.1, 0.12, r * 0.8), Basis(Vector3.RIGHT, -t - PI * 0.5), WOOD.darkened(0.15))
+	box(st, c, Vector3(0.18, 0.2, 0.2), DARK)
+	obox(st, c, Vector3(0.06, r * 1.9, 0.06), Basis(Vector3.RIGHT, 0.4), WOOD)
+	obox(st, c, Vector3(0.06, r * 1.9, 0.06), Basis(Vector3.RIGHT, 0.4 + PI * 0.5), WOOD)
+
 static func cart() -> ArrayMesh:
 	var st := _begin()
-	box(st, Vector3(0, 0.9, 0.3), Vector3(1.4, 0.5, 2.2), WOOD)
-	box(st, Vector3(0, 1.45, 0.3), Vector3(1.3, 0.7, 2.0), Color(0.88, 0.84, 0.72))
-	for x in [-0.75, 0.75]:
-		for z in [-0.4, 1.0]:
-			box(st, Vector3(x, 0.45, z), Vector3(0.12, 0.9, 0.9), DARK)
-	box(st, Vector3(0, 1.0, -1.6), Vector3(0.5, 0.6, 1.4), HORSE)
-	box(st, Vector3(0, 1.4, -2.3), Vector3(0.3, 0.4, 0.5), HORSE)
-	for x in [-0.16, 0.16]:
-		for z in [-1.2, -2.0]:
-			box(st, Vector3(x, 0.4, z), Vector3(0.1, 0.8, 0.1), HORSE, Vector2(0, 1))
-	box(st, Vector3(0.9, 1.9, 1.2), Vector3(0.08, 1.2, 0.08), WOOD)
-	box(st, Vector3(1.2, 2.3, 1.2), Vector3(0.6, 0.4, 0.04), TEAM)
+	# bed, side boards, an arched canvas cover over hoops
+	box(st, Vector3(0, 0.95, 0.4), Vector3(1.4, 0.16, 2.4), WOOD)
+	for x in [-0.68, 0.68]:
+		box(st, Vector3(x, 1.2, 0.4), Vector3(0.06, 0.4, 2.4), WOOD.lightened(0.05))
+	var canvas := Color(0.88, 0.84, 0.72)
+	for k in 5:
+		var t := PI * (0.1 + 0.8 * k / 4.0)
+		obox(st, Vector3(cos(t) * 0.66, 1.4 + sin(t) * 0.62, 0.45), Vector3(0.48, 0.07, 2.2), Basis(Vector3.FORWARD, t - PI * 0.5), canvas.darkened(0.04 * k))
+	box(st, Vector3(0, 1.75, 1.58), Vector3(1.2, 0.6, 0.04), canvas.darkened(0.1))
+	box(st, Vector3(0, 1.3, 0.9), Vector3(0.6, 0.4, 0.5), Color(0.55, 0.4, 0.25))
+	for x in [-0.78, 0.78]:
+		for z in [-0.45, 1.25]:
+			_wheel(st, Vector3(x, 0.5, z), 0.48)
+	box(st, Vector3(0, 0.5, -0.45), Vector3(1.6, 0.08, 0.08), DARK)
+	box(st, Vector3(0, 0.5, 1.25), Vector3(1.6, 0.08, 0.08), DARK)
+	# shafts and a mule
+	for x in [-0.35, 0.35]:
+		box(st, Vector3(x, 0.9, -1.4), Vector3(0.06, 0.06, 1.6), WOOD)
+	var legs := Vector2(0, 1)
+	var mule := Color(0.4, 0.33, 0.27)
+	for x in [-0.15, 0.15]:
+		for z in [-1.4, -2.2]:
+			box(st, Vector3(x, 0.42, z), Vector3(0.11, 0.84, 0.12), mule, legs)
+	box(st, Vector3(0, 1.0, -1.8), Vector3(0.44, 0.44, 1.1), mule)
+	obox(st, Vector3(0, 1.32, -2.42), Vector3(0.2, 0.5, 0.26), Basis(Vector3.RIGHT, -0.6), mule)
+	obox(st, Vector3(0, 1.48, -2.68), Vector3(0.18, 0.2, 0.42), Basis(Vector3.RIGHT, -0.7), mule.darkened(0.1))
+	for x in [-0.06, 0.06]:
+		box(st, Vector3(x, 1.78, -2.5), Vector3(0.05, 0.28, 0.06), mule.darkened(0.15))
+	box(st, Vector3(0.9, 1.9, 1.4), Vector3(0.08, 1.4, 0.08), WOOD)
+	box(st, Vector3(1.25, 2.3, 1.4), Vector3(0.7, 0.45, 0.04), TEAM)
 	return st.commit()
 
 ## a keep with four towers and square walls
@@ -488,11 +515,17 @@ static func haystack() -> ArrayMesh:
 	cone(st, Vector3(0, 0.9, 0), 1.35, 1.2, Color(0.84, 0.72, 0.4), 8)
 	return st.commit()
 
+## a standard: pole with a gilt finial, a crossbar and a swallow-tailed banner with an accent band
 static func flag() -> ArrayMesh:
 	var st := _begin()
 	box(st, Vector3(0, 3.0, 0), Vector3(0.1, 6.0, 0.1), WOOD)
-	box(st, Vector3(0.75, 5.3, 0), Vector3(1.4, 1.1, 0.06), TEAM)
-	box(st, Vector3(0, 6.05, 0), Vector3(0.22, 0.22, 0.22), GOLD)
+	box(st, Vector3(0.75, 5.75, 0), Vector3(1.6, 0.06, 0.06), WOOD.darkened(0.1))
+	box(st, Vector3(0.75, 5.1, 0), Vector3(1.4, 1.2, 0.05), TEAM)
+	box(st, Vector3(0.75, 5.1, 0.005), Vector3(1.4, 0.24, 0.05), ACCENT)
+	box(st, Vector3(0.34, 4.25, 0), Vector3(0.58, 0.5, 0.05), TEAM)
+	box(st, Vector3(1.16, 4.25, 0), Vector3(0.58, 0.5, 0.05), TEAM)
+	box(st, Vector3(0, 6.1, 0), Vector3(0.24, 0.24, 0.24), GOLD)
+	box(st, Vector3(0, 6.35, 0), Vector3(0.08, 0.3, 0.08), GOLD)
 	return st.commit()
 
 static func arrow() -> ArrayMesh:

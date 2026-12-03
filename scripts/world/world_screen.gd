@@ -523,11 +523,11 @@ func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: R
 			var list: Array = chunks[key]
 			var mi := Flora.scatter(world3d, near_mesh if lvl == 0 else far_mesh, list, r2, 0.85, 1.3, mat)
 			if lvl == 0:
-				mi.visibility_range_end = 250.0
-				mi.visibility_range_end_margin = 20.0
+				mi.visibility_range_end = 200.0
+				mi.visibility_range_end_margin = 15.0
 			else:
-				mi.visibility_range_begin = 230.0
-				mi.visibility_range_begin_margin = 20.0
+				mi.visibility_range_begin = 185.0
+				mi.visibility_range_begin_margin = 15.0
 
 ## farmhouses and haystacks scattered in the fields
 func _farms(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
@@ -543,23 +543,30 @@ func _farms(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
 			houses.append(Vector3(x, _h(x, y), y))
 		elif rng.randf() < 0.06:
 			stacks.append(Vector3(x, _h(x, y), y))
-	var mat := _vc_mat()
-	for pair in [[MeshKit.house(Color(0.72, 0.4, 0.26), false), houses, 0.5], [MeshKit.haystack(), stacks, 0.7]]:
-		var list: Array = pair[1]
-		if list.is_empty():
-			continue
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.mesh = pair[0]
-		m.instance_count = list.size()
-		for k in list.size():
-			var sc: float = pair[2] * rng.randf_range(0.85, 1.15)
-			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), list[k]))
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = m
-		mi.material_override = mat
-		mi.visibility_range_end = 320.0
-		world3d.add_child(mi)
+	# built at 1/0.6 scale inside a node scaled 0.6, to match the houses of the towns
+	var K := 1.0 / 0.6
+	var st := Arch.begin()
+	for p in houses:
+		var q: Vector3 = p * K
+		Arch.farmhouse(st, q + Vector3(0, -0.3, 0), rng.randf() * TAU, rng)
+		if rng.randf() < 0.5:
+			var bx := q.x + rng.randf_range(4.0, 5.0)
+			var bz := q.z + rng.randf_range(-3.0, 3.0)
+			Arch.barn(st, Vector3(bx, _h(bx / K, bz / K) * K - 0.2, bz), rng.randf() * TAU)
+	for p in stacks:
+		var q2: Vector3 = p * K
+		Arch.cylinder(st, q2, 0.7, 0.8, 7, Color(0.82, 0.7, 0.38), Arch.STRAW)
+		Arch.cone(st, q2 + Vector3(0, 0.8, 0), 0.75, 1.0, 7, Color(0.84, 0.72, 0.4), Arch.STRAW)
+	if houses.is_empty() and stacks.is_empty():
+		return
+	if arch_mat == null:
+		arch_mat = Arch.material()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = arch_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3.ONE * 0.6
+	world3d.add_child(mi)
 
 var overlay: MeshInstance3D
 var world_env: WorldEnvironment
@@ -648,101 +655,59 @@ func _near_town(p: Vector2, r: float) -> bool:
 func _vc_mat() -> StandardMaterial3D:
 	return MeshKit.material(true, 0.07)
 
+var arch_mat: ShaderMaterial
+
+## the ground under a place, in the place's own units (so houses follow the slope)
+func _ground_fn(n: Node3D) -> Callable:
+	var o := n.position
+	var sc := n.scale.x
+	return func(x: float, z: float) -> float: return (_h(o.x + x * sc, o.z + z * sc) - o.y) / sc
+
+## a place drawn twice: full detail near the camera, a lighter version far away
+func _two_lods(n: Node3D, near: ArrayMesh, far: ArrayMesh) -> void:
+	if arch_mat == null:
+		arch_mat = Arch.material()
+	var a := MeshInstance3D.new()
+	a.mesh = near
+	a.material_override = arch_mat
+	var r := 120.0 if Settings.quality == 0 else 200.0
+	a.visibility_range_end = r
+	a.visibility_range_end_margin = 15.0
+	n.add_child(a)
+	var b := MeshInstance3D.new()
+	b.mesh = far
+	b.material_override = arch_mat
+	b.visibility_range_begin = r - 15.0
+	b.visibility_range_begin_margin = 15.0
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(b)
+
 func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	for ch in n.get_children():
 		ch.queue_free()
 	var col := DB.faction_color(t["f"])
+	var g := _ground_fn(n)
+	var seed := int(t["id"]) * 31 + 7 + c.seed
 	if t.get("kind", "town") == "castle":
-		var cm := MeshInstance3D.new()
-		cm.mesh = MeshKit.castle(col, int(t["id"]))
-		cm.material_override = _vc_mat()
-		cm.scale = Vector3.ONE * 0.75
-		n.add_child(cm)
+		_two_lods(n, Places.castle(seed, col, g, 0), Places.castle(seed, col, g, 1))
 		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(t["id"]) * 31 + 7
-	var roofs := [Color(0.78, 0.36, 0.22), Color(0.72, 0.42, 0.26), Color(0.62, 0.5, 0.36), col.darkened(0.1)]
-	var mat := _vc_mat()
-	for k in 9:
-		var h := MeshInstance3D.new()
-		h.mesh = MeshKit.house(roofs[k % roofs.size()], k % 3 == 0)
-		h.material_override = mat
-		var a := k * TAU / 9.0 + rng.randf() * 0.3
-		var rr := 3.4 + (k % 2) * 1.6
-		h.position = Vector3(cos(a) * rr, 0, sin(a) * rr)
-		h.rotation.y = -a + PI * 0.5 + rng.randf_range(-0.2, 0.2)
-		h.scale = Vector3.ONE * 0.62
-		n.add_child(h)
-	var wall := MeshInstance3D.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 16:
-		if k == 4:
-			continue
-		var a := k * TAU / 16.0
-		var wb := Basis(Vector3.UP, -a + PI * 0.5)
-		var p := Vector3(cos(a) * 7.6, 0, sin(a) * 7.6)
-		# a wall segment with merlons, rotated to follow the ring
-		for q in [[Vector3(0, 0.55, 0), Vector3(3.1, 1.1, 0.5)], [Vector3(-1.1, 1.25, 0), Vector3(0.5, 0.3, 0.5)], [Vector3(0, 1.25, 0), Vector3(0.5, 0.3, 0.5)], [Vector3(1.1, 1.25, 0), Vector3(0.5, 0.3, 0.5)]]:
-			MeshKit.obox(st, p + wb * q[0], q[1], wb, Color(0.82, 0.78, 0.7))
-	wall.mesh = st.commit()
-	wall.material_override = mat
-	n.add_child(wall)
-	var tw := MeshInstance3D.new()
-	tw.mesh = MeshKit.tower(col)
-	tw.material_override = _vc_mat()
-	tw.scale = Vector3.ONE * 0.6
-	n.add_child(tw)
-	if t.has("capital"):
-		var ch := MeshInstance3D.new()
-		ch.mesh = MeshKit.cathedral()
-		ch.material_override = _vc_mat()
-		ch.position = Vector3(-2.0, 0, 2.0)
-		ch.scale = Vector3.ONE * 0.55
-		n.add_child(ch)
+	var cap := t.has("capital")
+	var size := 1.15 if cap else clampf(0.85 + 0.15 * float(t.get("prosper", 1.0)), 0.9, 1.08)
+	_two_lods(n, Places.town(seed, col, cap, size, g, 0), Places.town(seed, col, cap, size, g, 1))
 
 func _site_meshes(n: Node3D, st: Dictionary) -> void:
-	var mat := _vc_mat()
-	var stl := SurfaceTool.new()
-	stl.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(st["id"]) * 17 + 3
+	var g := _ground_fn(n)
+	var seed := int(st["id"]) * 17 + 3 + c.seed
 	match st["kind"]:
 		"villaggio":
-			for k in 3:
-				var h := MeshInstance3D.new()
-				h.mesh = MeshKit.house(Color(0.66, 0.5, 0.3), false)
-				h.material_override = mat
-				h.position = Vector3(cos(k * 2.1) * 2.6, 0, sin(k * 2.1) * 2.6)
-				h.rotation.y = rng.randf() * TAU
-				h.scale = Vector3.ONE * 0.5
-				n.add_child(h)
-			MeshKit.box(stl, Vector3(4, 0.05, 1), Vector3(4, 0.1, 3), Color(0.72, 0.62, 0.3))
-			MeshKit.box(stl, Vector3(-4, 0.05, -1), Vector3(3, 0.1, 4), Color(0.6, 0.55, 0.28))
+			_two_lods(n, Places.village(seed, g, 0), Places.village(seed, g, 1))
 		"monastero":
-			MeshKit.box(stl, Vector3(0, 1.2, 0), Vector3(6, 2.4, 3), Color(0.92, 0.9, 0.84))
-			MeshKit.gable(stl, Vector3(0, 2.4, 0), 6, 3, 1.4, Color(0.5, 0.48, 0.5))
-			MeshKit.box(stl, Vector3(2.6, 2.6, 1.6), Vector3(1.4, 5.2, 1.4), Color(0.92, 0.9, 0.84))
-			MeshKit.cone(stl, Vector3(2.6, 5.2, 1.6), 1.0, 1.6, Color(0.5, 0.48, 0.5), 4)
+			_two_lods(n, Places.abbey(seed, g, 0), Places.abbey(seed, g, 1))
 		"locanda":
-			var h := MeshInstance3D.new()
-			h.mesh = MeshKit.house(Color(0.7, 0.32, 0.2), true)
-			h.material_override = mat
-			h.scale = Vector3.ONE * 0.7
-			n.add_child(h)
-			MeshKit.box(stl, Vector3(2.4, 1.6, -1.2), Vector3(0.1, 3.2, 0.1), MeshKit.WOOD)
-			MeshKit.box(stl, Vector3(2.4, 2.8, -1.7), Vector3(0.08, 0.6, 0.9), UI.BRASS)
-			MeshKit.box(stl, Vector3(-2.6, 0.5, 1.5), Vector3(1.2, 1.0, 1.2), MeshKit.WOOD)
-		"rovina":
-			for k in 6:
-				var a := k * TAU / 6.0
-				var hh := rng.randf_range(0.6, 3.2)
-				MeshKit.obox(stl, Vector3(cos(a) * 3.0, hh * 0.5, sin(a) * 3.0), Vector3(2.6, hh, 0.6), Basis(Vector3.UP, -a + PI * 0.5), Color(0.62, 0.6, 0.56))
-			MeshKit.box(stl, Vector3(0, 2.4, 0), Vector3(1.6, 4.8, 1.6), Color(0.55, 0.53, 0.5))
-	var mi := MeshInstance3D.new()
-	mi.mesh = stl.commit()
-	mi.material_override = mat
-	n.add_child(mi)
+			_two_lods(n, Places.inn(seed, g, 0), Places.inn(seed, g, 1))
+		_:
+			var lair: bool = st.get("lair", false)
+			_two_lods(n, Places.ruin(seed, g, lair, 0), Places.ruin(seed, g, lair, 1))
 
 var clouds: Array = []
 
@@ -786,15 +751,17 @@ func _party_node(p: Dictionary) -> Node3D:
 	var n := Node3D.new()
 	var col := DB.faction_color(p["f"])
 	var fig := MeshInstance3D.new()
-	var kind := "captain" if p["kind"] == "player" or p["kind"] == "clan" else ("knight" if p["kind"] == "lord" else ("militia" if p["kind"] == "villagers" else "sword"))
-	fig.mesh = _tinted(MeshKit.cart() if p["kind"] == "caravan" else MeshKit.soldier(kind), col)
-	fig.scale = Vector3.ONE * 3.2
+	var grp := Places.party(str(p["kind"]), col)
+	grp.surface_set_material(0, _vc_mat())
+	fig.mesh = grp
+	fig.scale = Vector3.ONE * 2.3
 	n.add_child(fig)
-	var fl := MeshInstance3D.new()
-	fl.mesh = _tinted(MeshKit.flag(), col)
-	fl.position = Vector3(2.2, 0, 0)
-	fl.scale = Vector3.ONE * 1.4
-	n.add_child(fl)
+	if p["kind"] == "caravan":
+		var fl := MeshInstance3D.new()
+		fl.mesh = _tinted(MeshKit.flag(), col)
+		fl.position = Vector3(2.2, 0, 0)
+		fl.scale = Vector3.ONE * 1.4
+		n.add_child(fl)
 	if p["kind"] == "player":
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
