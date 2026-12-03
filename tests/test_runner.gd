@@ -188,6 +188,62 @@ func _initialize() -> void:
 	c.towns[4]["f"] = "player"
 	check(Politica.propose(c, "corvee") != "" and Politica.has(c, "player", "corvee"), "politics: the ruler enacts a law")
 	check(Politica.clan_tier(c) >= 0 and not Politica.accounts(c).is_empty(), "clan: tier and accounts")
+	# the people: notables give recruits by trust, favours pay, lords have families, realms vote
+	var cw := Campaign.new()
+	cw.new_game(5)
+	check(cw.heroes.size() > 40 and cw.clans.size() > 12 and cw.notables.size() > 60, "people: %d heroes, %d clans, %d notables" % [cw.heroes.size(), cw.clans.size(), cw.notables.size()])
+	var kings_ok := true
+	for f in DB.REALMS:
+		if Nobili.ruler(cw, f).is_empty():
+			kings_ok = false
+	check(kings_ok, "people: every realm has a sovereign")
+	var nn: Dictionary = cw.notables[0]
+	nn["rel"] = -20
+	var closed := Borghi.open_slots(cw, nn)
+	nn["rel"] = 50
+	check(Borghi.open_slots(cw, nn) > closed, "notables: trust opens recruit slots (%d -> %d)" % [closed, Borghi.open_slots(cw, nn)])
+	nn["slots"][0] = {"type": "spears", "men": 10}
+	cw.gold = 5000
+	var men0 := cw.men(cw.me())
+	check(Borghi.recruit(cw, 0, 0) == "" and cw.men(cw.me()) == men0 + 10, "notables: recruiting adds men")
+	nn["issue"] = {"kind": "consegna", "good": "grano", "qty": 5, "reward": 300, "expires": cw.day() + 9}
+	Borghi.take_issue(cw, 0)
+	cw.cargo["grano"] = 6
+	var gw0 := cw.gold
+	check(Borghi.complete(cw, 0) == "" and cw.gold == gw0 + 300 and int(nn["rel"]) > 50, "notables: a favour done pays and earns trust")
+	for k in 150:
+		cw.advance(24.0)
+		cw.event = -1
+		cw.pending = -1
+	var born := cw.heroes.filter(func(h): return Nobili.age_of(cw, h) < 2).size()
+	check(born > 0, "people: children are born (%d in 150 days)" % born)
+	var pros := 0.0
+	for t in cw.towns:
+		pros += float(t["pro"])
+	check(pros / cw.towns.size() > 1500.0, "settlements: prosperity holds (%d)" % int(pros / cw.towns.size()))
+	var tw: Dictionary = cw.towns.filter(func(t): return t["kind"] == "town")[0]
+	check(Borghi.price(tw, "spezie") > Borghi.price(tw, "argilla"), "market: dear goods cost more than cheap ones")
+	cw.vassal_of = DB.REALMS[0]
+	var dcs := Politica._new_decision(cw, cw.vassal_of, "legge", "senato", ["approva", "lascia"], "Senato?")
+	cw.influence = 200
+	Politica.push(cw, int(dcs["id"]), "approva", 200)
+	dcs["until"] = cw.day()
+	Politica.decisions_day(cw)
+	check(Politica.has(cw, cw.vassal_of, "senato"), "politics: influence carries a vote")
+	var suit := Nobili.suitors(cw)
+	if not suit.is_empty():
+		Nobili.conclude(cw, "sposa", int(suit[0]["id"]))
+		check(cw.spouse != "" and Nobili.player_family(cw).size() >= 1, "family: marriage brings the spouse into the clan")
+	var lp := cw.parties.filter(func(p): return p["kind"] == "lord" and p.has("hero"))
+	var tries := 0
+	while cw.lord_prisoners.is_empty() and tries < 20 and not lp.is_empty():
+		Nobili.party_beaten(cw, lp[tries % lp.size()], true)
+		tries += 1
+	check(not cw.lord_prisoners.is_empty() and Nobili.take_ransom(cw, int(cw.lord_prisoners[0])) > 0, "prisoners: a captured lord is ransomed")
+	var dw := cw.to_dict()
+	var cw2 := Campaign.new()
+	cw2.from_dict(JSON.parse_string(JSON.stringify(dw)))
+	check(cw2.heroes.size() == cw.heroes.size() and cw2.notables.size() == cw.notables.size() and cw2.lords.size() == cw.heroes.size(), "save: people survive save and load")
 	# save and load keep the new state
 	var dd := c.to_dict()
 	var cl := Campaign.new()

@@ -137,6 +137,58 @@ func smoke() -> void:
 	w.close_book()
 	for tab in ["menu", "taverna", "rocca", "torneo"]:
 		w._open_town(2, tab)
+	print("smoke: people")
+	w._open_town(2, "notabili")
+	var nid := -1
+	for n in c.notables:
+		if n["home"] == "t2":
+			nid = int(n["id"])
+	if nid >= 0:
+		c.notables[nid]["rel"] = 50
+		Borghi.recruit(c, nid, 0)
+		c.notables[nid]["issue"] = Borghi._new_issue(c, c.notables[nid])
+		Borghi.take_issue(c, nid)
+		w._open_town(2, "notabili")
+	w._open_town(2, "signori")
+	w._open_town(2, "bottega")
+	c.towns[3]["f"] = "player"
+	w._open_town(3, "feudo")
+	Borghi.queue(c, 3, "mercato")
+	w._open_town(3, "feudo")
+	for st in c.sites:
+		if st["kind"] == "villaggio":
+			w._open_site(int(st["id"]))
+			break
+	var hh: Dictionary = Nobili.suitors(c)[0]
+	w._hero_talk(int(hh["id"]), func(): w._close())
+	w._persuade(int(hh["id"]), "sposa", func(): w._close())
+	var stp := Nobili.persuade_start(c, int(hh["id"]), "sposa")
+	stp["got"] = 9
+	stp["over"] = true
+	stp["won"] = true
+	w._persuade(int(hh["id"]), "sposa", func(): w._close(), stp)
+	w._barter(int(hh["id"]), "sposa", {"gold": 0, "prisoners": [], "influence": 0}, func(): w._close())
+	c.gold += 9000
+	Nobili.barter_pay(c, {"gold": Nobili.barter_need(c, "sposa", int(hh["id"]))})
+	Nobili.conclude(c, "sposa", int(hh["id"]))
+	c.vassal_of = c.towns[2]["f"]
+	Politica._new_decision(c, c.vassal_of, "guerra", "ferro" if c.vassal_of != "ferro" else "valdor", ["si", "no"], "Guerra?")
+	for sb in ["clan", "decisioni"]:
+		w.open_book("regno", sb)
+		await tree.process_frame
+	w.open_book("clan")
+	w.open_book("enciclopedia", "clan")
+	w.open_book("enciclopedia", "signori")
+	var lordp := c.parties.filter(func(p): return p["kind"] == "lord")
+	if not lordp.is_empty():
+		Nobili.party_beaten(c, lordp[0], true)
+		w.open_book("truppe")
+	c.vassal_of = ""
+	w.close_book()
+	for k in 3:
+		c.advance(24.0)
+		c.event = -1
+		c.pending = -1
 	print("smoke: siege camp")
 	var foe := -1
 	for t in c.towns:
@@ -262,6 +314,28 @@ func shots(dir: String) -> void:
 		await tree.create_timer(0.4).timeout
 		await snap.call("book_" + tab)
 	Game.screen.close_book()
+	var ws = Game.screen
+	ws._open_town(0, "notabili")
+	await tree.create_timer(0.4).timeout
+	await snap.call("notables")
+	cc.towns[0]["f"] = "player"
+	ws._open_town(0, "feudo")
+	await tree.create_timer(0.4).timeout
+	await snap.call("fief")
+	for st in cc.sites:
+		if st["kind"] == "villaggio":
+			ws._open_site(int(st["id"]))
+			break
+	await tree.create_timer(0.4).timeout
+	await snap.call("village")
+	var su: Array = Nobili.suitors(cc)
+	ws._persuade(int(su[0]["id"]), "sposa", func(): ws._close())
+	await tree.create_timer(0.4).timeout
+	await snap.call("persuade")
+	ws.open_book("enciclopedia", "signori")
+	await tree.create_timer(0.4).timeout
+	await snap.call("heroes")
+	ws._close()
 	Game.start_battle(Game.campaign.siege_cfg(1, 400), "campaign")
 	await tree.create_timer(1.0).timeout
 	var sb = Game.screen

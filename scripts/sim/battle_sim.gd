@@ -92,6 +92,7 @@ func setup(cfg: Dictionary) -> void:
 		var sfx_: Dictionary = cfg.get("siege_fx", {})
 		gate_mult = float(sfx_.get("gate", 1.0)) * (2.6 if int(eng.get("ariete", 0)) > 0 else 1.0)
 		climb_need = int(CLIMB / (float(sfx_.get("climb", 1.0)) * (1.0 + 0.8 * int(eng.get("torre", 0)))))
+		gate_hp *= 0.8 + 0.2 * int(cfg.get("walls", 1))
 		if int(eng.get("trabucco", 0)) > 0:
 			gate_hp *= 0.6
 	var armies: Array = cfg["armies"]

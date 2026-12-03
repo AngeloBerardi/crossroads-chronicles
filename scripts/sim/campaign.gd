@@ -60,6 +60,12 @@ var influence_f := 0.0
 var policies := {}            # realm -> [policy ids]
 var army := {}                # {lords: [party ids], cohesion}
 var morale := 60.0            # the company's mood (0..100)
+# the people of the world (Nobili, Borghi)
+var heroes: Array = []         # lords, ladies, children: index = id
+var clans: Array = []          # index = id; 0 is the player's
+var lord_prisoners: Array = [] # hero ids you hold
+var notables: Array = []       # the people who matter in towns and villages
+var decisions: Array = []      # votes open in your realm
 var siege_camp := {}          # {town, ariete, torre, trabucco, days}
 var moved_today := false
 var last_loot: Array = []      # items picked up in the last battle
@@ -108,6 +114,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 		_spawn_bandits()
 	Cronache.init(self)
 	Mondo.init(self)
+	Nobili.init(self)
+	Borghi.init(self)
 	Regno.init(self)
 	Eroe.create(self, hero["origin"])
 	Armeria.ensure(self)
@@ -388,6 +396,11 @@ func _spawn_lord(f: String) -> void:
 	var rank := clampi(rng.randi_range(1, 3) + int(DIFF_FX[diff]["ai"]) + (1 if day() > 60 and rng.randf() < 0.4 else 0), 0, 3)
 	var lord := _party("lord", f, DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)], p.x, p.y, regs, true, rank)
 	lord["goal"] = "patrol"
+	if not clans.is_empty():
+		var h := Nobili.free_lord(self, f)
+		if not h.is_empty():
+			Nobili.link(self, lord, h)
+			lords["h%d" % int(h["id"])] = h
 	Mondo.meet(self, lord)
 
 func _spawn_bandits() -> void:
@@ -457,6 +470,11 @@ func advance(dh: float) -> bool:
 			pending = p["id"]
 			encounter.emit(p["id"])
 			return true
+	for p in parties:
+		if p.get("gone", false) and p.has("hero") and int(p["hero"]) < heroes.size():
+			var h: Dictionary = heroes[int(p["hero"])]
+			if int(h["party"]) == int(p["id"]):
+				h["party"] = -1
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	return false
 
@@ -580,6 +598,8 @@ func _ai_clashes() -> void:
 			_bleed(win, 0.15 + 0.3 * minf(pa, pb) / maxf(pa, pb))
 			lose["gone"] = true
 			Mondo.lost_on_road(self, lose)
+			if lose["kind"] == "lord":
+				Nobili.party_beaten(self, lose, false)
 			if win["kind"] == "clan":
 				gold += 60 + int(power(lose) / 80.0)
 				renown += 1
@@ -605,6 +625,9 @@ func _new_day() -> void:
 	Eroe.daily(self, moved_today)
 	moved_today = false
 	Politica.daily(self)
+	Nobili.new_day(self)
+	Borghi.new_day(self)
+	Politica.decisions_day(self)
 	_mood()
 	if vassal_of != "":
 		gold += 60
@@ -633,11 +656,13 @@ func _new_day() -> void:
 					_note("%s cade in mano a %s!", [t["name"], DB.FACTIONS[p["f"]]["name"]])
 				t["f"] = p["f"]
 				t["garrison"] = 60
+				t["queue"] = []
+				Politica.new_fief(self, t, p)
 				_bleed(p, 0.15)
 				p["goal"] = "patrol"
 	# towns recover
 	for t in towns:
-		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), Regno.garrison_cap(t) if t["f"] == "player" else 160)
+		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), Borghi.garrison_cap(t) if t["f"] == "player" else int(Borghi.garrison_cap(t) * 0.75))
 		if day() % 7 == 0:
 			_refill(t)
 	# realms: new lords, peace and war
@@ -845,6 +870,7 @@ func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
 		for k in eng:
 			eng[k] = int(siege_camp.get(k, 0))
 	cfg["engines"] = eng
+	cfg["walls"] = int(t.get("build", {}).get("mura", 1))
 	cfg["siege_fx"] = {"gate": 1.0 + Eroe.fx(self, "siege") + Eroe.sk(self, "ingegneria") / 300.0, "climb": 1.0 + Eroe.fx(self, "climb")}
 	if eng["trabucco"] > 0:
 		cfg["mods"][1]["morale"] = float(cfg["mods"][1]["morale"]) - 14.0
@@ -946,6 +972,9 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 					caught.append({"type": e["regs"][i]["type"], "men": int(lost1[k])})
 			Mondo.add_prisoners(self, caught, 0.35 + Eroe.fx(self, "prisoners"))
 			Mondo.progress(self, "won", int(e["id"]))
+			Borghi.on_party_beaten(self, int(e["id"]))
+			if e["kind"] == "lord":
+				Nobili.party_beaten(self, e, true)
 			Mondo.lost_on_road(self, e)
 			if e["kind"] == "lord" and lords.has(Mondo.lord_key(e)):
 				lords[Mondo.lord_key(e)]["rel"] = int(lords[Mondo.lord_key(e)]["rel"]) - 8
@@ -1019,10 +1048,11 @@ func to_dict() -> Dictionary:
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
-		"lords": lords, "prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
+		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
 		"inv": inv, "gear": gear, "influence": influence, "influence_f": influence_f, "policies": policies, "army": army,
-		"morale": morale, "siege_camp": siege_camp}
+		"morale": morale, "siege_camp": siege_camp,
+		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions}
 
 func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
@@ -1129,6 +1159,42 @@ func from_dict(d: Dictionary) -> void:
 	siege_camp = d.get("siege_camp", {})
 	for k in siege_camp:
 		siege_camp[k] = int(siege_camp[k])
+	heroes = d.get("heroes", [])
+	for h in heroes:
+		for k in ["id", "born", "clan", "rel", "spouse", "party"]:
+			h[k] = int(h[k])
+		var ks: Array = []
+		for x in h["kids"]:
+			ks.append(int(x))
+		h["kids"] = ks
+		var ps: Array = []
+		for x in h.get("par", []):
+			ps.append(int(x))
+		h["par"] = ps
+	clans = d.get("clans", [])
+	for cl in clans:
+		for k in ["id", "renown", "leader", "gold"]:
+			cl[k] = int(cl[k])
+	lord_prisoners = []
+	for x in d.get("lord_prisoners", []):
+		lord_prisoners.append(int(x))
+	notables = d.get("notables", [])
+	for n in notables:
+		for k in ["id", "power", "rel"]:
+			n[k] = int(n[k])
+	decisions = d.get("decisions", [])
+	for p in parties:
+		if p.has("hero"):
+			p["hero"] = int(p["hero"])
+	for t in towns:
+		if t.has("clan"):
+			t["clan"] = int(t["clan"])
+	if heroes.is_empty():
+		# an older save: the nobility and the settlements come to life now
+		Nobili.init(self)
+		Borghi.init(self)
+	else:
+		Nobili.refresh_index(self)
 	Cronache.ensure(self)
 	Eroe.ensure(self)
 	Armeria.ensure(self)

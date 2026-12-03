@@ -29,6 +29,9 @@ static func init(c: Campaign) -> void:
 
 ## every lord gets a character and a standing with you, remembered by name
 static func meet(c: Campaign, p: Dictionary) -> Dictionary:
+	var h := Nobili.hero_of(c, p) if not c.heroes.is_empty() else {}
+	if not h.is_empty():
+		return h
 	var n: String = p["name"] + "|" + str(p["f"])
 	if not c.lords.has(n):
 		c.lords[n] = {"trait": TRAITS[c.rng.randi_range(0, TRAITS.size() - 1)], "rel": c.rng.randi_range(-5, 5), "met": false}
@@ -36,6 +39,8 @@ static func meet(c: Campaign, p: Dictionary) -> Dictionary:
 	return c.lords[n]
 
 static func lord_key(p: Dictionary) -> String:
+	if p.has("hero"):
+		return "h%d" % int(p["hero"])
 	return p["name"] + "|" + str(p["f"])
 
 # ---------------------------------------------------------------- roads
@@ -52,6 +57,14 @@ static func spawn_caravan(c: Campaign) -> void:
 	var b: Dictionary = dests[c.rng.randi_range(0, dests.size() - 1)]
 	var goods := Cronache.GOODS.keys()
 	var g: String = goods[c.rng.randi_range(0, goods.size() - 1)]
+	# a caravan carries what is cheap at home
+	if a.has("prices"):
+		var best := 1e9
+		for gg in goods:
+			var ratio := float(a["prices"].get(gg, 10)) / float(Cronache.GOODS[gg]["base"])
+			if ratio < best and c.rng.randf() < 0.7:
+				best = ratio
+				g = gg
 	var cv := c._party("caravan", f, "Carovana", a["x"] + 3.0, a["y"] + 3.0, [{"type": "spears", "men": c.rng.randi_range(15, 30), "xp": 1}, {"type": "lightcav", "men": 8, "xp": 0}], false, 0)
 	cv["goal"] = "trade"
 	cv["goal_id"] = int(b["id"])
@@ -81,8 +94,10 @@ static func arrivals(c: Campaign) -> void:
 		if Vector2(p["x"], p["y"]).distance_to(Vector2(p["tx"], p["ty"])) < 1.5:
 			var t: Dictionary = c.towns[int(p["goal_id"])]
 			var g: String = p.get("good", "grano")
-			if t.has("prices") and t["prices"].has(g):
-				t["prices"][g] = maxi(3, int(t["prices"][g] * 0.85))
+			if t.has("stock"):
+				t["stock"][g] = float(t["stock"].get(g, 0.0)) + (14.0 if p["kind"] == "caravan" else 8.0)
+				t["prices"][g] = Borghi.price(t, g)
+				t["pro"] = minf(10000.0, float(t.get("pro", 3000)) + 6.0)
 			t["prosper"] = minf(2.0, float(t.get("prosper", 1.0)) + 0.03)
 			if p.get("escort", false):
 				progress(c, "arrived", int(p["id"]))
@@ -115,10 +130,7 @@ static func new_day(c: Campaign) -> void:
 	if vl < 9 and c.rng.randf() < 0.6:
 		spawn_villagers(c)
 	# workshops pay out
-	for w in c.workshops:
-		var t: Dictionary = c.towns[int(w["town"])]
-		if t["f"] == "player" or not c.hostile_to_player(t["f"]):
-			c.gold += int(workshop_income(t, w["good"]) * workshop_mult(c))
+	Borghi.workshop_day(c)
 	# quests run out
 	for q in c.quests:
 		if c.day() > int(q["until"]) and not q.get("done", false):

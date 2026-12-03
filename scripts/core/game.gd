@@ -67,7 +67,14 @@ func battle_finished(res: Dictionary) -> void:
 			c.gold += prize
 			c.renown += 15
 			c.gain_xp(80)
-			c._note("Campioni del torneo di %s! Premio: %d fiorini.", [c.towns[tourney_town]["name"], prize])
+			# the prize of a tournament is a fine piece from the armourers of the town
+			var fine := Armeria.ITEMS.keys().filter(func(id): return int(Armeria.ITEMS[id]["t"]) >= 4)
+			var item: String = fine[(tourney_town * 7 + c.day()) % fine.size()]
+			Armeria.add(c, item)
+			c.last_loot = [item]
+			for n in Borghi.notables_at(c, "t%d" % tourney_town):
+				n["rel"] = int(n["rel"]) + 3
+			c._note("Campioni del torneo di %s! Premio: %d fiorini e %s.", [c.towns[tourney_town]["name"], prize, Armeria.ITEMS[item]["n"]])
 		else:
 			c._note("Sconfitti al torneo di %s, al turno %d.", [c.towns[tourney_town]["name"], tourney_round])
 		c.towns[tourney_town]["tourney"] = 0

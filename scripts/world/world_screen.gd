@@ -1075,7 +1075,7 @@ func _say(t: String) -> void:
 		Sfx.play("drum", 0.4)
 
 const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Notabili", "condotta": "Condotta",
-	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca"}
+	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti"}
 const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odore di cuoio e di ferro battuto.",
 	"Bandiere sulle torri, carri alle porte, e la guardia che vi squadra dall'alto.",
 	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
@@ -1150,6 +1150,10 @@ func _town_menu(tid: int) -> void:
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 6)
 	chips.add_child(UI.chip(L.t("Guarnigione %d") % int(t["garrison"]), UI.PARCH, 14))
+	Borghi.ensure_town(c, t)
+	chips.add_child(UI.chip(L.t("Prosperità: %s") % L.t(Borghi.pro_label(t)), UI.BRASS, 14))
+	chips.add_child(UI.chip(L.t("Cibo %d") % int(t["foodst"]), UI.GREEN if float(t["foodst"]) > 10 else UI.RED, 14))
+	chips.add_child(UI.chip(L.t("Milizia %d") % int(t["mil"]), UI.PARCH, 14))
 	if own:
 		Regno.fief(t)
 		chips.add_child(UI.chip(L.t("Lealtà %d") % int(t["loyal"]), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED, 14))
@@ -1207,7 +1211,17 @@ func _town_menu(tid: int) -> void:
 	v.add_child(UI.wrap(L.t(TOWN_LINES[(tid + c.day() / 5) % TOWN_LINES.size()]), 17, UI.PARCH))
 	if Regno.feast_here(c, tid):
 		_entry(v, "crown", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
-	_entry(v, "people", L.t("Recluta truppe"), L.t("Reparti %d / %d  ·  volontari: %d tipi") % [c.me()["regs"].size(), c.max_regs(), t["pool"].size()], func(): _open_town(tid, "reclute"))
+	if castle:
+		_entry(v, "people", L.t("Recluta truppe"), L.t("Reparti %d / %d  ·  volontari: %d tipi") % [c.me()["regs"].size(), c.max_regs(), t["pool"].size()], func(): _open_town(tid, "reclute"))
+	else:
+		var nots := Borghi.notables_at(c, "t%d" % tid)
+		var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
+		_entry(v, "people", L.t("Notabili: reclute e favori"), L.t("%d notabili  ·  %d chiedono un favore  ·  reparti %d / %d") % [nots.size(), favs, c.me()["regs"].size(), c.max_regs()], func(): _open_town(tid, "notabili"))
+	var present := _lords_here(tid)
+	if not present.is_empty():
+		_entry(v, "crown", L.t("Signori presenti"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
+	if own:
+		_entry(v, "castle", L.t("Gestisci il feudo"), L.t("Prosperità, lealtà, cibo, cantieri, tasse, governatore"), func(): _open_town(tid, "feudo"))
 	if not castle:
 		_entry(v, "coin", L.t("Mercato"), L.t("Viveri, merci da commerciare, carovane"), func(): _open_town(tid, "mercato"))
 	_entry(v, "sword", L.t("Armaiolo e fucina"), L.t("Armi, armature, cavalli. Vendi il bottino, forgia"), func(): open_book("inventario", "", tid))
@@ -1236,17 +1250,18 @@ func _open_town(tid: int, tab := "menu") -> void:
 		"rocca":
 			v.add_child(UI.wrap(L.t("Il castellano vi riceve nella sala grande. Chi governa qui decide condotte e incarichi."), 19))
 			_row(v, "flag", L.t("Condotta: servire il regno da mercenari"), L.t("Apri"), func(): _open_town(tid, "condotta"))
-			_row(v, "scroll", L.t("Notabili: incarichi e favori"), L.t("Apri"), func(): _open_town(tid, "incarichi"))
+			if t["kind"] == "town":
+				_row(v, "scroll", L.t("Notabili: incarichi e favori"), L.t("Apri"), func(): _open_town(tid, "notabili"))
 			if own:
 				_row(v, "castle", L.t("Governo del feudo: tasse, edifici, guarnigione"), L.t("Apri"), func(): _open_town(tid, "feudo"))
-			if c.vassal_of == "" and not own and t["f"] != "player" and c.contract.is_empty() and int(c.rep.get(t["f"], 0)) >= 20 and Politica.clan_tier(c) >= 1:
+			if c.vassal_of == "" and not own and t["f"] != "player" and c.contract.is_empty() and int(c.rep.get(t["f"], 0)) >= 20 and Politica.can_vassal(c):
 				_row(v, "crown", L.t("Giura fedeltà a %s (diventi vassallo: influenza, leggi, eserciti)") % L.faction_name(t["f"]), L.t("Giura"), func():
 					c.vassal_of = t["f"]
 					c.influence += 30
 					c._note("Il capitano giura fedeltà a %s.", [DB.FACTIONS[t["f"]]["name"]])
 					_open_town(tid, "rocca"))
 			elif c.vassal_of == "" and not own:
-				v.add_child(UI.label(L.t("Per giurare fedeltà servono stima 20 con il regno e rango del clan 1."), 15, UI.MUTED))
+				v.add_child(UI.label(L.t("Per giurare fedeltà servono stima 20 con il regno e rango del clan 2."), 15, UI.MUTED))
 		"taverna":
 			v.add_child(UI.wrap(L.t("Fumo, vino, dadi sul tavolo. Qui si compra di tutto: spade, notizie, uomini."), 19))
 			# mercenaries: a ready platoon, dearer than volunteers
@@ -1351,36 +1366,28 @@ func _open_town(tid: int, tab := "menu") -> void:
 					_open_town(tid, "mercato"), 70, 46))
 				v.add_child(h)
 		"bottega":
+			Borghi.ensure_town(c, t)
 			var has_ws := c.workshops.filter(func(w): return int(w["town"]) == tid)
-			if has_ws.is_empty():
-				var best := "vino"
-				var bp := 0
-				for g in t["prices"]:
-					if int(t["prices"][g]) > bp:
-						bp = int(t["prices"][g])
-						best = g
-				var bg: String = best
-				_row(v, "coin", L.t("Apri una bottega di %s (rende circa %d al giorno)") % [L.t(best.capitalize()), Mondo.workshop_income(t, best)], "%d" % Mondo.WORKSHOP_COST, func():
-					_say(Mondo.buy_workshop(c, tid, bg))
-					_open_town(tid, "bottega"), c.gold >= Mondo.WORKSHOP_COST, 120)
+			v.add_child(UI.wrap(L.t("Una bottega compra in città la materia prima e vende il lavorato: rende la differenza, ogni giorno. Il rango del clan decide quante potete averne (ora %d)." ) % (1 + Politica.clan_tier(c)), 17, UI.MUTED))
+			if not has_ws.is_empty():
+				var kind := Borghi._ws_kind(str(has_ws[0]["good"]))
+				v.add_child(UI.label(L.t("La vostra %s rende circa %d fiorini al giorno.") % [L.t(Borghi.WORKSHOP_NAME[kind]).to_lower(), Borghi.workshop_income(c, t, kind)], 20, UI.BRASS))
 			else:
-				v.add_child(UI.label(L.t("La vostra bottega di %s rende %d fiorini al giorno.") % [L.t(str(has_ws[0]["good"]).capitalize()), Mondo.workshop_income(t, has_ws[0]["good"])], 20, UI.BRASS))
-			v.add_child(UI.label(L.t("L'equipaggiamento del capitano conta nei duelli, nei tornei e in mischia."), 18, Color(UI.PARCH, 0.8)))
-			for slot in Cronache.EQUIP:
-				var items: Array = Cronache.EQUIP[slot]
-				var cur := int(c.equip.get(slot, 0))
-				v.add_child(UI.label(L.t(slot.capitalize()) + ": " + L.t(items[cur]["name"]), 22, UI.BRASS))
-				for k in range(cur + 1, items.size()):
-					var it: Dictionary = items[k]
-					var ss: String = slot
-					var kk: int = k
-					var stats := ""
-					for st in ["atk", "def", "dmg", "armor", "hp", "spd", "charge"]:
-						if it.has(st):
-							stats += " %s+%s" % [L.t(st), str(it[st])]
-					_row(v, "sword" if slot == "arma" else ("hold" if slot == "armatura" else "horse"), L.t(it["name"]) + "  ·" + stats, "%d" % int(it["cost"]), func():
-						_say(Cronache.buy_equip(c, ss, kk))
-						_open_town(tid, "bottega"), c.gold >= int(it["cost"]), 120)
+				var cost := Borghi.workshop_cost(t)
+				for w in Borghi.WORKSHOPS:
+					var ww: String = w
+					var io: Array = Borghi.WORKSHOPS[w]
+					_row(v, "anvil", L.t(Borghi.WORKSHOP_NAME[w]) + "  ·  " + L.t("%s %d → %s %d  ·  circa %d al giorno") % [L.t(Borghi.GOOD_NAME[io[0]]), Borghi.price(t, io[0]), L.t(Borghi.GOOD_NAME[io[1]]), Borghi.price(t, io[1]), Borghi.workshop_income(c, t, w)], "%d" % cost, func():
+						_say(Borghi.buy_workshop(c, tid, ww))
+						_open_town(tid, "bottega"), c.gold >= cost, 110)
+			var here := (t.get("ws", []) as Array).map(func(w): return L.t(Borghi.WORKSHOP_NAME[w]))
+			v.add_child(UI.label(L.t("Botteghe già in città: ") + ", ".join(here), 16, UI.MUTED))
+		"notabili":
+			_notables_page(v, "t%d" % tid, func(): _open_town(tid, "notabili"))
+		"signori":
+			for h in _lords_here(tid):
+				var hid: int = int(h["id"])
+				_row(v, "knight", str(h["name"]) + "\n" + _hero_line(h), L.t("Parla"), func(): _hero_talk(hid, func(): _open_town(tid, "signori")), true, 110)
 		"torneo" when int(t.get("tourney", 0)) < c.day():
 			v.add_child(UI.wrap(L.t("Nessun torneo, oggi. I campioni del posto si allenano con chi paga: una sfida in persona, con armi smussate. Il capitano impara."), 19))
 			v.add_child(UI.primary(L.t("Allenati (20 fiorini)"), func():
@@ -1408,6 +1415,8 @@ func _open_town(tid: int, tab := "menu") -> void:
 			if c.contract.is_empty():
 				if t["f"] == "player":
 					v.add_child(UI.label(L.t("Qui comandi tu: le condotte si firmano nelle città dei regni."), 20))
+				elif not Politica.can_mercenary(c):
+					v.add_child(UI.wrap(L.t("Nessun regno assolda una compagnia senza nome: serve il rango 1 del clan (50 di fama)."), 19))
 				else:
 					var o := c.contract_offer(tid)
 					var en := ""
@@ -1450,58 +1459,20 @@ func _open_town(tid: int, tab := "menu") -> void:
 					Mondo.accept(c, q)
 					_open_town(tid, "incarichi")))
 		"feudo":
-			Regno.fief(t)
-			v.add_child(UI.label(L.t("Rendita: %d fiorini al giorno  ·  lealtà %d  ·  guarnigione massima %d") % [Regno.rent(c, t), int(t["loyal"]), Regno.garrison_cap(t)], 20))
-			var th := UI.hbox(8)
-			th.add_child(UI.label(L.t("Tasse:"), 20))
-			for k in 3:
-				var kk: int = k
-				var tb := UI.button(L.t(Regno.TAX[k]), func():
-					t["tax"] = kk
-					_open_town(tid, "feudo"), 120, 46)
-				if int(t["tax"]) == k:
-					tb.add_theme_stylebox_override("normal", UI.sb(UI.BRASS_D, UI.BRASS, 2))
-				th.add_child(tb)
-			v.add_child(th)
-			if float(t["loyal"]) < 30.0:
-				v.add_child(UI.label(L.t("Il popolo mormora: con la lealtà troppo bassa la città si ribella."), 18, UI.RED))
-			for bkey in Regno.BUILDINGS:
-				var bk: String = bkey
-				var bd: Dictionary = Regno.BUILDINGS[bkey]
-				var lvl := int(t["build"][bkey])
-				var bc := Regno.build_cost(t, bkey)
-				_row(v, "hold", "%s %d/3  ·  %s" % [L.t(bd["name"]), lvl, L.t(bd["desc"])], "%d" % bc if lvl < 3 else "", func():
-					_say(Regno.build(c, tid, bk))
-					_open_town(tid, "feudo"), c.gold >= bc and lvl < 3, 110)
-			v.add_child(UI.label(L.t("Governatore: ") + (L.t(Cronache.companion(t["gov"])["name"]) if str(t["gov"]) != "" else L.t("nessuno")), 20, UI.BRASS))
-			for id in c.companions:
-				var cid: String = id
-				if t["gov"] != id:
-					_row(v, "people", L.t(Cronache.companion(id)["name"]), L.t("Nomina"), func():
-						Regno.set_governor(c, tid, cid)
-						_open_town(tid, "feudo"), true, 110)
-			_row(v, "hold", L.t("Rinforza la guarnigione (+40 uomini)"), "200", func():
-				if c.gold >= 200:
-					c.gold -= 200
-					t["garrison"] = mini(int(t["garrison"]) + 40, Regno.garrison_cap(t))
-				_open_town(tid, "feudo"), c.gold >= 200, 110)
+			_fief_page(v, tid)
 		"festa":
 			v.add_child(UI.label(L.t("Musici, banchetti e i signori di %s al completo.") % L.faction_name(c.feast["f"]), 20))
 			if not c.feast.get("went", false):
 				v.add_child(UI.button(L.t("Partecipa alla festa (stima, fama, conoscenze)"), func():
 					_say(Regno.attend(c))
 					_open_town(tid, "festa")))
-			if not c.court.is_empty():
-				v.add_child(UI.label(L.t("%s vi guarda dall'altra parte della sala. Corteggiamento: %d/3") % [L.t(c.court["lady"]), int(c.court["prog"])], 20, UI.BRASS))
-				if int(c.court["prog"]) >= 3:
-					v.add_child(UI.button(L.t("Chiedi la sua mano"), func():
-						_say(Regno.propose(c))
-						_open_town(tid, "festa")))
-				else:
-					v.add_child(UI.button(L.t("Corteggiala"), func():
-						var r := Regno.woo(c)
-						_toast(L.t(r["say"]))
-						_open_town(tid, "festa")))
+			if c.spouse == "" and c.feast.get("went", false):
+				var ladies := Nobili.suitors(c).filter(func(h): return Nobili.realm_of(c, h) == str(c.feast["f"]))
+				if not ladies.is_empty():
+					v.add_child(UI.section(L.t("Alla festa, da maritare")))
+				for h in ladies.slice(0, 4):
+					var hid: int = int(h["id"])
+					_row(v, "person", str(h["name"]) + "\n" + _hero_line(h), L.t("Corteggia"), func(): _persuade(hid, "sposa", func(): _open_town(tid, "festa")), true, 130)
 			if c.spouse != "":
 				v.add_child(UI.label(L.t("Siete sposato con %s.") % L.t(c.spouse), 19, Color(UI.PARCH, 0.85)))
 	v.add_child(UI.primary(L.t("Indietro"), func(): _open_town(tid, "menu")))
@@ -1511,25 +1482,36 @@ func _open_site(sid: int) -> void:
 	var v := _modal(L.t(st["name"]), 680)
 	match st["kind"]:
 		"villaggio":
-			v.add_child(UI.label(L.t("Contadini diffidenti vendono grano e qualche braccio."), 20))
-			for q in [20, 50]:
-				var qq: int = q
-				_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(q * 0.8), func():
-					if not Cronache.buy_food(c, qq, 0.8):
-						_toast(L.t("Oro insufficiente."))
-					_open_site(sid), c.gold >= int(q * 0.8), 110)
-			_row(v, "spear", L.t("Arruola una milizia di 25 contadini"), "60", func():
-				if c.gold >= 60 and c.me()["regs"].size() < c.max_regs():
-					c.gold -= 60
-					c.me()["regs"].append({"type": "militia", "men": 25, "xp": 0})
-				else:
-					_toast(L.t("Non è possibile adesso."))
-				_open_site(sid), c.gold >= 60, 110)
-			if c.day() - int(st["used"]) >= 10:
-				_row(v, "fire", L.t("Razzia il villaggio (oro e viveri, ma il regno se ne ricorderà)"), L.t("Razzia"), func():
-					Cronache.raid(c, sid)
-					_close()
-					_toast(Game.note_text(c.chron[-1])), true, 120)
+			Borghi.ensure_village(c, st)
+			var vf := Borghi.village_realm(c, st)
+			var tt: Dictionary = c.towns[int(st.get("town", 0))]
+			v.add_child(UI.label(L.t("Villaggio %s  ·  produce %s  ·  legato a %s (%s)") % [L.t(Borghi.hearth_label(st)), L.t(Borghi.GOOD_NAME[st["prod"]]).to_lower(), tt["name"], L.faction_name(vf) if vf != "player" else L.t("vostro")], 18, UI.MUTED))
+			if c.day() < int(st.get("looted", -99)):
+				v.add_child(UI.wrap(L.t("Il villaggio è stato razziato: case bruciate, nessuno ha nulla da vendere. Si riprenderà fra %d giorni.") % (int(st["looted"]) - c.day()), 19, UI.RED.lightened(0.3)))
+			else:
+				var pr := Borghi.village_price(c, st)
+				for q in [5, 15]:
+					var qq: int = q
+					_row(v, "bag", L.t("Compra %d %s") % [q, L.t(Borghi.GOOD_NAME[st["prod"]]).to_lower()], "%d" % (pr * q), func():
+						_say(Borghi.buy_produce(c, sid, qq))
+						_open_site(sid), c.gold >= pr * q, 110)
+				for q in [20, 50]:
+					var qq2: int = q
+					_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(q * 0.8), func():
+						if not Cronache.buy_food(c, qq2, 0.8):
+							_toast(L.t("Oro insufficiente."))
+						_open_site(sid), c.gold >= int(q * 0.8), 110)
+				v.add_child(UI.section(L.t("Gente del villaggio")))
+				_notables_page(v, "v%d" % sid, func(): _open_site(sid))
+				if vf != "player":
+					_row(v, "hold", L.t("Prendi le provviste con la forza (viveri e merce; i paesani non dimenticano)"), L.t("Prendi"), func():
+						_toast(L.t(Borghi.take_supplies(c, sid)))
+						_open_site(sid), true, 110)
+				if c.hostile_to_player(vf):
+					_row(v, "fire", L.t("Razzia e brucia il villaggio (oro, viveri, merce; il regno se ne ricorderà)"), L.t("Razzia"), func():
+						c.advance(10.0)
+						_toast(L.t(Borghi.loot(c, sid)))
+						_close(), true, 120)
 		"monastero":
 			v.add_child(UI.label(L.t("I monaci curano i feriti e pregano per le anime dei caduti."), 20))
 			var ready := c.day() - int(st["used"]) >= 7
@@ -1675,6 +1657,9 @@ func _talk(pid: int, say := "") -> void:
 	var q := UI.label("«" + L.t(line) + "»", 22, UI.PARCH)
 	q.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(q)
+	if p.has("hero") and not c.at_war("player", p["f"]):
+		var hid: int = int(p["hero"])
+		_row(v, "crown", L.t("Parliamo d'altro: nozze, alleanze, eserciti..."), L.t("Parla"), func(): _hero_talk(hid, func(): _talk(pid)), true, 110)
 	for o in Mondo.talk_options(c, p):
 		var key: String = o[0]
 		var cb := func():
@@ -1739,3 +1724,259 @@ func _trade_with(pid: int) -> void:
 				_toast(L.t("Oro insufficiente."))
 			_trade_with(pid), c.gold >= 16, 120)
 	v.add_child(UI.primary(L.t("Chiudi"), _close))
+
+# ---------------------------------------------------------------- the people: notables, lords, persuasion, barter
+func _hero_line(h: Dictionary) -> String:
+	var cl: Dictionary = c.clans[int(h["clan"])]
+	var bits: Array = [L.t("clan") + " " + str(cl["name"]), L.t("%d anni") % Nobili.age_of(c, h)]
+	if h.get("met", false):
+		bits.append(L.t(Mondo.TRAIT_TXT.get(h["trait"], "")))
+	bits.append(L.t("rapporto") + " %d" % int(h["rel"]))
+	if int(h["spouse"]) >= 0:
+		bits.append(L.t("sposato con") + " " + Nobili.name_of(c, int(h["spouse"])))
+	return "  ·  ".join(bits)
+
+## lords in the keep: their party camps by the walls, or they live in a fief of their clan
+func _lords_here(tid: int) -> Array:
+	var t: Dictionary = c.towns[tid]
+	var out: Array = []
+	for p in c.parties:
+		if p["kind"] == "lord" and not p.get("gone", false) and p.has("hero") and not c.at_war("player", p["f"]):
+			if Vector2(p["x"], p["y"]).distance_to(Vector2(t["x"], t["y"])) < 12.0:
+				out.append(c.heroes[int(p["hero"])])
+	var cid := int(t.get("clan", -1))
+	if cid > 0:
+		for h in Nobili.members_of(c, cid):
+			if int(h["party"]) < 0 and h["pris"] == "" and Nobili.age_of(c, h) >= 16 and not out.has(h):
+				out.append(h)
+	return out.slice(0, 6)
+
+func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
+	var list := Borghi.notables_at(c, home)
+	if list.is_empty():
+		v.add_child(UI.label(L.t("Nessuno di importante, qui."), 18, UI.MUTED))
+	for n in list:
+		var nid: int = int(n["id"])
+		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		v.add_child(card)
+		var cv := UI.vbox(6)
+		card.add_child(cv)
+		var power := int(n["power"])
+		var pw := L.t("potente") if power >= 150 else (L.t("influente") if power >= 70 else L.t("di poco conto"))
+		cv.add_child(UI.label(str(n["name"]), 20, UI.BRASS))
+		cv.add_child(UI.label(L.t(Borghi.NOTABLE_KINDS[n["kind"]]) + "  ·  " + pw + "  ·  " + L.t("rapporto") + " %d" % int(n["rel"]), 15, UI.MUTED))
+		var open := Borghi.open_slots(c, n)
+		var sh := HFlowContainer.new()
+		sh.add_theme_constant_override("h_separation", 6)
+		sh.add_theme_constant_override("v_separation", 6)
+		cv.add_child(sh)
+		for k in 6:
+			var kk: int = k
+			var slot: Dictionary = n["slots"][k]
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(110, 64)
+			b.add_theme_font_size_override("font_size", 14)
+			if slot.is_empty():
+				b.text = "—"
+				b.disabled = true
+			else:
+				var cost := Borghi.slot_cost(c, slot)
+				b.text = "%s\n%d  ·  %d" % [L.unit_name(slot["type"]), int(slot["men"]), cost]
+				b.disabled = k >= open or c.gold < cost
+				if k >= open:
+					b.text = "%s\n%s" % [L.unit_name(slot["type"]), L.t("chiuso")]
+			b.pressed.connect(func():
+				Sfx.play("click")
+				_say(Borghi.recruit(c, nid, kk))
+				back.call())
+			sh.add_child(b)
+		if open < 6:
+			cv.add_child(UI.label(L.t("Più vi stima, più posti vi apre (ora %d su 6).") % open, 14, UI.MUTED))
+		var iss: Dictionary = n["issue"]
+		if not iss.is_empty():
+			cv.add_child(UI.wrap("«" + L.t(iss.get("text", "")) + "»", 17, UI.PARCH))
+			if not iss.get("taken", false):
+				_row(cv, "scroll", L.t("Ricompensa: %d fiorini, e la sua amicizia") % int(iss["reward"]), L.t("Accetta"), func():
+					_say(Borghi.take_issue(c, nid))
+					back.call(), true, 120)
+			elif Borghi.can_complete(c, nid):
+				_row(cv, "check", L.t("Potete chiudere il favore adesso."), L.t("Consegna"), func():
+					_say(Borghi.complete(c, nid))
+					back.call(), true, 120)
+			else:
+				cv.add_child(UI.label(L.t("Favore in corso, entro il giorno %d.") % int(iss.get("until", 0)), 15, UI.BRASS))
+
+func _fief_page(v: VBoxContainer, tid: int) -> void:
+	var t: Dictionary = c.towns[tid]
+	Borghi.ensure_town(c, t)
+	Regno.fief(t)
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 20)
+	g.add_theme_constant_override("v_separation", 6)
+	v.add_child(g)
+	var stats := [["Prosperità", "%d (%s)" % [int(t["pro"]), L.t(Borghi.pro_label(t))]], ["Lealtà", "%d" % int(t["loyal"])], ["Sicurezza", "%d" % int(t["sec"])],
+		["Cibo", "%d" % int(t["foodst"])], ["Milizia", "%d" % int(t["mil"])], ["Guarnigione", "%d / %d" % [int(t["garrison"]), Borghi.garrison_cap(t)]],
+		["Rendita", "%d al giorno" % Regno.rent(c, t)], ["Paga guarnigione", "%d al giorno" % Borghi.garrison_wage(t)]]
+	for st in stats:
+		g.add_child(UI.label(L.t(st[0]), 16, UI.MUTED))
+		g.add_child(UI.label(L.t(st[1]), 18))
+	v.add_child(UI.label(L.t("Lealtà: ") + L.t(Borghi.why_loyalty(c, t)), 15, UI.MUTED))
+	if float(t["loyal"]) < 25.0:
+		v.add_child(UI.label(L.t("Il popolo mormora: sotto 10 di lealtà per sei giorni la città si ribella."), 17, UI.RED.lightened(0.3)))
+	var th := UI.hbox(8)
+	th.add_child(UI.label(L.t("Tasse:"), 19))
+	for k in 3:
+		var kk: int = k
+		th.add_child(UI.pill(L.t(Regno.TAX[k]), func():
+			t["tax"] = kk
+			_open_town(tid, "feudo"), int(t["tax"]) == k, 110, 42))
+	v.add_child(th)
+	v.add_child(UI.section(L.t("Cantieri")))
+	var q: Array = t["queue"]
+	if q.is_empty():
+		v.add_child(UI.label(L.t("Nessun cantiere: la città lavora a «%s».") % L.t(Borghi.DEFAULTS[t["def"]]), 17))
+	else:
+		var cur: String = q[0]
+		v.add_child(UI.label(L.t("In costruzione: %s (livello %d)") % [L.t(Borghi.BUILDINGS[cur]["name"]), int(t["build"][cur]) + 1], 18, UI.BRASS))
+		v.add_child(UI.bar(float(t["prog"]), Borghi.build_points(t, cur), UI.BRASS, 10))
+		var rc := Borghi.rush_cost(c, t)
+		_row(v, "coin", L.t("Paga gli operai per finire subito"), "%d" % rc, func():
+			_say(Borghi.rush(c, tid))
+			_open_town(tid, "feudo"), c.gold >= rc, 110)
+		if q.size() > 1:
+			v.add_child(UI.label(L.t("Poi: ") + ", ".join(q.slice(1).map(func(k): return L.t(Borghi.BUILDINGS[k]["name"]))), 15, UI.MUTED))
+	var dh := UI.hbox(6)
+	dh.add_child(UI.label(L.t("Senza cantieri:"), 17))
+	for d in Borghi.DEFAULTS:
+		var dd: String = d
+		dh.add_child(UI.pill(L.t(Borghi.DEFAULTS[d]), func():
+			t["def"] = dd
+			_open_town(tid, "feudo"), t["def"] == d, 0, 40))
+	v.add_child(dh)
+	for bkey in t["build"]:
+		var bk: String = bkey
+		var lvl := int(t["build"][bkey])
+		var queued := q.count(bkey)
+		_row(v, "hold", "%s  %d/3%s  ·  %s" % [L.t(Borghi.BUILDINGS[bkey]["name"]), lvl, ("  (+%d in coda)" % queued) if queued > 0 else "", L.t(Borghi.BUILDINGS[bkey]["desc"])], L.t("In coda") if lvl + queued < 3 else "", func():
+			_say(Borghi.queue(c, tid, bk))
+			_open_town(tid, "feudo"), lvl + queued < 3, 110)
+	v.add_child(UI.section(L.t("Governatore")))
+	v.add_child(UI.label(L.t("Governatore: ") + (L.t(Cronache.companion(t["gov"])["name"]) if str(t["gov"]) != "" else L.t("nessuno")), 18, UI.BRASS))
+	for id in c.companions:
+		var cid: String = id
+		if t["gov"] != id:
+			_row(v, "people", L.t(Cronache.companion(id)["name"]), L.t("Nomina"), func():
+				Regno.set_governor(c, tid, cid)
+				_open_town(tid, "feudo"), true, 110)
+	_row(v, "hold", L.t("Rinforza la guarnigione (+40 uomini)"), "200", func():
+		if c.gold >= 200:
+			c.gold -= 200
+			t["garrison"] = mini(int(t["garrison"]) + 40, Borghi.garrison_cap(t))
+		_open_town(tid, "feudo"), c.gold >= 200, 110)
+
+## talking to a lord or lady: what you can ask depends on who they are and who you are
+func _hero_talk(hid: int, back: Callable) -> void:
+	var h: Dictionary = c.heroes[hid]
+	h["met"] = true
+	var v := _modal(str(h["name"]), 760)
+	v.add_child(UI.label(_hero_line(h), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var f := Nobili.realm_of(c, h)
+	var greet := "Capitano." if int(h["rel"]) >= 0 else "Che volete?"
+	if int(h["rel"]) >= 20:
+		greet = "Che piacere vedervi, amico mio."
+	v.add_child(UI.label("«" + L.t(greet) + "»", 22, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var mine := Politica.my_realm(c)
+	var cl: Dictionary = c.clans[int(h["clan"])]
+	var is_leader := int(cl["leader"]) == hid
+	if c.spouse == "" and Nobili.suitors(c).has(h):
+		_row(v, "person", L.t("Vorrei conoscervi meglio... (corteggiamento)"), L.t("Corteggia"), func(): _persuade(hid, "sposa", back), true, 140)
+	if mine == "player" and is_leader and not cl.get("ruling", false) and f != "player":
+		_row(v, "flag", L.t("Lasciate il vostro sovrano: nel mio regno avrete terre e onore."), L.t("Proponi"), func(): _persuade(hid, "clan", back), true, 140)
+	if mine != "" and f == mine and int(h["party"]) >= 0:
+		_row(v, "knight", L.t("Unitevi al mio esercito."), L.t("Chiedi"), func(): _persuade(hid, "esercito", back), true, 140)
+	if c.hostile_to_player(f) and is_leader and cl.get("ruling", false):
+		_row(v, "crown", L.t("Facciamo la pace."), L.t("Proponi"), func(): _persuade(hid, "pace", back), true, 140)
+	v.add_child(UI.primary(L.t("Congedo"), back))
+
+func _persuade(hid: int, goal: String, back: Callable, st: Dictionary = {}) -> void:
+	if st.is_empty():
+		st = Nobili.persuade_start(c, hid, goal)
+	var h: Dictionary = c.heroes[hid]
+	var v := _modal(L.t(Nobili.PERS_GOALS[goal]["name"]) + "  ·  " + str(h["name"]), 820)
+	v.add_child(UI.label(L.t("Convinzione %d / %d  ·  tentativi rimasti %d") % [int(st["got"]), int(st["need"]), int(st["left"])], 19, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.bar(int(st["got"]), int(st["need"]), UI.GREEN, 14))
+	for line in (st["log"] as Array).slice(-3):
+		v.add_child(UI.label(L.t(line), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if st["over"]:
+		if st["won"]:
+			var need := Nobili.barter_need(c, goal, hid) if goal in ["sposa", "clan"] else 0
+			if need > 0:
+				v.add_child(UI.label(L.t("Siete d'accordo nel cuore. Ora si parla di condizioni."), 19, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+				v.add_child(UI.primary(L.t("Al tavolo delle trattative"), func(): _barter(hid, goal, {"gold": 0, "prisoners": [], "influence": 0}, back)))
+			else:
+				var r := Nobili.conclude(c, goal, hid)
+				v.add_child(UI.label(L.t(r), 20, UI.GREEN.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
+				v.add_child(UI.primary(L.t("Avanti"), back))
+		else:
+			v.add_child(UI.label(L.t("Non si lascia convincere. Riprovate fra qualche tempo."), 19, UI.RED.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
+			v.add_child(UI.primary(L.t("Avanti"), back))
+		return
+	for i in st["offer"]:
+		var ii: int = i
+		var a: Array = Nobili.ARGS[i]
+		var ch := Nobili.arg_chance(c, h, i)
+		var risk: String = [L.t("prudente"), L.t("audace"), L.t("azzardo")][int(a[4])]
+		var b := UI.button("«%s»\n%s  ·  %s  ·  %d%%" % [L.t(a[1]), L.t(Eroe.SKILL_NAME[a[2]]), risk, int(ch * 100)], func():
+			Nobili.persuade_turn(c, st, ii)
+			_persuade(hid, goal, back, st), 0, 76)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override("font_size", 16)
+		v.add_child(b)
+	v.add_child(UI.button(L.t("Lascia perdere"), back, 0, 46))
+
+func _barter(hid: int, goal: String, offer: Dictionary, back: Callable) -> void:
+	var need := Nobili.barter_need(c, goal, hid)
+	var have := Nobili.barter_value(c, offer)
+	var v := _modal(L.t("Trattativa"), 760)
+	v.add_child(UI.label(L.t("Chiedono l'equivalente di %d fiorini. Offrite: %d") % [need, have], 20, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.bar(have, maxi(1, need), UI.GREEN if have >= need else UI.BRASS, 14))
+	var gh := UI.hbox(8)
+	gh.alignment = BoxContainer.ALIGNMENT_CENTER
+	gh.add_child(UI.label(L.t("Oro: %d") % int(offer["gold"]), 19))
+	for amt in [-500, -100, 100, 500]:
+		var a: int = amt
+		gh.add_child(UI.button("%+d" % amt, func():
+			offer["gold"] = clampi(int(offer["gold"]) + a, 0, maxi(0, c.gold))
+			_barter(hid, goal, offer, back), 84, 46))
+	v.add_child(gh)
+	var ih := UI.hbox(8)
+	ih.alignment = BoxContainer.ALIGNMENT_CENTER
+	ih.add_child(UI.label(L.t("Influenza: %d") % int(offer["influence"]), 19))
+	for amt in [-10, 10]:
+		var a2: int = amt
+		ih.add_child(UI.button("%+d" % amt, func():
+			offer["influence"] = clampi(int(offer["influence"]) + a2, 0, maxi(0, c.influence))
+			_barter(hid, goal, offer, back), 84, 46))
+	v.add_child(ih)
+	for pid in c.lord_prisoners:
+		var ph: Dictionary = c.heroes[int(pid)]
+		var on: bool = (offer["prisoners"] as Array).has(int(pid))
+		var ppid: int = int(pid)
+		_row(v, "chain", L.t("Prigioniero: %s (vale %d)") % [ph["name"], Nobili.ransom(c, ph)], L.t("Togli") if on else L.t("Offri"), func():
+			if on:
+				offer["prisoners"].erase(ppid)
+			else:
+				offer["prisoners"].append(ppid)
+			_barter(hid, goal, offer, back), true, 110)
+	var ok := have >= need
+	var bt := UI.primary(L.t("Proponi l'accordo") if ok else L.t("Non basta"), func():
+		if Nobili.barter_value(c, offer) < need:
+			return
+		Nobili.barter_pay(c, offer)
+		var r := Nobili.conclude(c, goal, hid)
+		_close()
+		_toast(L.t(r)))
+	bt.disabled = not ok
+	v.add_child(bt)
+	v.add_child(UI.button(L.t("Rinuncia"), back, 0, 46))

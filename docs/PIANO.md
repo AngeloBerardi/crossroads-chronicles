@@ -87,3 +87,9 @@ Pagamenti, server, servizi a pagamento, iOS.
 - Contro i crash: qualità grafica a tre livelli, discesa automatica se l'app muore in battaglia, registro leggibile nelle impostazioni.
 - Elenco completo e stato: `docs/FUNZIONI.md`.
 - Restano: figli ed eredi, difesa delle proprie città, equipaggiare i compagni, persuasione a barra, traduzioni EN delle nuove scritte.
+
+## Patch «Mondo vivo» (la gente del mondo)
+- Nobiltà vera (`sim/nobili.gd`): signori con clan, età, famiglie, nascite e morti, successioni, prigionieri da riscattare, clan che cambiano bandiera, persuasione a turni e trattativa.
+- Insediamenti vivi (`sim/borghi.gd`): notabili con reclute e favori, prosperità, lealtà, sicurezza, cibo, milizia, edifici in coda, villaggi produttivi, mercato a scorte con 19 merci, botteghe a catena.
+- Consiglio del regno (`sim/politica.gd`): 33 leggi, decisioni su guerra, pace, leggi e feudi, influenza per spostare il voto; il rango del clan apre condotte e vassallaggio.
+- Restano: compagni equipaggiabili, difesa delle proprie città, traduzioni EN.
