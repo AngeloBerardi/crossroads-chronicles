@@ -31,7 +31,9 @@ var gate_node: MeshInstance3D
 func build(p_sim: BattleSim) -> void:
 	sim = p_sim
 	_environment()
+	Settings.crumb("vista: ambiente")
 	_terrain()
+	Settings.crumb("vista: terreno")
 	soldier_mat = ShaderMaterial.new()
 	soldier_mat.shader = load("res://shaders/soldier.gdshader")
 	soldier_mat.set_shader_parameter("team0", DB.faction_color(sim.factions[0]))

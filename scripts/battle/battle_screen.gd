@@ -61,12 +61,17 @@ var tag_pos := {}        # reg id -> screen position of its tag
 func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	Settings.crumb("battaglia: apertura, renderer %s, gpu %s, qualità %d, figure max %d" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), Settings.quality, Settings.max_per_side])
 	cfg = Game.pending_battle
 	sim = BattleSim.new()
 	sim.setup(cfg)
+	Settings.crumb("simulazione pronta: %d figure, meteo %s, assedio %s" % [sim.n, sim.weather, str(sim.siege)])
 	sim.event.connect(_on_event)
 	_build_world()
+	Settings.crumb("mondo 3D costruito")
 	_build_hud()
+	Settings.crumb("interfaccia costruita")
+	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
 	yaw = 0.0
 	dist = 105.0
@@ -81,6 +86,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Sfx.music("")
+	if RenderingServer.frame_post_draw.is_connected(_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_frame_drawn)
 
 # ---------------------------------------------------------------- world
 func _build_world() -> void:
@@ -129,6 +136,14 @@ func _cam_update() -> void:
 
 # ---------------------------------------------------------------- loop
 var trace_t := 0.0
+var frames_drawn := 0
+
+func _frame_drawn() -> void:
+	frames_drawn += 1
+	if frames_drawn <= 3 or frames_drawn == 30 or frames_drawn == 120:
+		Settings.crumb("fotogramma %d disegnato" % frames_drawn)
+	if frames_drawn > 120 and RenderingServer.frame_post_draw.is_connected(_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_frame_drawn)
 
 ## a line a second in user://battle_trace.txt (opened and closed each time, so it survives a hard crash)
 func _trace(delta: float) -> void:
@@ -188,7 +203,12 @@ func _battle_sounds() -> void:
 		Sfx.play("clash", clampf(near / 6.0, 0.25, 1.0) * clampf(60.0 / dist, 0.3, 1.0))
 		clash_t = 0.12
 
+var first_events := {}
+
 func _on_event(kind: String, d: Dictionary) -> void:
+	if not first_events.has(kind):
+		first_events[kind] = true
+		Settings.crumb("primo evento: " + kind)
 	match kind:
 		"volley":
 			if sim.regs[d["reg"]].pos.distance_to(Vector2(pivot.x, pivot.z)) < dist * 1.5:
@@ -586,6 +606,7 @@ func _mine() -> Array:
 	return a
 
 func _start() -> void:
+	Settings.crumb("ordine di battaglia: si parte")
 	sim.start()
 	sel.clear()
 	Sfx.play("horn", 1.0)

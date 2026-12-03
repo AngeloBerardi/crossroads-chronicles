@@ -59,6 +59,7 @@ func _ready() -> void:
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(ver)
 	Sfx.music("camp")
+	get_tree().create_timer(4.0).timeout.connect(Settings.renderer_ok)
 
 func _backdrop() -> void:
 	var svc := SubViewportContainer.new()

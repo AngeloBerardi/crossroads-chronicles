@@ -27,6 +27,21 @@ func _ready() -> void:
 			Game.goto("settings"), Settings.quality == k, 130, 48))
 	v.add_child(qh)
 	v.add_child(UI.label(L.t("Leggera: niente ombre, meno figure e alberi. Se il telefono si chiude in battaglia, la qualità scende da sola."), 16, UI.MUTED))
+	var rh := UI.hbox(8)
+	rh.add_child(UI.label(L.t("Motore grafico"), 22))
+	var rs := Control.new()
+	rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rh.add_child(rs)
+	for r in [["opengl", "OpenGL"], ["vulkan", "Vulkan"]]:
+		var rk: String = r[0]
+		rh.add_child(UI.pill(r[1], func():
+			Settings.set_renderer(rk)
+			Game.goto("settings"), Settings.renderer_wanted() == rk, 130, 48))
+	v.add_child(rh)
+	var note := L.t("In uso: %s.") % ("Vulkan" if Settings.renderer_now() == "vulkan" else "OpenGL")
+	if Settings.renderer_wanted() != Settings.renderer_now():
+		note += "  " + L.t("Chiudi del tutto l'app e riaprila per cambiare. Se con Vulkan non si avvia, dopo due tentativi torna da sola a OpenGL.")
+	v.add_child(UI.wrap(note, 16, UI.BRASS if Settings.renderer_wanted() != Settings.renderer_now() else UI.MUTED))
 	_slider(L.t("Soldati per schieramento"), 100, 1500, 50, Settings.max_per_side, func(x): Settings.max_per_side = int(x), L.t("Oltre questo numero ogni figura vale più uomini. Più basso = più fluido."))
 	_slider(L.t("Dimensione dei pixel"), 1, 5, 1, Settings.pixel_scale, func(x): Settings.pixel_scale = int(x), L.t("1 = nitido, 5 = pixel grandi."))
 	_toggle(L.t("Contorni"), Settings.outline, func(x): Settings.outline = x)

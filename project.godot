@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.5", "GL Compatibility")
 config/icon="res://icon.svg"
 boot_splash/bg_color=Color(0.11, 0.08, 0.06, 1)
 config/quit_on_go_back=false
+config/project_settings_override="user://renderer.cfg"
 
 [autoload]
 

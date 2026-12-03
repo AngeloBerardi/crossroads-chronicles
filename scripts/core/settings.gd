@@ -22,6 +22,7 @@ const QUALITY := [
 	{"name": "Alta", "figs": 450, "shadows": true, "trees": 1.0, "dust": true}]
 
 func _ready() -> void:
+	renderer_boot_check()
 	load_cfg()
 	if OS.has_feature("headless"):
 		return
@@ -52,6 +53,45 @@ func _notification(what: int) -> void:
 			in_battle = true
 			save_cfg()
 
+## renderer choice: OpenGL (compatibility, default) or Vulkan (mobile). Godot reads user://renderer.cfg
+## at start (project_settings_override), so a change needs the app to be reopened.
+const RENDERER_CFG := "user://renderer.cfg"
+const RENDERER_TRIAL := "user://renderer_trial.txt"
+
+static func renderer_now() -> String:
+	return "vulkan" if RenderingServer.get_current_rendering_method() != "gl_compatibility" else "opengl"
+
+static func renderer_wanted() -> String:
+	return "vulkan" if FileAccess.file_exists(RENDERER_CFG) else "opengl"
+
+static func set_renderer(r: String) -> void:
+	if r == "vulkan":
+		var f := FileAccess.open(RENDERER_CFG, FileAccess.WRITE)
+		f.store_string("[rendering]\n\nrenderer/rendering_method=\"mobile\"\nrenderer/rendering_method.mobile=\"mobile\"\n")
+		f.close()
+		var t := FileAccess.open(RENDERER_TRIAL, FileAccess.WRITE)
+		t.store_string("0")
+		t.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(RENDERER_CFG))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(RENDERER_TRIAL))
+
+## if Vulkan never reaches the menu twice in a row, go back to OpenGL on its own
+static func renderer_boot_check() -> void:
+	if not FileAccess.file_exists(RENDERER_TRIAL):
+		return
+	var n := int(FileAccess.get_file_as_string(RENDERER_TRIAL)) + 1
+	if n >= 3:
+		set_renderer("opengl")
+		return
+	var t := FileAccess.open(RENDERER_TRIAL, FileAccess.WRITE)
+	t.store_string(str(n))
+	t.close()
+
+static func renderer_ok() -> void:
+	if FileAccess.file_exists(RENDERER_TRIAL):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(RENDERER_TRIAL))
+
 func apply_quality(q: int) -> void:
 	quality = clampi(q, 0, 2)
 	var p: Dictionary = QUALITY[quality]
@@ -76,6 +116,15 @@ func mark_battle(on: bool) -> void:
 	save_cfg()
 
 ## the tail of the previous session's log (Godot keeps old logs in user://logs)
+## one line in the battle trace, written and closed at once so it survives a hard crash
+static func crumb(text: String) -> void:
+	var p := "user://battle_trace.txt"
+	var f := FileAccess.open(p, FileAccess.READ_WRITE if FileAccess.file_exists(p) else FileAccess.WRITE)
+	if f:
+		f.seek_end()
+		f.store_string("%d ms  %s\n" % [Time.get_ticks_msec(), text])
+		f.close()
+
 ## the per-second trace of the last battle (written by the battle screen)
 static func battle_trace(lines := 25) -> String:
 	if not FileAccess.file_exists("user://battle_trace.txt"):
