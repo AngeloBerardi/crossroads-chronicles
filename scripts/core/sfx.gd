@@ -15,6 +15,16 @@ func _ready() -> void:
 		players.append(p)
 	music_player = AudioStreamPlayer.new()
 	add_child(music_player)
+	# the tunes are not looped inside the stream: on some phones the app died exactly when the
+	# battle tune wrapped around, so it is simply started again when it ends
+	music_player.finished.connect(_music_again)
+
+func _music_again() -> void:
+	if current == "" or Settings.music_volume <= 0.01:
+		return
+	if Settings.battle_live:
+		Settings.crumb("musica: ricomincia")
+	music_player.play()
 
 func play(name: String, vol := 1.0) -> void:
 	if Settings.sfx_volume <= 0.01 or DisplayServer.get_name() == "headless":
@@ -47,7 +57,7 @@ func music(name: String) -> void:
 	music_player.volume_db = linear_to_db(Settings.music_volume * 0.5)
 	music_player.play()
 
-func _wav(data: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+func _wav(data: PackedFloat32Array) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
 	bytes.resize(data.size() * 2)
 	for i in data.size():
@@ -56,9 +66,6 @@ func _wav(data: PackedFloat32Array, loop := false) -> AudioStreamWAV:
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = RATE
 	w.data = bytes
-	if loop:
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_end = data.size()
 	return w
 
 func _make(name: String) -> AudioStreamWAV:
@@ -138,4 +145,4 @@ func _tune(name: String) -> AudioStreamWAV:
 			var off := fmod(t + beat * 0.5, beat)
 			s += kick * 0.45 + sin(off * TAU * 140.0) * exp(-off * 18.0) * 0.12
 		d[i] = s * 0.6
-	return _wav(d, true)
+	return _wav(d)

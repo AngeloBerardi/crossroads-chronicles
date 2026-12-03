@@ -72,6 +72,7 @@ func _ready() -> void:
 	_build_hud()
 	Settings.crumb("interfaccia costruita")
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
+	RenderingServer.frame_pre_draw.connect(_frame_start)
 	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
 	yaw = 0.0
 	dist = 105.0
@@ -89,6 +90,8 @@ func _exit_tree() -> void:
 	Sfx.music("")
 	if RenderingServer.frame_post_draw.is_connected(_frame_drawn):
 		RenderingServer.frame_post_draw.disconnect(_frame_drawn)
+	if RenderingServer.frame_pre_draw.is_connected(_frame_start):
+		RenderingServer.frame_pre_draw.disconnect(_frame_start)
 
 # ---------------------------------------------------------------- world
 func _build_world() -> void:
@@ -138,6 +141,9 @@ func _cam_update() -> void:
 # ---------------------------------------------------------------- loop
 var trace_t := 0.0
 var frames_drawn := 0
+
+func _frame_start() -> void:
+	Settings.stage("il telefono sta disegnando")
 
 func _frame_drawn() -> void:
 	frames_drawn += 1
