@@ -17,6 +17,11 @@ func _draw() -> void:
 	paint(self, kind, (size - Vector2(s, s)) * 0.5, s, col)
 
 static func paint(ci: CanvasItem, kind: String, o: Vector2, s: float, col: Color) -> void:
+	var tx := Icons.tex(kind, s, Color(col, 1.0))
+	if tx:
+		ci.draw_texture_rect(tx, Rect2(o + Vector2(s * 0.03, s * 0.06), Vector2(s, s)), false, Color(0, 0, 0, 0.4 * col.a))
+		ci.draw_texture_rect(tx, Rect2(o, Vector2(s, s)), false, Color(1, 1, 1, col.a))
+		return
 	var w := maxf(2.0, s * 0.09)
 	var P := func(x: float, y: float) -> Vector2: return o + Vector2(x, y) * s
 	match kind:

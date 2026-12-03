@@ -30,16 +30,16 @@ func _ready() -> void:
 	sp.custom_minimum_size = Vector2(0, 6)
 	col.add_child(sp)
 	if Game.has_save():
-		col.add_child(UI.primary(L.t("Continua la campagna"), func():
+		col.add_child(UI.with_icon(UI.primary(L.t("Continua la campagna"), func():
 			if Game.load_campaign():
-				Game.goto("world"), 360))
-		col.add_child(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
+				Game.goto("world"), 360), "play"))
+		col.add_child(UI.with_icon(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360), "banner"))
 	else:
-		col.add_child(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360))
+		col.add_child(UI.with_icon(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360), "banner"))
 	if Game.old_save:
 		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 16, UI.BRASS))
-	col.add_child(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360))
-	col.add_child(UI.button(L.t("Come si gioca"), _help, 360))
+	col.add_child(UI.with_icon(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360), "sword"))
+	col.add_child(UI.with_icon(UI.button(L.t("Come si gioca"), _help, 360), "book"))
 	if Settings.crashed:
 		Settings.crashed = false
 		var note := UI.card(12, Color(0.3, 0.08, 0.06, 0.9), UI.RED)
@@ -56,9 +56,9 @@ func _ready() -> void:
 			nv.add_child(UI.wrap(tr, 13, UI.MUTED))
 		nv.add_child(UI.button(L.t("Apri il registro"), func(): UI.log_overlay(self), 0, 48))
 		add_child(note)
-	col.add_child(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360))
+	col.add_child(UI.with_icon(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360), "gear"))
 	if not OS.has_feature("mobile"):
-		col.add_child(UI.button(L.t("Esci"), func(): get_tree().quit(), 360))
+		col.add_child(UI.with_icon(UI.button(L.t("Esci"), func(): get_tree().quit(), 360), "back"))
 	var ver := UI.label("v0.1  ·  Godot 4", 16, Color(UI.PARCH, 0.6))
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.offset_left = -220; ver.offset_top = -36; ver.offset_right = -16; ver.offset_bottom = -8

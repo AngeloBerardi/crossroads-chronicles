@@ -345,8 +345,17 @@ func shots(dir: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	Game.new_campaign()
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
-	await tree.create_timer(2.0).timeout
+	await tree.create_timer(1.0).timeout
+	Game.screen._toast("Fiera a Borgoforte: i mercanti arrivano da tutto il regno.")
+	Game.screen._toast("La carovana della compagnia vende panno a Ripalta: 140 fiorini di guadagno.")
+	Game.campaign.gold += 140
+	var tw0: Dictionary = Game.campaign.towns[3]
+	Game.campaign.move_to(tw0["x"], tw0["y"], true)
+	Game.screen.goal_town = 3
+	Game.screen.paused = true
+	await tree.create_timer(1.5).timeout
 	await snap.call("world")
+	Game.screen.paused = false
 	Game.screen.dist = 560.0
 	Game.screen.follow = false
 	Game.screen.pivot = Vector3(360, 0, 380)
@@ -418,6 +427,12 @@ func shots(dir: String) -> void:
 			break
 	await tree.create_timer(0.4).timeout
 	await snap.call("work")
+	for p in cc.parties:
+		if p["kind"] == "lord":
+			ws._on_encounter(int(p["id"]))
+			break
+	await tree.create_timer(0.5).timeout
+	await snap.call("encounter")
 	ws._close()
 	Game.start_battle(Game.campaign.siege_cfg(1, 400), "campaign")
 	await tree.create_timer(1.0).timeout

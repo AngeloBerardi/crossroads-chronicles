@@ -586,7 +586,8 @@ func rebuild(p: Dictionary, build: Callable) -> void:
 		WorkerThreadPool.wait_for_task_completion(int(p["task"]))
 		jobs -= 1
 	for ch in (p["node"] as Node3D).get_children():
-		ch.queue_free()
+		if ch is MeshInstance3D:
+			ch.queue_free()
 	p["build"] = build
 	p["state"] = 0
 	p["out"] = {}

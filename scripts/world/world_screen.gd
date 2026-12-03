@@ -22,22 +22,12 @@ var dragging := false
 var pinch0 := 0.0
 var goal_town := -1
 var modal: Control
-var gold_lbl: Label
-var men_lbl: Label
-var day_lbl: Label
-var con_lbl: Label
-var toast: Label
-var toast_t := 0.0
-var speed_btn: Button
-var camp_btn: Button
 var flag_cache := {}
 var world3d: Node3D
 var names: Control
 var goal_site := -1
 var goal_party := -1
 var site_nodes := {}
-var food_lbl: Label
-var lvl_lbl: Label
 var weather_fx: CPUParticles3D
 var weather_now := ""
 
@@ -117,6 +107,7 @@ func _build_world() -> void:
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dest.material_override = dmat
 	world3d.add_child(dest)
+	WorldLife.setup(self)
 
 var relief: Relief
 var tiles: WorldTiles
@@ -565,6 +556,19 @@ func _process(delta: float) -> void:
 		_season_look()
 	dest.visible = moving
 	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
+	var dp := 1.0 + 0.25 * sin(_anim_t * 5.0)
+	dest.scale = Vector3(dp, 1.0, dp)
+	dest.rotation.y += delta * 1.5
+	# camera: smooth zoom, a glide after a flick
+	if dist_goal > 0.0:
+		dist = lerpf(dist, dist_goal, 1.0 - exp(-9.0 * delta))
+		if absf(dist - dist_goal) < 0.5:
+			dist_goal = -1.0
+	if touches.is_empty() and pan_vel.length() > 0.05:
+		pivot += pan_vel * delta
+		pan_vel *= exp(-4.5 * delta)
+		follow = false
+	WorldLife.update(self, delta)
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
@@ -575,12 +579,8 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- hud
 var paused := false
-var inf_lbl: Label
-var mor_lbl: Label
-var date_lbl: Label
-var nav_box: HBoxContainer
-var time_btns: Array = []
-var nav_t := 0.0
+
+var hud_ui: Hud
 
 func _build_hud() -> void:
 	var hud := Control.new()
@@ -592,93 +592,14 @@ func _build_hud() -> void:
 	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	names.draw.connect(_draw_names)
 	hud.add_child(names)
-	# top left: the company at a glance
-	var card := UI.card(10, Color(0.07, 0.06, 0.05, 0.82))
-	card.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	card.offset_left = 12; card.offset_top = 10
-	hud.add_child(card)
-	var v := UI.vbox(4)
-	card.add_child(v)
-	var title := UI.hbox(10)
-	title.add_child(UI.label(str(c.hero["name"]), 20, UI.BRASS))
-	lvl_lbl = UI.label("", 16, UI.MUTED)
-	title.add_child(lvl_lbl)
-	v.add_child(title)
-	var row := UI.hbox(12)
-	gold_lbl = _stat(row, "coin")
-	inf_lbl = _stat(row, "crown")
-	men_lbl = _stat(row, "men")
-	food_lbl = _stat(row, "food")
-	mor_lbl = _stat(row, "flag")
-	v.add_child(row)
-	con_lbl = UI.label("", 15, UI.MUTED)
-	v.add_child(con_lbl)
-	# top right: centre on the company, menu
-	var tr := UI.hbox(8)
-	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tr.offset_left = -200; tr.offset_top = 10; tr.offset_right = -12
-	tr.alignment = BoxContainer.ALIGNMENT_END
-	hud.add_child(tr)
-	tr.add_child(UI.icon_button("target", func():
-		follow = true
-		var m := c.me()
-		pivot = Vector3(m["x"], 0, m["y"]), 56, L.t("Centra")))
-	tr.add_child(UI.icon_button("map", open_atlas, 56, L.t("Atlante")))
-	tr.add_child(UI.icon_button("gear", _menu, 56, L.t("Menu")))
-	# bottom left: time
-	var tc := UI.card(8, Color(0.07, 0.06, 0.05, 0.82))
-	tc.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	tc.offset_left = 12; tc.offset_bottom = -10; tc.offset_top = -112
-	tc.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hud.add_child(tc)
-	var tv := UI.vbox(4)
-	tc.add_child(tv)
-	date_lbl = UI.label("", 16, UI.PARCH)
-	tv.add_child(date_lbl)
-	var th := UI.hbox(6)
-	tv.add_child(th)
-	time_btns = []
-	for k in [["pause", "Pausa"], ["play", "Avanti"], ["fast", "Veloce"]]:
-		var key: String = k[0]
-		var b := UI.icon_button(key, func(): _time(key), 52, L.t(k[1]))
-		th.add_child(b)
-		time_btns.append(b)
-	camp_btn = UI.icon_button("tent", func():
-		camping = not camping
-		if camping:
-			paused = false
-		_time_marks(), 52, L.t("Aspetta qui"))
-	th.add_child(camp_btn)
-	# bottom centre: the book
-	nav_box = UI.hbox(6)
-	nav_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	nav_box.offset_left = -370; nav_box.offset_right = 470; nav_box.offset_top = -90; nav_box.offset_bottom = -8
-	nav_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	hud.add_child(nav_box)
-	_nav()
-	toast = UI.label("", 22, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
-	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast.offset_top = 96; toast.offset_left = -360; toast.offset_right = 360
-	toast.autowrap_mode = TextServer.AUTOWRAP_WORD
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(toast)
+	hud_ui = Hud.new()
+	hud_ui.setup(self)
+	hud.add_child(hud_ui)
 	_time_marks()
 
 func _nav() -> void:
-	for ch in nav_box.get_children():
-		ch.queue_free()
-	var perks := Eroe.open_perks(c) + int(c.hero.get("fp", 0)) + int(c.hero.get("ap", 0))
-	var promo := 0
-	for r in c.me()["regs"]:
-		if Mondo.can_promote(r):
-			promo += 1
-	var items := [["person", "Personaggio", "personaggio", str(perks) if perks > 0 else ""], ["bag", "Inventario", "inventario", ""],
-		["people", "Truppe", "truppe", str(promo) if promo > 0 else ""], ["scroll", "Missioni", "missioni", str(c.quests.size()) if c.quests.size() > 0 else ""],
-		["coin", "Mercante", "mercante", str(Commercio.taken_orders(c).size()) if not Commercio.taken_orders(c).is_empty() else ""],
-		["flag", "Clan", "clan", ""], ["castle", "Regno", "regno", ""], ["book", "Enciclopedia", "enciclopedia", ""]]
-	for it in items:
-		var key: String = it[2]
-		nav_box.add_child(UI.tile(it[0], L.t(it[1]), func(): open_book(key), 104, 82, it[3]))
+	if hud_ui:
+		hud_ui.dock_badges()
 
 func _time(k: String) -> void:
 	match k:
@@ -693,22 +614,8 @@ func _time(k: String) -> void:
 	_time_marks()
 
 func _time_marks() -> void:
-	if time_btns.is_empty():
-		return
-	var act := 0 if paused else (2 if speed > 1.0 else 1)
-	for k in 3:
-		(time_btns[k] as Button).modulate = UI.BRASS.lightened(0.3) if k == act else Color(1, 1, 1, 0.75)
-	camp_btn.modulate = UI.BRASS.lightened(0.3) if camping else Color(1, 1, 1, 0.75)
-
-func _stat(box: HBoxContainer, g: String) -> Label:
-	var gl := Glyph.new()
-	gl.kind = g
-	gl.custom_minimum_size = Vector2(24, 24)
-	gl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	box.add_child(gl)
-	var l := UI.label("", 19)
-	box.add_child(l)
-	return l
+	if hud_ui:
+		hud_ui.marks()
 
 ## the book over the map: character, inventory, troops, quests, clan, realm, encyclopedia
 func open_book(tab: String, sub := "", town := -1) -> void:
@@ -757,27 +664,74 @@ func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	if cam.is_position_behind(w):
 		return
 	var p := cam.unproject_position(w) * float(svc.stretch_shrink)
-	var f := get_theme_default_font()
+	var f := UI.TITLE if UI.TITLE else get_theme_default_font()
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(tw * 0.5, 0)
-	names.draw_string_outline(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0, 0, 0, 0.85))
+	names.draw_string_outline(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 7, Color(0, 0, 0, 0.55))
 	names.draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
+const EVENT_ICON := {"fiera": "fair", "carestia": "food", "peste": "plague", "incendio": "torch", "pellegrini": "church", "mercanti": "scales", "raccolto": "wheat", "embargo": "lock"}
+var _plates: Array = []          # rects already drawn this frame (labels do not overlap)
+var ripples: Array = []          # [screen pos, age] of the last taps
+var dist_goal := -1.0            # smooth zoom target (wheel)
+var pan_vel := Vector3.ZERO      # glide after a flick
+var life := {}                   # birds, smoke, walking: see WorldLife
+var _anim_t := 0.0
+
+func _screen(w: Vector3) -> Vector2:
+	return cam.unproject_position(w) * float(svc.stretch_shrink)
+
+## a name plate over the map: dark enamel, a medallion in the faction colour, small icons for
+## what is going on there; skipped if it would cover a plate already drawn
+func _plate(w: Vector3, text: String, glyph: String, ring: Color, fs: int, icons: Array = [], border := Color(0, 0, 0, 0), big := false) -> bool:
+	if cam.is_position_behind(w):
+		return false
+	var p := _screen(w)
+	var vs := names.size
+	if p.x < -100 or p.y < -40 or p.x > vs.x + 100 or p.y > vs.y + 40:
+		return false
+	var f := (UI.TITLE if big else UI.BOLD) if UI.BOLD else get_theme_default_font()
+	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var hgt := float(fs) + 12.0
+	var ms := hgt + 6.0
+	var iw := icons.size() * (hgt - 4.0)
+	var wdt := ms * 0.6 + tw + iw + 18.0
+	var r := Rect2(p - Vector2(wdt * 0.5, hgt), Vector2(wdt, hgt))
+	for q in _plates:
+		if (q as Rect2).grow(2.0).intersects(r):
+			return false
+	_plates.append(r)
+	var bc := border if border.a > 0.0 else Color(UI.BRASS, 0.5)
+	names.draw_style_box(UI.grad_box(Color(0.14, 0.11, 0.09, 0.88), Color(0.04, 0.035, 0.03, 0.88), bc, int(hgt * 0.5), 1), r)
+	# little pointer down to the place
+	var tip := PackedVector2Array([Vector2(p.x - 5, r.end.y - 1), Vector2(p.x + 5, r.end.y - 1), Vector2(p.x, r.end.y + 6)])
+	names.draw_colored_polygon(tip, Color(0.04, 0.035, 0.03, 0.88))
+	# the medallion on the left
+	var mc := Vector2(r.position.x + ms * 0.3, r.position.y + hgt * 0.5)
+	names.draw_circle(mc + Vector2(0, 1.5), ms * 0.5, Color(0, 0, 0, 0.4))
+	names.draw_circle(mc, ms * 0.5, ring.darkened(0.45))
+	names.draw_circle(mc, ms * 0.5 - 2.0, ring)
+	names.draw_circle(mc, ms * 0.5 - 4.0, ring.darkened(0.25))
+	var isz := ms * 0.66
+	Glyph.paint(names, glyph, mc - Vector2(isz, isz) * 0.5, isz, UI.PARCH)
+	var tx := r.position.x + ms * 0.6 + 8.0
+	names.draw_string(f, Vector2(tx, r.position.y + hgt * 0.5 + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UI.PARCH)
+	var ix := tx + tw + 4.0
+	for g in icons:
+		Glyph.paint(names, g, Vector2(ix, r.position.y + 2.0), hgt - 4.0, UI.PARCH)
+		ix += hgt - 4.0
+	return true
+
 func _draw_names() -> void:
-	if dist < 200.0:
-		for st in c.sites:
-			_label_at(Vector3(st["x"], _h(st["x"], st["y"]) + 5.0, st["y"]), L.t(st["name"]), Color(UI.PARCH, 0.85), 15)
-	for t in c.towns:
-		var castle: bool = t.get("kind", "town") == "castle"
-		if castle and dist > 380.0:
-			continue
-		var tn: String = t["name"]
-		if t.has("capital") and t["f"] == t["capital"]:
-			tn += "  · " + L.t("capitale")
-		if int(t.get("tourney", 0)) >= c.day():
-			tn += "  · " + L.t("torneo")
-		var lc := UI.BRASS if t["f"] == "player" else DB.faction_color(t["f"]).lerp(UI.PARCH, 0.6)
-		_label_at(Vector3(t["x"], _h(t["x"], t["y"]) + 9.0, t["y"]), tn, lc, 16 if castle else 20)
+	_plates = hud_ui.covered() if hud_ui else []
+	_draw_route()
+	_draw_ripples()
+	var m := c.me()
+	var evs := {}
+	for n in c.news:
+		if int(n.get("town", -1)) >= 0 and EVENT_ICON.has(n["kind"]):
+			evs[int(n["town"])] = EVENT_ICON[n["kind"]]
+	# realm names, engraved and faint, when looking from high up
 	if dist > 260.0:
 		for f in DB.REALMS:
 			var own := c.towns.filter(func(t): return t["f"] == f)
@@ -787,49 +741,127 @@ func _draw_names() -> void:
 			for t in own:
 				cen += Vector3(t["x"], 0, t["y"])
 			cen /= own.size()
-			_label_at(cen + Vector3(0, 30, 0), L.faction_name(f).to_upper(), DB.faction_color(f).lightened(0.35), 30)
-	for p in c.parties:
-		if dist > 260.0 and p["kind"] != "player" and not p.get("king", false):
+			var a := clampf((dist - 260.0) / 120.0, 0.0, 1.0)
+			var rp := _screen(cen + Vector3(0, 30, 0))
+			var blocked := false
+			for q in _plates:
+				if (q as Rect2).grow(30.0).has_point(rp):
+					blocked = true
+			if blocked:
+				continue
+			_label_at(cen + Vector3(0, 30, 0), " ".join(L.faction_name(f).to_upper().split("")).replace("   ", "  "), Color(DB.faction_color(f).lightened(0.45), 0.85 * a), 26)
+	# towns first, then castles, places, armies
+	var order := c.towns.duplicate()
+	order.sort_custom(func(x, y): return (0 if x.get("kind", "town") == "town" else 1) < (0 if y.get("kind", "town") == "town" else 1))
+	for t in order:
+		var castle: bool = t.get("kind", "town") == "castle"
+		if castle and dist > 380.0:
 			continue
-		var hostile: bool = p["kind"] != "player" and c.at_war("player", p["f"])
+		if not castle and dist > 900.0 and not (t.has("capital") and t["f"] == t["capital"]):
+			continue
+		var icons: Array = []
+		if t.has("capital") and t["f"] == t["capital"]:
+			icons.append("crown")
+		if int(t.get("tourney", 0)) >= c.day():
+			icons.append("shield")
+		if evs.has(int(t["id"])):
+			icons.append(evs[int(t["id"])])
+		if t.get("port", false) and dist < 260.0:
+			icons.append("anchor")
+		var ring := UI.BRASS if t["f"] == "player" else DB.faction_color(t["f"])
+		var hostile := c.hostile_to_player(t["f"])
+		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + (9.0 if not castle else 7.0), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, UI.RED.lightened(0.2) if hostile else Color(0, 0, 0, 0), not castle)
+	var my: Node3D = party_nodes.get(int(m["id"]))
+	if my:
+		_plate(my.position + Vector3(0, 12.0, 0), "%d" % c.men(m), "captain", UI.BRASS, 15, [], UI.BRASS)
+	if dist < 220.0:
+		for st in c.sites:
+			_plate(Vector3(st["x"], _h(st["x"], st["y"]) + 5.0, st["y"]), L.t(st["name"]), Hud.site_icon(str(st["kind"])), Color(0.45, 0.38, 0.28), 13)
+	for p in c.parties:
+		if p["kind"] == "player":
+			continue
+		if dist > 260.0 and not p.get("king", false):
+			continue
 		var n: Node3D = party_nodes.get(int(p["id"]))
 		if n == null:
 			continue
-		var col := UI.RED.lightened(0.35) if hostile else (UI.BRASS if p["kind"] == "player" else UI.PARCH)
-		_label_at(n.position + Vector3(0, 11.0, 0), "%s  %d" % [L.t(p["name"]), c.men(p)], col, 16)
+		var hostile: bool = c.at_war("player", p["f"]) or p["f"] == "bandits"
+		var g := "helm"
+		match str(p["kind"]):
+			"caravan": g = "cart"
+			"villager": g = "wheat"
+			"bandit", "bandits": g = "skull"
+		if p["f"] == "bandits":
+			g = "skull"
+		if p.get("king", false):
+			g = "crown"
+		var txt := "%d" % c.men(p)
+		if dist < 140.0 and p["kind"] == "lord":
+			txt = L.t(p["name"]) + "  " + txt
+		_plate(n.position + Vector3(0, 10.0, 0), txt, g, UI.RED if hostile else DB.faction_color(p["f"]), 13, [], UI.RED.lightened(0.25) if hostile else Color(0, 0, 0, 0))
+
+## the road ahead as marching dashes on the ground
+func _draw_route() -> void:
+	var m := c.me()
+	var tgt := Vector2(m["tx"], m["ty"])
+	var at := Vector2(m["x"], m["y"])
+	if at.distance_to(tgt) < 0.8:
+		return
+	var pts: Array = [at]
+	for wpt in m.get("way", []):
+		pts.append(Vector2(float(wpt[0]), float(wpt[1])))
+	pts.append(tgt)
+	var scr := PackedVector2Array()
+	for q in pts:
+		var w := Vector3(q.x, _h(q.x, q.y) + 0.6, q.y)
+		if cam.is_position_behind(w):
+			break
+		scr.append(_screen(w))
+	if scr.size() < 2:
+		return
+	names.draw_polyline(scr, Color(0, 0, 0, 0.35), 6.0, true)
+	# dashes that move towards the goal
+	var dash := 14.0
+	var gap := 10.0
+	var off := fmod(_anim_t * 40.0, dash + gap)
+	var acc := -off
+	for i in scr.size() - 1:
+		var a2: Vector2 = scr[i]
+		var b2: Vector2 = scr[i + 1]
+		var L2 := a2.distance_to(b2)
+		if L2 < 0.01:
+			continue
+		var d := (b2 - a2) / L2
+		var s0 := acc
+		while s0 < L2:
+			var s1 := minf(s0 + dash, L2)
+			if s1 > 0.0:
+				names.draw_line(a2 + d * maxf(s0, 0.0), a2 + d * s1, UI.BRASS.lightened(0.35), 3.0, true)
+			s0 += dash + gap
+		acc = s0 - L2 - (dash + gap)
+	# the goal: a pulsing ring
+	var gp: Vector2 = scr[scr.size() - 1]
+	var k := fmod(_anim_t, 1.2) / 1.2
+	names.draw_arc(gp, 8.0 + k * 18.0, 0, TAU, 28, Color(UI.BRASS, 1.0 - k), 3.0, true)
+	names.draw_circle(gp, 5.0, UI.BRASS)
+
+## a ring that spreads where the finger touched the map
+func _draw_ripples() -> void:
+	for r in ripples:
+		var k: float = r[1] / 0.55
+		names.draw_arc(r[0], 6.0 + k * 34.0, 0, TAU, 32, Color(1, 0.95, 0.8, 0.8 * (1.0 - k)), 3.0 * (1.0 - k) + 1.0, true)
 
 func _hud_update(delta: float) -> void:
+	_anim_t += delta
+	for r in ripples:
+		r[1] += delta
+	ripples = ripples.filter(func(r): return r[1] < 0.55)
 	names.queue_redraw()
-	var m := c.me()
-	gold_lbl.text = str(c.gold)
-	inf_lbl.text = str(c.influence)
-	men_lbl.text = "%d" % c.men(m)
-	var days_food := c.food / maxi(1, Cronache.food_per_day(c))
-	food_lbl.text = str(days_food) + L.t("g")
-	food_lbl.add_theme_color_override("font_color", UI.RED.lightened(0.3) if days_food < 3 else UI.PARCH)
-	mor_lbl.text = str(int(c.morale))
-	mor_lbl.add_theme_color_override("font_color", UI.RED.lightened(0.3) if c.morale < 30 else UI.PARCH)
-	date_lbl.text = L.t("Giorno %d  ·  %s  ·  %s") % [c.day(), L.t(Cronache.season(c)), L.t(c.weather)] + ("  ·  " + L.t("in pausa") if paused else "")
-	lvl_lbl.text = L.t("Liv. %d") % int(c.hero["lvl"])
-	if not c.army.is_empty():
-		con_lbl.text = L.t("Esercito: %d signori  ·  coesione %d") % [c.army["lords"].size(), int(c.army["cohesion"])]
-	elif c.vassal_of != "":
-		con_lbl.text = L.t("Vassallo di %s") % L.faction_name(c.vassal_of)
-	elif c.contract.is_empty():
-		con_lbl.text = L.t("Compagnia libera  ·  nessuna condotta")
-	else:
-		con_lbl.text = L.t("Condotta: %s fino al giorno %d") % [L.faction_name(c.contract["f"]), int(c.contract["until"])]
-	nav_t -= delta
-	if nav_t <= 0.0 and modal == null:
-		nav_t = 2.0
-		_nav()
-	if toast_t > 0:
-		toast_t -= delta
-		toast.modulate.a = clampf(toast_t, 0, 1)
+	hud_ui.refresh(delta)
 
 func _toast(t: String) -> void:
-	toast.text = t
-	toast_t = 4.0
+	if hud_ui:
+		hud_ui.notify(t)
 
 # ---------------------------------------------------------------- input
 func _ground(screen: Vector2) -> Vector2:
@@ -850,9 +882,9 @@ func _on_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist * 0.9, 40, 1400)
+			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 0.85, 40, 1400)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist * 1.1, 40, 1400)
+			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 1.18, 40, 1400)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -860,12 +892,14 @@ func _on_input(e: InputEvent) -> void:
 			if touches.size() == 1:
 				drag_start = e.position
 				dragging = false
+				pan_vel = Vector3.ZERO
 			else:
 				var v := touches.values()
 				pinch0 = (v[0] as Vector2).distance_to(v[1])
 		else:
 			touches.erase(e.index)
 			if touches.is_empty() and not dragging:
+				pan_vel = Vector3.ZERO
 				_tap(e.position)
 			if touches.is_empty():
 				dragging = false
@@ -876,6 +910,7 @@ func _on_input(e: InputEvent) -> void:
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
 				dist = clampf(dist * pinch0 / maxf(10, d), 40, 1400)
+				dist_goal = -1.0
 			pinch0 = d
 			dragging = true
 			return
@@ -883,9 +918,40 @@ func _on_input(e: InputEvent) -> void:
 			dragging = true
 			follow = false
 			var k := dist / 500.0 * float(svc.stretch_shrink) * 0.5
-			pivot += Vector3(-e.relative.x * cos(yaw) - e.relative.y * sin(yaw) * -1.0, 0, e.relative.x * sin(yaw) - e.relative.y * cos(yaw)) * k
+			var mv := Vector3(-e.relative.x * cos(yaw) - e.relative.y * sin(yaw) * -1.0, 0, e.relative.x * sin(yaw) - e.relative.y * cos(yaw)) * k
+			pivot += mv
+			pan_vel = pan_vel.lerp(mv * 60.0, 0.5)
 
 func _tap(screen: Vector2) -> void:
+	ripples.append([screen, 0.0])
+	# what is under the finger on screen (name plates included) wins over the ground
+	var best := 46.0 * 46.0
+	var pick := {}
+	for t in c.towns:
+		for hh in [0.0, 9.0]:
+			var w := Vector3(t["x"], _h(t["x"], t["y"]) + hh, t["y"])
+			if not cam.is_position_behind(w):
+				var d := _screen(w).distance_squared_to(screen + Vector2(0, 12.0 if hh > 0.0 else 0.0))
+				if d < best:
+					best = d
+					pick = {"town": int(t["id"])}
+	if dist < 220.0:
+		for st in c.sites:
+			var w := Vector3(st["x"], _h(st["x"], st["y"]) + 2.0, st["y"])
+			if not cam.is_position_behind(w):
+				var d := _screen(w).distance_squared_to(screen)
+				if d < best:
+					best = d
+					pick = {"site": int(st["id"])}
+	if not pick.is_empty():
+		var p0: Vector2
+		if pick.has("town"):
+			var t: Dictionary = c.towns[pick["town"]]
+			p0 = Vector2(t["x"], t["y"])
+		else:
+			var st: Dictionary = c.sites[pick["site"]]
+			p0 = Vector2(st["x"], st["y"])
+		screen = _screen(Vector3(p0.x, _h(p0.x, p0.y), p0.y))
 	var p := _ground(screen)
 	follow = true
 	camping = false
@@ -896,7 +962,7 @@ func _tap(screen: Vector2) -> void:
 	goal_site = -1
 	for st in c.sites:
 		if Vector2(st["x"], st["y"]).distance_to(p) < 5.0:
-			c.move_to(st["x"], st["y"] + 3.0)
+			c.move_to(st["x"], st["y"] + 3.0, true)
 			goal_site = int(st["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(st["x"], st["y"])) < 6.0:
 				_open_site(goal_site)
@@ -905,7 +971,7 @@ func _tap(screen: Vector2) -> void:
 			return
 	for t in c.towns:
 		if Vector2(t["x"], t["y"]).distance_to(p) < 7.0:
-			c.move_to(t["x"], t["y"] + 4.0)
+			c.move_to(t["x"], t["y"] + 4.0, true)
 			goal_town = int(t["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(t["x"], t["y"])) < 7.0:
 				_open_town(goal_town)
@@ -942,6 +1008,7 @@ func _modal(title: String, w := 640.0) -> VBoxContainer:
 	sc.add_child(v)
 	v.add_child(UI.label(title, 32, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
 	modal.add_child(UI.center(p))
+	UI.pop_in(p)
 	return v
 
 func _close() -> void:
@@ -961,36 +1028,55 @@ func _on_encounter(pid: int) -> void:
 		return
 	var v := _modal(L.t("Incontro!"))
 	Sfx.play("drum", 0.8)
-	var who := L.t(e["name"]) + "  ·  " + L.faction_name(e["f"])
-	v.add_child(UI.label(who, 24, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-	var pw: float = c.power(e) / maxf(1.0, c.power(c.me()))
+	var hostile: bool = c.at_war("player", e["f"]) or e["f"] == "bandits"
+	var head := UI.hbox(12)
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(head)
+	head.add_child(UI.medal("skull" if e["f"] == "bandits" else ("crown" if e.get("king", false) else "helm"), 64, UI.RED if hostile else DB.faction_color(e["f"]), Color(0.12, 0.1, 0.08)))
+	var hv := UI.vbox(0)
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(hv)
+	hv.add_child(UI.title(L.t(e["name"]), 24, UI.PARCH))
+	hv.add_child(UI.label(L.faction_name(e["f"]), 16, UI.MUTED))
+	# who is stronger: a tug of war bar
+	var mine: float = c.power(c.me())
+	var theirs: float = c.power(e)
+	var pw: float = theirs / maxf(1.0, mine)
 	var est := L.t("Più deboli di noi") if pw < 0.8 else (L.t("Forze pari") if pw < 1.25 else L.t("Più forti di noi"))
-	v.add_child(UI.label("%d %s  ·  %s" % [c.men(e), L.t("uomini"), est], 22, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
-	if e["kind"] == "lord":
-		v.add_child(UI.label(L.t("Generale: ") + L.t(["Recluta", "Capitano", "Veterano", "Maestro di guerra"][clampi(int(e["rank"]), 0, 3)]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var bar_row := UI.hbox(8)
+	bar_row.add_child(UI.ichip("men", str(c.men(c.me())), UI.BLUE, L.t("Noi")))
+	var tug := UI.bar(mine, mine + theirs, UI.BLUE.lightened(0.1), 14)
+	tug.add_theme_stylebox_override("background", UI.sb(UI.RED.darkened(0.1), Color(0, 0, 0, 0.6), 1, 6, 0))
+	tug.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tug.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar_row.add_child(tug)
+	bar_row.add_child(UI.ichip("men", str(c.men(e)), UI.RED, L.t("Loro")))
+	v.add_child(bar_row)
+	v.add_child(UI.label(est + ("  ·  " + L.t("Generale: ") + L.t(["Recluta", "Capitano", "Veterano", "Maestro di guerra"][clampi(int(e["rank"]), 0, 3)]) if e["kind"] == "lord" else ""), 17, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
 	var units := {}
 	for r in e["regs"]:
 		units[r["type"]] = int(units.get(r["type"], 0)) + int(r["men"])
-	var txt := ""
+	var flow := HFlowContainer.new()
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 6)
 	for k in units:
-		txt += "%s %d   " % [L.unit_name(k), units[k]]
-	var l := UI.label(txt, 18, Color(UI.PARCH, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	v.add_child(l)
-	v.add_child(UI.button(L.t("Parla"), func(): _talk(pid)))
-	v.add_child(UI.primary(L.t("Schierati e combatti"), func():
+		flow.add_child(UI.ichip(Glyph.for_unit(k), "%s %d" % [L.unit_name(k), units[k]], UI.PARCH, "", 15))
+	v.add_child(flow)
+	v.add_child(UI.with_icon(UI.button(L.t("Parla"), func(): _talk(pid)), "scroll"))
+	v.add_child(UI.with_icon(UI.primary(L.t("Schierati e combatti"), func():
 		_close()
 		Game.save_campaign()
-		Game.start_battle(c.battle_cfg(pid, Settings.max_per_side), "campaign")))
-	v.add_child(UI.button(L.t("Lascia fare ai capitani"), func():
+		Game.start_battle(c.battle_cfg(pid, Settings.max_per_side), "campaign")), "sword", 34))
+	v.add_child(UI.with_icon(UI.button(L.t("Lascia fare ai capitani"), func():
 		var res := c.autoresolve(pid)
 		c.apply_battle(pid, res)
 		Game.save_campaign()
 		_close()
-		_toast(Game.note_text(c.chron[-1]))))
-	v.add_child(UI.button(L.t("Ripiega"), func():
+		_toast(Game.note_text(c.chron[-1]))), "dice"))
+	v.add_child(UI.with_icon(UI.button(L.t("Ripiega"), func():
 		_toast(L.t(c.flee(pid)))
-		_close()))
+		_close()), "retreat"))
 
 func _tabs(v: VBoxContainer, tabs: Array, cur: String, cb: Callable) -> void:
 	var h := UI.hbox(6)
@@ -1034,7 +1120,7 @@ const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odor
 	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
 	"Sulla piazza si gioca a dadi e si arruolano gli uomini: qui si trova sempre chi cerca paga."]
 
-func _side_modal(title: String, sub: String) -> VBoxContainer:
+func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS) -> VBoxContainer:
 	_close()
 	modal = Control.new()
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1047,48 +1133,88 @@ func _side_modal(title: String, sub: String) -> VBoxContainer:
 	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	p.offset_left = 14; p.offset_top = 14; p.offset_bottom = -14; p.offset_right = 560
 	modal.add_child(p)
+	UI.slide_in(p, Vector2(-120, 0), 0.0, 0.3)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p.add_child(sc)
 	var v := UI.vbox(8)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
-	v.add_child(UI.label(title, 34, UI.BRASS))
+	var head := UI.hbox(12)
+	v.add_child(head)
+	if crest != "":
+		head.add_child(UI.medal(crest, 64, crest_col, crest_col.darkened(0.7)))
+	var hv := UI.vbox(0)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(hv)
+	hv.add_child(UI.label(title, 34, UI.BRASS))
 	if sub != "":
-		v.add_child(UI.label(sub, 18, UI.MUTED))
+		var sl := UI.wrap(sub, 16, UI.MUTED)
+		hv.add_child(sl)
+	var xb := UI.icon_button("x", _close, 48, L.t("Chiudi"))
+	xb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(xb)
 	return v
 
-## one big menu entry, like the town menus of the great sandbox games: icon, text, a line of detail
+## one menu entry as an icon card, two per row, like the town screens of the big map games on
+## phones: a painted medallion, a short title, one muted line of detail
 func _entry(v: VBoxContainer, glyph: String, text: String, detail: String, cb: Callable, enabled := true) -> void:
+	var grid: GridContainer = null
+	if v.get_child_count() > 0 and v.get_child(v.get_child_count() - 1) is GridContainer and v.get_child(v.get_child_count() - 1).has_meta("entries"):
+		grid = v.get_child(v.get_child_count() - 1)
+	else:
+		grid = GridContainer.new()
+		grid.columns = 2
+		grid.set_meta("entries", true)
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(grid)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 64 if detail != "" else 54)
+	b.custom_minimum_size = Vector2(0, 104 if detail != "" else 88)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.disabled = not enabled
-	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.04), UI.LINE, 1, 10, 0))
-	b.add_theme_stylebox_override("hover", UI.sb(Color(UI.BRASS, 0.18), UI.BRASS, 1, 10, 0))
-	b.add_theme_stylebox_override("pressed", UI.sb(Color(UI.BRASS, 0.35), UI.BRASS, 1, 10, 0))
-	b.add_theme_stylebox_override("disabled", UI.sb(Color(0, 0, 0, 0.2), Color(UI.LINE, 0.15), 1, 10, 0))
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal", UI.grad_box(Color(0.17, 0.14, 0.11, 0.95), Color(0.08, 0.065, 0.05, 0.95), UI.LINE, 12, 1, 0))
+	b.add_theme_stylebox_override("hover", UI.grad_box(Color(0.25, 0.2, 0.14, 0.95), Color(0.1, 0.08, 0.06, 0.95), UI.BRASS, 12, 1, 0))
+	b.add_theme_stylebox_override("pressed", UI.grad_box(Color(UI.BRASS_D, 0.95), Color(0.14, 0.1, 0.05, 0.95), UI.BRASS, 12, 1, 0))
+	b.add_theme_stylebox_override("disabled", UI.grad_box(Color(0.09, 0.08, 0.07, 0.85), Color(0.05, 0.045, 0.04, 0.85), Color(UI.LINE, 0.15), 12, 1, 0))
 	b.pressed.connect(func():
 		Sfx.play("click")
 		cb.call())
-	var h := UI.hbox(12)
-	h.set_anchors_preset(Control.PRESET_FULL_RECT)
-	h.offset_left = 12; h.offset_right = -12
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(h)
-	var g := Glyph.new()
-	g.kind = glyph
-	g.custom_minimum_size = Vector2(32, 32)
-	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(g)
-	var tv := UI.vbox(0)
-	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tv.add_child(UI.label(text, 20, UI.PARCH if enabled else UI.MUTED))
+	UI.juice(b)
+	var col := UI.vbox(2)
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 8; col.offset_right = -8; col.offset_top = 8; col.offset_bottom = -6
+	col.alignment = BoxContainer.ALIGNMENT_BEGIN
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(col)
+	var md := UI.medal(glyph, 44, UI.BRASS if enabled else Color(0.4, 0.36, 0.3), Color(0.12, 0.1, 0.08))
+	md.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if not enabled:
+		md.modulate = Color(1, 1, 1, 0.5)
+	col.add_child(md)
+	var tl := UI.label(text, 17, UI.PARCH if enabled else UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tl.max_lines_visible = 2
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if UI.BOLD:
+		tl.add_theme_font_override("font", UI.BOLD)
+	col.add_child(tl)
 	if detail != "":
-		tv.add_child(UI.label(detail, 14, UI.MUTED))
-	h.add_child(tv)
-	v.add_child(b)
+		var dl := UI.label(detail, 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		dl.clip_text = true
+		dl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		dl.custom_minimum_size = Vector2(10, 0)
+		dl.tooltip_text = detail
+		dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(dl)
+	grid.add_child(b)
+	b.modulate.a = 0.0
+	var tw := b.create_tween()
+	tw.tween_interval(0.03 * grid.get_child_count())
+	tw.tween_property(b, "modulate:a", 1.0, 0.18)
 
 func _town_menu(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
@@ -1099,31 +1225,36 @@ func _town_menu(tid: int) -> void:
 		who += "  ·  " + L.t("signore: ") + str(t["owner"])
 	if t.has("capital") and t["f"] == t["capital"]:
 		who += "  ·  " + L.t("capitale")
-	var v := _side_modal(t["name"], (L.t("Castello") if castle else L.t("Città")) + "  ·  " + who)
+	var v := _side_modal(t["name"], (L.t("Castello") if castle else L.t("Città")) + "  ·  " + who, "tower" if castle else "castle", UI.BRASS if own else DB.faction_color(t["f"]))
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 6)
-	chips.add_child(UI.chip(L.t("Guarnigione %d") % int(t["garrison"]), UI.PARCH, 14))
+	chips.add_theme_constant_override("v_separation", 6)
+	chips.add_child(UI.ichip("helm", str(int(t["garrison"])), UI.PARCH, L.t("Guarnigione")))
 	Borghi.ensure_town(c, t)
-	chips.add_child(UI.chip(L.t("Prosperità: %s") % L.t(Borghi.pro_label(t)), UI.BRASS, 14))
-	chips.add_child(UI.chip(L.t("Cibo %d") % int(t["foodst"]), UI.GREEN if float(t["foodst"]) > 10 else UI.RED, 14))
-	chips.add_child(UI.chip(L.t("Milizia %d") % int(t["mil"]), UI.PARCH, 14))
+	chips.add_child(UI.ichip("star", L.t(Borghi.pro_label(t)), UI.BRASS, L.t("Prosperità")))
+	chips.add_child(UI.ichip("food", str(int(t["foodst"])), UI.GREEN if float(t["foodst"]) > 10 else UI.RED, L.t("Cibo")))
+	chips.add_child(UI.ichip("spear", str(int(t["mil"])), UI.PARCH, L.t("Milizia")))
 	if own:
 		Regno.fief(t)
-		chips.add_child(UI.chip(L.t("Lealtà %d") % int(t["loyal"]), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED, 14))
-		chips.add_child(UI.chip(L.t("Rendita %d") % Regno.rent(c, t), UI.BRASS, 14))
+		chips.add_child(UI.ichip("heart", str(int(t["loyal"])), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED, L.t("Lealtà")))
+		chips.add_child(UI.ichip("coin", str(Regno.rent(c, t)), UI.BRASS, L.t("Rendita")))
 	if int(t.get("tourney", 0)) >= c.day():
-		chips.add_child(UI.chip(L.t("Torneo"), UI.BRASS, 14))
+		chips.add_child(UI.ichip("shield", L.t("Torneo"), UI.BRASS))
 	if Regno.feast_here(c, tid):
-		chips.add_child(UI.chip(L.t("Festa"), UI.BRASS, 14))
+		chips.add_child(UI.ichip("cup", L.t("Festa"), UI.BRASS))
+	if t.get("port", false):
+		chips.add_child(UI.ichip("anchor", L.t("Porto"), UI.BLUE))
+	if Eventi.plague_at(c, t):
+		chips.add_child(UI.ichip("plague", L.t("Peste"), UI.RED))
 	var rel := int(c.rep.get(t["f"], 0))
 	if not own and t["f"] != "bandits":
-		chips.add_child(UI.chip(L.t("Stima %d") % rel, UI.GREEN if rel >= 0 else UI.RED, 14))
+		chips.add_child(UI.ichip("seal", ("+" if rel > 0 else "") + str(rel), UI.GREEN if rel >= 0 else UI.RED, L.t("Stima")))
 	v.add_child(chips)
 	# wanted man
 	if not c.hostile_to_player(t["f"]) and Regno.wanted(c, t["f"]):
 		v.add_child(UI.wrap(L.t("Le guardie vi riconoscono: c'è una taglia sulla vostra testa."), 19, UI.RED.lightened(0.3)))
 		var bt := Regno.bounty(c, t["f"])
-		_entry(v, "coin", L.t("Paga la taglia") + " (%d)" % bt, "", func():
+		_entry(v, "skull", L.t("Paga la taglia") + " (%d)" % bt, "", func():
 			_say(Regno.pay_bounty(c, t["f"]))
 			_open_town(tid), c.gold >= bt)
 		v.add_child(UI.primary(L.t("Vai via"), _close))
@@ -1146,7 +1277,7 @@ func _town_menu(tid: int) -> void:
 		for k in Campaign.ENGINES:
 			var kk: String = k
 			var cost := c.engine_cost(k)
-			_entry(v, "anvil", L.t("Costruisci: %s") % L.t(Campaign.ENGINES[k]["name"]) + "  (%d)" % cost, L.t(Campaign.ENGINES[k]["desc"]) + "  " + L.t("Tempo: %d ore") % int(c.engine_hours(k)), func():
+			_entry(v, "siege", L.t("Costruisci: %s") % L.t(Campaign.ENGINES[k]["name"]) + "  (%d)" % cost, L.t(Campaign.ENGINES[k]["desc"]) + "  " + L.t("Tempo: %d ore") % int(c.engine_hours(k)), func():
 				_say(c.build_engine(tid, kk))
 				_open_town(tid), c.gold >= cost)
 		_entry(v, "hourglass", L.t("Stringi l'assedio per un giorno"), L.t("La guarnigione patisce la fame; ma servono viveri anche a voi."), func():
@@ -1166,7 +1297,7 @@ func _town_menu(tid: int) -> void:
 		_toast(L.t(Eventi.on_enter(c, t)))
 	v.add_child(UI.wrap(L.t(TOWN_LINES[(tid + c.day() / 5) % TOWN_LINES.size()]), 17, UI.PARCH))
 	if Regno.feast_here(c, tid):
-		_entry(v, "crown", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
+		_entry(v, "cup", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
 	if castle:
 		_entry(v, "people", L.t("Recluta truppe"), L.t("Reparti %d / %d  ·  volontari: %d tipi") % [c.me()["regs"].size(), c.max_regs(), t["pool"].size()], func(): _open_town(tid, "reclute"))
 	else:
@@ -1177,18 +1308,18 @@ func _town_menu(tid: int) -> void:
 	if not present.is_empty():
 		_entry(v, "crown", L.t("Signori presenti"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
 	if own:
-		_entry(v, "castle", L.t("Gestisci il feudo"), L.t("Prosperità, lealtà, cibo, cantieri, tasse, governatore"), func(): _open_town(tid, "feudo"))
+		_entry(v, "seal", L.t("Gestisci il feudo"), L.t("Prosperità, lealtà, cibo, cantieri, tasse, governatore"), func(): _open_town(tid, "feudo"))
 	if not castle:
-		_entry(v, "coin", L.t("Mercato"), L.t("Viveri, merci da commerciare, carovane"), func(): _open_town(tid, "mercato"))
-	_entry(v, "sword", L.t("Armaiolo e fucina"), L.t("Armi, armature, cavalli. Vendi il bottino, forgia"), func(): open_book("inventario", "", tid))
+		_entry(v, "fair", L.t("Mercato"), L.t("Viveri, merci da commerciare, carovane"), func(): _open_town(tid, "mercato"))
+	_entry(v, "anvil", L.t("Armaiolo e fucina"), L.t("Armi, armature, cavalli. Vendi il bottino, forgia"), func(): open_book("inventario", "", tid))
 	if not castle:
-		_entry(v, "food", L.t("Taverna"), L.t("Mercenari, compagni, voci, riscatti dei prigionieri"), func(): _open_town(tid, "taverna"))
+		_entry(v, "cup", L.t("Taverna"), L.t("Mercenari, compagni, voci, riscatti dei prigionieri"), func(): _open_town(tid, "taverna"))
 	_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo del signore"), L.t("Condotte, incarichi dei notabili") + (", " + L.t("governo del feudo") if own else ""), func(): _open_town(tid, "rocca"))
 	if not castle:
 		_entry(v, "shield", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Allenamento con i campioni del posto"), func(): _open_town(tid, "torneo"))
-		_entry(v, "anvil", L.t("Botteghe"), L.t("Comprane una: rende ogni giorno"), func(): _open_town(tid, "bottega"))
+		_entry(v, "hammer", L.t("Botteghe"), L.t("Comprane una: rende ogni giorno"), func(): _open_town(tid, "bottega"))
 	TradeUI.town_entries(self, v, tid)
-	_entry(v, "hourglass", L.t("Aspetta qui un giorno"), L.t("Riposo per gli uomini; arrivano nuovi volontari e nuove merci"), func():
+	_entry(v, "camp", L.t("Aspetta qui un giorno"), L.t("Riposo per gli uomini; arrivano nuovi volontari e nuove merci"), func():
 		c.advance(24.0)
 		c.morale = minf(100.0, c.morale + 3.0)
 		_open_town(tid))

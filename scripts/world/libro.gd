@@ -29,6 +29,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_refresh()
+	modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 1.0, 0.18)
 
 func _refresh() -> void:
 	for ch in get_children():
@@ -78,21 +81,22 @@ func _refresh() -> void:
 func _tab_button(glyph: String, text: String, active: bool, badge: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(126, 56)
-	b.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.85) if active else Color(0, 0, 0, 0.35), UI.BRASS if active else UI.LINE, 1, 10, 0))
-	b.add_theme_stylebox_override("hover", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 10, 0))
+	b.add_theme_stylebox_override("normal", UI.grad_box(Color(1.0, 0.86, 0.5), UI.BRASS_D, Color(1, 0.93, 0.7), 12, 1, 0) if active else UI.grad_box(Color(0.16, 0.13, 0.1, 0.9), Color(0.05, 0.04, 0.035, 0.9), UI.LINE, 12, 1, 0))
+	b.add_theme_stylebox_override("hover", UI.grad_box(Color(0.3, 0.24, 0.16, 0.95), Color(0.1, 0.08, 0.06, 0.95), UI.BRASS, 12, 1, 0))
 	b.pressed.connect(func():
 		Sfx.play("click")
 		cb.call())
+	UI.juice(b)
 	var h := UI.hbox(6)
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
-	h.offset_left = 10; h.offset_right = -6
+	h.offset_left = 8; h.offset_right = -6
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	b.add_child(h)
 	var g := Glyph.new()
 	g.kind = glyph
-	g.col = UI.INK if active else UI.PARCH
-	g.custom_minimum_size = Vector2(24, 24)
+	g.col = UI.PARCH
+	g.custom_minimum_size = Vector2(30, 30)
 	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(g)
@@ -104,7 +108,8 @@ func _tab_button(glyph: String, text: String, active: bool, badge: String, cb: C
 	if badge != "":
 		var bd := UI.chip(badge, UI.RED, 13)
 		bd.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		bd.offset_left = -26; bd.offset_top = -6; bd.offset_right = 4
+		bd.offset_left = -30; bd.offset_top = 3; bd.offset_right = -3
+		UI.pulse(bd, 0.12, 1.2)
 		bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(bd)
 	return b
@@ -134,11 +139,7 @@ func _columns(body: Control, widths: Array) -> Array:
 func _row(v: VBoxContainer, glyph: String, title: String, detail: String, btn: String, cb: Callable, enabled := true, bw := 150.0, title_col := UI.PARCH) -> HBoxContainer:
 	var h := UI.hbox(10)
 	if glyph != "":
-		var g := Glyph.new()
-		g.kind = glyph
-		g.custom_minimum_size = Vector2(30, 30)
-		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(g)
+		h.add_child(UI.medal(glyph, 42))
 	var tv := UI.vbox(0)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tl := UI.label(title, 19, title_col)

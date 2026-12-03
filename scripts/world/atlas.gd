@@ -40,6 +40,8 @@ func _ready() -> void:
 	if zoom < 0.6:
 		centre = Vector2(m["x"], m["y"]).lerp(centre, 0.5)
 	_make_bar()
+	modulate.a = 0.0
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 
 ## the top bar: title, toggles, close
 func _make_bar() -> void:
@@ -52,17 +54,17 @@ func _make_bar() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(sp)
-	bar.add_child(UI.pill(L.t("Regni"), func():
+	bar.add_child(UI.with_icon(UI.pill(L.t("Regni"), func():
 		show_realms = not show_realms
-		_bar_refresh(), show_realms, 0, 46))
-	bar.add_child(UI.pill(L.t("Eserciti"), func():
+		_bar_refresh(), show_realms, 0, 46), "banner", 24))
+	bar.add_child(UI.with_icon(UI.pill(L.t("Eserciti"), func():
 		show_armies = not show_armies
-		_bar_refresh(), show_armies, 0, 46))
-	bar.add_child(UI.pill(L.t("Su di me"), func():
+		_bar_refresh(), show_armies, 0, 46), "helm", 24))
+	bar.add_child(UI.with_icon(UI.pill(L.t("Su di me"), func():
 		var mm := c.me()
 		centre = Vector2(mm["x"], mm["y"])
 		zoom = maxf(zoom, 1.4)
-		queue_redraw(), false, 0, 46))
+		queue_redraw(), false, 0, 46), "target", 24))
 	bar.add_child(UI.icon_button("x", func(): queue_free(), 56, L.t("Chiudi")))
 
 func _bar_refresh() -> void:
@@ -72,6 +74,9 @@ func _bar_refresh() -> void:
 
 ## the land, shaded from the heights (made once per world)
 func _land() -> Texture2D:
+	return land_texture(c)
+
+static func land_texture(c: Campaign) -> Texture2D:
 	if land_cache and land_seed == c.seed:
 		return land_cache
 	var N := Campaign.NG
@@ -103,8 +108,20 @@ func _land() -> Texture2D:
 	land_seed = c.seed
 	return land_cache
 
-## the realms as a colour wash (from the nearest town, coarse)
+## the realms as a colour wash (from the nearest town, coarse); remade when a town changes hands
+static var realm_cache: Texture2D
+static var realm_sig := ""
+
 func _realms() -> Texture2D:
+	return realm_texture(c)
+
+static func realm_texture(c: Campaign) -> Texture2D:
+	var sig := str(c.seed)
+	for t in c.towns:
+		sig += str(t["f"]).substr(0, 2)
+	if realm_cache and realm_sig == sig:
+		return realm_cache
+	realm_sig = sig
 	var G := 120
 	var img := Image.create(G, G, false, Image.FORMAT_RGBA8)
 	var cell := Campaign.SIZE / G
@@ -127,7 +144,8 @@ func _realms() -> Texture2D:
 				var col := DB.faction_color(best["f"])
 				col.a = 0.32
 				img.set_pixel(i, j, col)
-	return ImageTexture.create_from_image(img)
+	realm_cache = ImageTexture.create_from_image(img)
+	return realm_cache
 
 func _to_screen(p: Vector2) -> Vector2:
 	return (p - centre) * zoom + size * 0.5 + Vector2(0, 30)
@@ -172,24 +190,31 @@ func _draw() -> void:
 				"locanda": col = Color(0.75, 0.45, 0.2)
 				"rovina": col = Color(0.4, 0.4, 0.4)
 				_: col = Color(0.25, 0.25, 0.3) if s.get("owner", "") != "player" else UI.BRASS
-			draw_rect(Rect2(sp - Vector2(3, 3), Vector2(6, 6)), col)
+			var ss := clampf(zoom * 7.0, 10.0, 20.0)
+			draw_circle(sp, ss * 0.62, Color(0.08, 0.06, 0.05, 0.85))
+			draw_arc(sp, ss * 0.62, 0, TAU, 16, col.lightened(0.2), 1.5, true)
+			Glyph.paint(self, Hud.site_icon(str(s["kind"])), sp - Vector2(ss, ss) * 0.42, ss * 0.84, UI.PARCH)
 			if zoom > 1.6:
 				draw_string_outline(f, sp + Vector2(6, 4), L.t(s["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.6))
 				draw_string(f, sp + Vector2(6, 4), L.t(s["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.PARCH)
-	# towns and castles
-	for t in c.towns:
+	# towns and castles (towns first: their names win when labels would overlap)
+	var taken: Array = []
+	var order := c.towns.duplicate()
+	order.sort_custom(func(x, y): return (0 if x.get("kind", "town") == "town" else 1) < (0 if y.get("kind", "town") == "town" else 1))
+	for t in order:
 		var p := _to_screen(Vector2(t["x"], t["y"]))
 		var col2 := DB.faction_color(t["f"])
 		var castle: bool = t.get("kind", "town") == "castle"
-		var r := 6.0 if castle else 8.0
-		if castle:
-			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(0.1, 0.08, 0.06))
-			draw_rect(Rect2(p - Vector2(r - 2, r - 2), Vector2(r - 2, r - 2) * 2.0), col2)
-		else:
-			draw_circle(p, r + 2.0, Color(0.1, 0.08, 0.06))
-			draw_circle(p, r, col2)
-			if t.has("capital") and t["f"] == t["capital"]:
-				draw_circle(p, 3.0, UI.BRASS)
+		var r := clampf(zoom * (7.0 if castle else 10.0), 6.0 if castle else 8.0, 16.0 if castle else 22.0)
+		draw_circle(p + Vector2(0, 2), r + 2.5, Color(0, 0, 0, 0.45))
+		draw_circle(p, r + 2.5, col2.darkened(0.45))
+		draw_circle(p, r + 1.0, col2)
+		draw_circle(p, r - 1.5, col2.darkened(0.55))
+		var gs := r * 1.45
+		Glyph.paint(self, "tower" if castle else "castle", p - Vector2(gs, gs) * 0.5, gs, UI.PARCH)
+		if t.has("capital") and t["f"] == t["capital"]:
+			var cs := r * 1.1
+			Glyph.paint(self, "crown", p + Vector2(-cs * 0.5, -r - cs * 0.85), cs, UI.PARCH)
 		if t.get("port", false):
 			draw_arc(p + Vector2(0, r + 5), 4.0, 0.0, PI, 6, Color(0.2, 0.35, 0.5), 2.0)
 		if Eventi.plague_at(c, t):
@@ -199,8 +224,19 @@ func _draw() -> void:
 				draw_arc(p, r + 6.0, 0, TAU, 16, UI.BRASS, 2.0)
 		if not castle or zoom > 0.8:
 			var label: String = t["name"]
-			draw_string_outline(f, p + Vector2(r + 4, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15 if not castle else 13, 4, Color(0, 0, 0, 0.7))
-			draw_string(f, p + Vector2(r + 4, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15 if not castle else 13, UI.PARCH)
+			var lf: Font = UI.BOLD if UI.BOLD else f
+			var lfs := 15 if not castle else 13
+			var lr := Rect2(p + Vector2(r + 6, 5 - lfs), Vector2(lf.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x, lfs + 4))
+			var clash := false
+			for q in taken:
+				if (q as Rect2).intersects(lr):
+					clash = true
+					break
+			if clash:
+				continue
+			taken.append(lr)
+			draw_string_outline(lf, p + Vector2(r + 6, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15 if not castle else 13, 5, Color(0, 0, 0, 0.75))
+			draw_string(lf, p + Vector2(r + 6, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15 if not castle else 13, UI.PARCH)
 	# armies on the march
 	if show_armies:
 		for p in c.parties:
@@ -226,14 +262,23 @@ func _draw() -> void:
 		line.append(tp)
 		draw_polyline(line, Color(UI.BRASS, 0.9), 2.5)
 		draw_circle(tp, 5.0, UI.BRASS)
-	draw_circle(mp, 10.0, Color(0, 0, 0, 0.6))
-	draw_circle(mp, 7.0, UI.BRASS)
-	draw_circle(mp, 3.0, Color(0.16, 0.3, 0.8))
+	var pk := fmod(Time.get_ticks_msec() / 1000.0, 1.4) / 1.4
+	draw_arc(mp, 12.0 + pk * 16.0, 0, TAU, 28, Color(UI.BRASS, 1.0 - pk), 2.5, true)
+	draw_circle(mp, 15.0, Color(0, 0, 0, 0.6))
+	draw_circle(mp, 13.0, UI.BRASS)
+	Glyph.paint(self, "captain", mp - Vector2(10, 10), 20.0, UI.PARCH)
 	# scale bar: a day's march
 	var day_len := 8.0 * 24.0 * 0.5
 	var sb := Vector2(24, size.y - 30)
 	draw_line(sb, sb + Vector2(day_len * zoom, 0), UI.PARCH, 3.0)
 	draw_string(f, sb + Vector2(0, -8), L.t("mezza giornata di marcia"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.PARCH)
+
+var _pulse_t := 0.0
+func _process(delta: float) -> void:
+	_pulse_t += delta
+	if _pulse_t > 0.05:
+		_pulse_t = 0.0
+		queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed:
