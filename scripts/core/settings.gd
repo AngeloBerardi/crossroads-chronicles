@@ -14,6 +14,7 @@ var music_volume := 0.6
 var battle_speed := 1.0
 var camera_invert := false
 var quality := 1             # 0 light, 1 medium, 2 high
+var lean_battle := false     # battle without sounds, banners over the platoons and minimap (crash hunt)
 var in_battle := false       # written while a battle runs: if it is still set at launch, the app died in battle
 var crashed := false
 const QUALITY := [
@@ -113,10 +114,60 @@ func mark_battle(on: bool) -> void:
 	if on and not crashed:
 		# a fresh trace for each battle; after a crash the old one is kept to be read
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://battle_trace.txt"))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://battle_stage.txt"))
+	stage_start(on)
 	save_cfg()
 
 ## the tail of the previous session's log (Godot keeps old logs in user://logs)
 ## one line in the battle trace, written and closed at once so it survives a hard crash
+## the step the battle is on, overwritten in place at the start of a small file and flushed:
+## after a hard crash it says which step of which frame was running
+var stage_file: FileAccess
+var stage_on := false
+
+func stage(text: String) -> void:
+	if not stage_on:
+		return
+	if stage_file == null:
+		stage_file = FileAccess.open("user://battle_stage.txt", FileAccess.WRITE)
+		if stage_file == null:
+			stage_on = false
+			return
+	stage_file.seek(0)
+	stage_file.store_string(("fotogramma %d: %s" % [Engine.get_process_frames(), text]).rpad(90) + "\n")
+	stage_file.flush()
+
+func stage_start(on: bool) -> void:
+	stage_on = on and not OS.has_feature("headless")
+	if not on and stage_file:
+		stage_file.close()
+		stage_file = null
+
+static func last_stage() -> String:
+	if not FileAccess.file_exists("user://battle_stage.txt"):
+		return ""
+	return FileAccess.get_file_as_string("user://battle_stage.txt").strip_edges()
+
+## the battle trace with the newest line first (what matters after a crash is the end)
+static func trace_newest(lines := 40) -> String:
+	var tr := battle_trace(lines)
+	if tr == "":
+		return ""
+	var a := tr.split("\n")
+	a.reverse()
+	return "\n".join(a)
+
+## everything worth a screenshot after a crash: last step, newest trace lines, then the engine log
+static func report() -> String:
+	var out := ""
+	var st := last_stage()
+	if st != "":
+		out += "ULTIMO PASSO PRIMA DELLA CHIUSURA\n" + st + "\n\n"
+	var tr := trace_newest(40)
+	if tr != "":
+		out += "ULTIMA BATTAGLIA, DALLA RIGA PIU' RECENTE\n" + tr + "\n\n"
+	return out + "REGISTRO DEL MOTORE\n" + last_log()
+
 static func crumb(text: String) -> void:
 	var p := "user://battle_trace.txt"
 	var f := FileAccess.open(p, FileAccess.READ_WRITE if FileAccess.file_exists(p) else FileAccess.WRITE)
@@ -177,6 +228,7 @@ func load_cfg() -> void:
 	music_volume = float(c.get_value("audio", "music", music_volume))
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
+	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
@@ -192,5 +244,6 @@ func save_cfg() -> void:
 	c.set_value("audio", "music", music_volume)
 	c.set_value("game", "battle_speed", battle_speed)
 	c.set_value("game", "camera_invert", camera_invert)
+	c.set_value("video", "lean_battle", lean_battle)
 	c.save(PATH)
 	changed.emit()

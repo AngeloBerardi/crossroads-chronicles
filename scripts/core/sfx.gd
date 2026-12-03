@@ -19,7 +19,11 @@ func _ready() -> void:
 func play(name: String, vol := 1.0) -> void:
 	if Settings.sfx_volume <= 0.01 or DisplayServer.get_name() == "headless":
 		return
+	if Settings.lean_battle and Settings.battle_live:
+		return
+	Settings.stage("suono " + name)
 	if not cache.has(name):
+		Settings.crumb("primo suono: " + name)
 		cache[name] = _make(name)
 	for p: AudioStreamPlayer in players:
 		if not p.playing:

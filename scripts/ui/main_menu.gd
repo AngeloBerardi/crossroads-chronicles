@@ -45,10 +45,14 @@ func _ready() -> void:
 		note.offset_left = -520; note.offset_top = 16; note.offset_right = -16
 		var nv := UI.vbox(6)
 		note.add_child(nv)
-		nv.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Se succede ancora, in Impostazioni c'è il registro da mandare.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
-		var tr := Settings.battle_trace(4)
+		nv.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Apri il registro e mandami uno screenshot.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
+		var st := Settings.last_stage()
+		if st != "":
+			nv.add_child(UI.wrap(st, 14, UI.PARCH))
+		var tr := Settings.trace_newest(5)
 		if tr != "":
 			nv.add_child(UI.wrap(tr, 13, UI.MUTED))
+		nv.add_child(UI.button(L.t("Apri il registro"), func(): UI.log_overlay(self), 0, 48))
 		add_child(note)
 	col.add_child(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360))
 	if not OS.has_feature("mobile"):

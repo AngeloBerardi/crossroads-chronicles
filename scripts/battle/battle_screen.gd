@@ -76,7 +76,8 @@ func _ready() -> void:
 	yaw = 0.0
 	dist = 105.0
 	_cam_update()
-	Sfx.music("battle")
+	if not Settings.lean_battle:
+		Sfx.music("battle")
 	if sim.arena:
 		sim.start()
 		_set_direct(true)
@@ -140,10 +141,9 @@ var frames_drawn := 0
 
 func _frame_drawn() -> void:
 	frames_drawn += 1
+	Settings.stage("fotogramma disegnato (%d)" % frames_drawn)
 	if frames_drawn <= 3 or frames_drawn == 30 or frames_drawn == 120:
 		Settings.crumb("fotogramma %d disegnato" % frames_drawn)
-	if frames_drawn > 120 and RenderingServer.frame_post_draw.is_connected(_frame_drawn):
-		RenderingServer.frame_post_draw.disconnect(_frame_drawn)
 
 ## a line a second in user://battle_trace.txt (opened and closed each time, so it survives a hard crash)
 func _trace(delta: float) -> void:
@@ -151,8 +151,15 @@ func _trace(delta: float) -> void:
 	if trace_t > 0.0:
 		return
 	trace_t = 1.0
-	var line := "t=%.1f fase=%s fps=%d mem=%dMB figure=%d frecce=%d polvere=%d gfx=%d\n" % [sim.tick * BattleSim.DT, sim.phase, Engine.get_frames_per_second(),
-		OS.get_static_memory_usage() / 1048576, sim.n, view.arrows_used, view.dust_used, Settings.quality]
+	var down := 0
+	var fight := 0
+	for i in sim.n:
+		if sim.sst[i] == 1:
+			down += 1
+		elif sim.sst[i] == 0 and sim.tick - sim.satk[i] < 10:
+			fight += 1
+	var line := "t=%.1f %s fps=%d mem=%dMB caduti=%d mischia=%d frecce=%d polvere=%d vista=%d%s%s\n" % [sim.tick * BattleSim.DT, sim.phase, Engine.get_frames_per_second(),
+		OS.get_static_memory_usage() / 1048576, down, fight, view.arrows_used, view.dust_used, int(dist), " capitano" if sim.direct else "", " essenziale" if Settings.lean_battle else ""]
 	var f := FileAccess.open("user://battle_trace.txt", FileAccess.READ_WRITE if FileAccess.file_exists("user://battle_trace.txt") else FileAccess.WRITE)
 	if f:
 		f.seek_end()
@@ -160,6 +167,7 @@ func _trace(delta: float) -> void:
 		f.close()
 
 func _process(delta: float) -> void:
+	Settings.stage("inizio del fotogramma")
 	_trace(delta)
 	if sim.phase == "battle" and not paused:
 		acc += delta * speed * Settings.battle_speed
@@ -168,18 +176,24 @@ func _process(delta: float) -> void:
 			view.snapshot()
 			if sim.direct:
 				sim.direct_dir = _joy_field()
+			Settings.stage("simulazione, turno %d" % sim.tick)
 			sim.step(1)
 			acc -= BattleSim.DT
 			steps += 1
+			Settings.stage("suoni della mischia")
 			_battle_sounds()
 		if steps == 4:
 			acc = 0.0
 	view.selected = {}
 	for id in sel:
 		view.selected[id] = true
+	Settings.stage("figure 3D")
 	view.update(clampf(acc / BattleSim.DT, 0.0, 1.0))
+	Settings.stage("camera")
 	_cam_update()
+	Settings.stage("interfaccia")
 	_hud_update(delta)
+	Settings.stage("fine del codice, ora disegna il telefono")
 
 func _joy_field() -> Vector2:
 	if joy_vec.length() < 0.15:
@@ -454,6 +468,7 @@ func _form(f: String) -> void:
 	_toast(L.t("Formazione: ") + L.t(f.capitalize()))
 
 func _draw_minimap() -> void:
+	Settings.stage("mappa piccola")
 	var s := minimap.size
 	var k := Vector2(s.x / sim.W, s.y / sim.H)
 	minimap.draw_rect(Rect2(Vector2.ZERO, s), Color(0.12, 0.16, 0.08, 0.82))
@@ -529,6 +544,9 @@ func _draw_balance() -> void:
 ## A small standard above every platoon: team colour, troop icon, morale; selected ones in brass.
 func _draw_tags() -> void:
 	tag_pos.clear()
+	if Settings.lean_battle:
+		return
+	Settings.stage("stendardi sopra i plotoni")
 	var f := get_theme_default_font()
 	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
 	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
@@ -586,7 +604,7 @@ func _hud_update(delta: float) -> void:
 	if toast_t > 0.0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0.0, 1.0)
-	if minimap:
+	if minimap and not Settings.lean_battle:
 		minimap.queue_redraw()
 	if direct_box.visible:
 		joy.queue_redraw()
@@ -594,6 +612,7 @@ func _hud_update(delta: float) -> void:
 		cap_btn.modulate = Color(0.5, 0.5, 0.5)
 
 func _toast(t: String) -> void:
+	Settings.crumb("avviso: " + t)
 	toast.text = t
 	toast_t = 3.0
 
@@ -712,6 +731,7 @@ func _set_direct(on: bool) -> void:
 		joy_vec = Vector2.ZERO
 
 func _on_joy(e: InputEvent) -> void:
+	Settings.stage("joystick del capitano")
 	var pos := Vector2.ZERO
 	var down := false
 	var moved := false
@@ -762,6 +782,7 @@ func _reg_at(p: Vector2) -> int:
 	return best
 
 func _on_field_input(e: InputEvent) -> void:
+	Settings.stage("tocco sul campo")
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist = clampf(dist * 0.9, DIST_MIN, DIST_MAX)

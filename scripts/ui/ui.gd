@@ -237,3 +237,23 @@ static func wrap(text: String, size := 19, col := PARCH) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
+
+## full-screen panel with the crash report (last step first), readable without scrolling
+static func log_overlay(parent: Control) -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(box)
+	box.add_child(dim())
+	var vs := parent.get_viewport_rect().size
+	var p := panel(Vector2(minf(1180.0, vs.x - 40.0), 0))
+	var v := vbox(8)
+	p.add_child(v)
+	v.add_child(label(L.t("Registro: fai uno screenshot di questa schermata"), 20, BRASS))
+	var t := TextEdit.new()
+	t.text = Settings.report()
+	t.editable = false
+	t.custom_minimum_size = Vector2(minf(1140.0, vs.x - 80.0), maxf(240.0, vs.y - 170.0))
+	t.add_theme_font_size_override("font_size", 14)
+	v.add_child(t)
+	v.add_child(button(L.t("Chiudi"), func(): box.queue_free(), 0, 48))
+	box.add_child(center(p))
