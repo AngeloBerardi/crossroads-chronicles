@@ -17,9 +17,10 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 |---|---|
 | Numeri delle truppe, regni, culture | `scripts/core/data.gd` (`DB`, statico: usabile nei test) |
 | Battaglia (regole) | `scripts/sim/battle_sim.gd` (`BattleSim`), `regiment.gd`, `battle_terrain.gd`, IA `ai_general.gd` |
-| Alberi, cespugli, erba, sassi (modelli in codice, due livelli di dettaglio) | `scripts/battle/flora.gd` (`Flora`) + `shaders/foliage.gdshader` (vento, tinta per istanza) |
+| Alberi (quercia, castagno, abete, cipresso, pino domestico, ulivo, betulla, pioppo, salice, da frutto), vigne, grano, canne, fiori, erba, sassi | `scripts/battle/flora.gd` (`Flora`) + `shaders/foliage.gdshader` (vento, tinta per istanza, ombra nella chioma) |
+| Persone e animali a forme arrotondate (volti, capelli e barbe variabili, elmi torniti, cavalli, contadini, pecore, mucche) | `scripts/battle/figures.gd` (`Figures`); colori per uomo in `shaders/soldier.gdshader` |
 | Edifici (pareti, tetti, torri, cupole, merli; i dettagli li disegna lo shader) | `scripts/battle/arch.gd` (`Arch`) + `shaders/building.gdshader` (conci, coppi, finestre, legno, mattoni, paglia) |
-| Luoghi della mappa (città, rocche, villaggi, abbazie, locande, rovine, covi, compagnie in marcia), vicino e lontano | `scripts/world/places.gd` (`Places`) |
+| Luoghi della mappa (città, rocche, villaggi, abbazie, locande, rovine, covi, compagnie in marcia), vicino e lontano; disposizione dei campi uguale allo shader (`Places.field_at`) | `scripts/world/places.gd` (`Places`) |
 | Suolo, mappa, acqua | `shaders/ground.gdshader` (campo), `shaders/land.gdshader` (campagna: campi, roccia, neve), `shaders/water.gdshader` (mare con fondali, fiumi), rumore in `shaders/noise.gdshaderinc` |
 | Battaglia (resa e comandi) | `scripts/battle/battle_view.gd` (MultiMesh, bandiere, frecce), `battle_screen.gd` (camera, gesti, HUD), `mesh_kit.gd` (modelli a blocchi), `shaders/` |
 | Campagna (regole) | `scripts/sim/campaign.gd` (`Campaign`: mappa, città, signori, condotte, capitano e livelli, difficoltà, assedi, salvataggio JSON) |

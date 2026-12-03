@@ -444,7 +444,7 @@ func _chaikin(src: PackedVector2Array, it: int) -> PackedVector2Array:
 ## the towns, poplars along the rivers.
 func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
 	var dens := Settings.trees()
-	var sp := {"oak": [], "fir": [], "pine": [], "olive": [], "cypress": [], "poplar": [], "birch": []}
+	var sp := {"oak": [], "fir": [], "pine": [], "olive": [], "cypress": [], "poplar": [], "birch": [], "chestnut": [], "willow": [], "fruit": []}
 	var step := 1.7
 	var n := int(Campaign.SIZE / step)
 	for j in n:
@@ -477,11 +477,14 @@ func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloa
 			elif h < 0.1 and not wood:
 				sp["pine" if r < 0.55 else "olive"].append(p)
 			elif fm > 0.3:
-				sp["olive" if r < 0.45 else ("cypress" if r < 0.8 else "oak")].append(p)
+				# along the field edges: hedgerow trees
+				sp["cypress" if r < 0.45 else ("oak" if r < 0.75 else "fruit")].append(p)
 			elif h < 0.1:
 				sp["pine" if r < 0.45 else "oak"].append(p)
+			elif h > 0.18:
+				sp["chestnut" if r < 0.45 else ("oak" if r < 0.85 else "birch")].append(p)
 			else:
-				sp["oak" if r < 0.8 else "birch"].append(p)
+				sp["oak" if r < 0.7 else ("chestnut" if r < 0.9 else "birch")].append(p)
 	for rv in c.rivers:
 		var path: PackedVector2Array = rv
 		for k in range(2, path.size() - 2, 2):
@@ -491,7 +494,30 @@ func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloa
 			var side := (path[k + 1] - a).normalized().orthogonal() * (5.5 + rng.randf() * 2.0) * (1.0 if rng.randf() < 0.5 else -1.0)
 			var q := a + side
 			if _smooth(q.x, q.y) > 0.03:
-				sp["poplar"].append(Vector3(q.x, _h(q.x, q.y) - 0.15, q.y))
+				sp["poplar" if rng.randf() < 0.6 else "willow"].append(Vector3(q.x, _h(q.x, q.y) - 0.15, q.y))
+	# olive groves and orchards: trees in a grid on their plots
+	var done := {}
+	var fstep := 2.0
+	for j in int(Campaign.SIZE / fstep):
+		for i in int(Campaign.SIZE / fstep):
+			var x := i * fstep
+			var y := j * fstep
+			if _grid_at(farm, x, y) < 0.55:
+				continue
+			var fa := Places.field_at(Vector2(x, y))
+			if fa[0] != "orchard":
+				continue
+			var key := "%d_%d_%d" % [int(fa[1] * 1000), int(fa[2].x), int(fa[2].y)]
+			if done.has(key):
+				continue
+			done[key] = true
+			var olive := Places.hash12(fa[2] + Vector2(7.0, 3.0)) < 0.6
+			for a in 3:
+				for b in 2:
+					var q := Places.field_point(fa[1], fa[2], (a + 0.5) / 3.0, (b + 0.5) / 2.0)
+					var hh := _smooth(q.x, q.y)
+					if hh > 0.04 and hh < 0.3 and not _near_town(q, 9.0):
+						sp["olive" if olive else "fruit"].append(Vector3(q.x, _h(q.x, q.y) - 0.1, q.y))
 	var total := 0
 	for k in sp:
 		total += (sp[k] as Array).size()
@@ -499,14 +525,18 @@ func _forests(fn: FastNoiseLite, farm: PackedFloat32Array, road_mask: PackedFloa
 	var mat := Flora.material()
 	mat.set_shader_parameter("wind", 0.6)
 	var near := {"oak": Flora.oak(c.seed, 1), "fir": Flora.fir(c.seed, 1), "pine": Flora.stone_pine(c.seed, 1), "olive": Flora.olive(c.seed, 1),
-		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1)}
+		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1),
+		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1)}
 	var far := {"oak": Flora.far("broad"), "fir": Flora.far("fir"), "pine": Flora.far("umbrella"), "olive": Flora.far("olive"),
-		"cypress": Flora.far("column"), "poplar": Flora.far("column_light"), "birch": Flora.far("broad_light")}
+		"cypress": Flora.far("column"), "poplar": Flora.far("column_light"), "birch": Flora.far("broad_light"),
+		"chestnut": Flora.far("chestnut"), "willow": Flora.far("willow"), "fruit": Flora.far("fruit")}
 	for k in sp:
-		_chunked(sp[k], near[k], far[k], mat, rng)
+		_chunked(sp[k], near[k], far[k], mat, rng, 0.55 if k in ["olive", "fruit"] else 0.85, 0.75 if k in ["olive", "fruit"] else 1.3)
+	_vineyards(farm, mat, rng)
+	_life(farm, rng)
 
 ## near chunks of 150 units drawn up to 250 from the camera, far chunks of 240 units beyond that
-func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: RandomNumberGenerator) -> void:
+func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: RandomNumberGenerator, s0 := 0.85, s1 := 1.3) -> void:
 	if pts.is_empty():
 		return
 	for lvl in 2:
@@ -521,13 +551,122 @@ func _chunked(pts: Array, near_mesh: Mesh, far_mesh: Mesh, mat: Material, rng: R
 		r2.seed = rng.seed
 		for key in chunks:
 			var list: Array = chunks[key]
-			var mi := Flora.scatter(world3d, near_mesh if lvl == 0 else far_mesh, list, r2, 0.85, 1.3, mat)
+			var mi := Flora.scatter(world3d, near_mesh if lvl == 0 else far_mesh, list, r2, s0, s1, mat)
 			if lvl == 0:
 				mi.visibility_range_end = 200.0
 				mi.visibility_range_end_margin = 15.0
 			else:
 				mi.visibility_range_begin = 185.0
 				mi.visibility_range_begin_margin = 15.0
+
+## vineyards: rows of vines on their plots (drawn only near the camera)
+func _vineyards(farm: PackedFloat32Array, mat: Material, rng: RandomNumberGenerator) -> void:
+	var done := {}
+	var rows: Array = []
+	var fstep := 2.0
+	for j in int(Campaign.SIZE / fstep):
+		for i in int(Campaign.SIZE / fstep):
+			var x := i * fstep
+			var y := j * fstep
+			if _grid_at(farm, x, y) < 0.55:
+				continue
+			var fa := Places.field_at(Vector2(x, y))
+			if fa[0] != "vines":
+				continue
+			var key := "%d_%d_%d" % [int(fa[1] * 1000), int(fa[2].x), int(fa[2].y)]
+			if done.has(key):
+				continue
+			done[key] = true
+			for k in 9:
+				var a := Places.field_point(fa[1], fa[2], (k + 0.5) / 9.0, 0.08)
+				var b := Places.field_point(fa[1], fa[2], (k + 0.5) / 9.0, 0.92)
+				var m := (a + b) * 0.5
+				var hh := _smooth(m.x, m.y)
+				if hh < 0.04 or hh > 0.3 or _near_town(m, 9.0):
+					continue
+				rows.append([Vector3(m.x, _h(m.x, m.y) - 0.05, m.y), a.distance_to(b), atan2(b.x - a.x, b.y - a.y)])
+	if rows.is_empty():
+		return
+	var mesh := Flora.vine_row(c.seed)
+	var CH := 120.0
+	var chunks := {}
+	for r in rows:
+		var p: Vector3 = r[0]
+		var key := Vector2i(int(p.x / CH), int(p.z / CH))
+		if not chunks.has(key):
+			chunks[key] = []
+		chunks[key].append(r)
+	for key in chunks:
+		var list: Array = chunks[key]
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = mesh
+		m.instance_count = list.size()
+		for k in list.size():
+			var r: Array = list[k]
+			var b := Basis(Vector3.UP, r[2]).scaled(Vector3(0.9, 0.7, r[1]))
+			m.set_instance_transform(k, Transform3D(b, r[0]))
+			m.set_instance_custom_data(k, Color(rng.randf() * 0.3, rng.randf(), rng.randf(), 1))
+			m.set_instance_color(k, Color.WHITE)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.visibility_range_end = 170.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world3d.add_child(mi)
+	print("mappa: %d filari di vite" % rows.size())
+
+## life in the countryside: peasants at work in the fields, flocks of sheep, cows by the farms
+func _life(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:
+	var men: Array = []
+	var sheep: Array = []
+	var cows: Array = []
+	var homes: Array = []
+	for sv in c.sites:
+		if sv["kind"] == "villaggio":
+			homes.append(Vector2(sv["x"], sv["y"]))
+	for t in c.towns:
+		homes.append(Vector2(t["x"], t["y"]))
+	for hp in homes:
+		# a few peasants in the nearby plots
+		for k in 4:
+			var p: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(12.0, 26.0)
+			var fa := Places.field_at(p)
+			if _grid_at(farm, p.x, p.y) > 0.5 and fa[0] in ["wheat", "plough", "young"] and _smooth(p.x, p.y) > 0.04:
+				men.append([p, rng.randf() * TAU])
+		# a flock on the grass beyond the fields, with its shepherd
+		if rng.randf() < 0.7:
+			var fp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(26.0, 40.0)
+			var fh := _smooth(fp.x, fp.y)
+			if fh > 0.05 and fh < 0.4:
+				for k in rng.randi_range(7, 14):
+					sheep.append([fp + Vector2(rng.randf_range(-3.5, 3.5), rng.randf_range(-3.5, 3.5)), rng.randf() * TAU])
+				men.append([fp + Vector2(4.0, 0.0), rng.randf() * TAU])
+		if rng.randf() < 0.6:
+			var cp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(14.0, 22.0)
+			if _smooth(cp.x, cp.y) > 0.05:
+				for k in rng.randi_range(2, 4):
+					cows.append([cp + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)), rng.randf() * TAU])
+	var mat := _vc_mat()
+	for pair in [[MeshKit.tint(Figures.soldier("peasant"), Color(0.55, 0.45, 0.3)), men, 1.1], [Figures.sheep(), sheep, 0.9], [Figures.cow(), cows, 1.0]]:
+		var list: Array = pair[1]
+		if list.is_empty():
+			continue
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.mesh = pair[0]
+		m.instance_count = list.size()
+		for k in list.size():
+			var p: Vector2 = list[k][0]
+			var sc: float = pair[2] * rng.randf_range(0.9, 1.1)
+			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, list[k][1]).scaled(Vector3(sc, sc, sc)), Vector3(p.x, _h(p.x, p.y), p.y)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.visibility_range_end = 160.0
+		world3d.add_child(mi)
 
 ## farmhouses and haystacks scattered in the fields
 func _farms(farm: PackedFloat32Array, rng: RandomNumberGenerator) -> void:

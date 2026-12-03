@@ -24,6 +24,17 @@ void vertex() {
 		base = mix(team0, team1, team) * base.r * (0.9 + 0.2 * h1(id));
 	} else if (base.r < 0.1 && base.g > 0.4 && base.b > 0.4) {
 		base = mix(accent0, accent1, team) * base.g;
+	} else if (base.r > 0.6 && base.g > 0.6 && base.b < 0.1) {
+		// hair and brows: black, brown, chestnut, fair, grey
+		float k = h1(id + 13.0);
+		base = k < 0.3 ? vec3(0.1, 0.08, 0.07) : (k < 0.6 ? vec3(0.26, 0.17, 0.1) : (k < 0.78 ? vec3(0.42, 0.24, 0.12) : (k < 0.9 ? vec3(0.7, 0.56, 0.32) : vec3(0.55, 0.53, 0.5))));
+	} else if (base.r > 0.6 && base.g > 0.35 && base.g < 0.65 && base.b < 0.1) {
+		// beard: the same colour as the hair, and only on some men (the others have it folded away)
+		float k = h1(id + 13.0);
+		base = k < 0.3 ? vec3(0.1, 0.08, 0.07) : (k < 0.6 ? vec3(0.26, 0.17, 0.1) : (k < 0.78 ? vec3(0.42, 0.24, 0.12) : (k < 0.9 ? vec3(0.7, 0.56, 0.32) : vec3(0.55, 0.53, 0.5))));
+		if (h1(id + 17.0) < 0.5) {
+			VERTEX = VERTEX * vec3(0.4, 1.0, 0.4) + vec3(0.0, 0.0, 0.03);
+		}
 	} else {
 		float r = max(base.r, 0.001);
 		float gr = base.g / r;

@@ -15,7 +15,9 @@ uniform vec3 rock : source_color = vec3(0.5, 0.48, 0.43);
 uniform float dryness = 0.25;
 uniform float snow = 0.0;
 uniform float detail = 1.0;
-uniform float town_z = -100000.0;       // sieges: streets and yards inside the walls (z < town_z)              // 0 on the lightest quality: no flowers or pebbles
+uniform float town_z = -100000.0;
+uniform vec4 plot_rect[4];               // cultivated plots: centre x, z, half width, half depth
+uniform vec4 plot_info[4];               // angle, kind (0 wheat, 1 vines, 2 orchard, 3 ploughed, 4 young), used       // sieges: streets and yards inside the walls (z < town_z)              // 0 on the lightest quality: no flowers or pebbles
 varying vec3 wpos;
 varying vec3 wnrm;
 varying float vdist;
@@ -68,6 +70,33 @@ void fragment() {
 	// snow: lies on the flats, thins on the slopes
 	float sn = snow * smoothstep(0.35, 0.15, slope) * (0.75 + 0.25 * vnoise(p * 0.4));
 	c = mix(c, vec3(0.9, 0.92, 0.96) * (0.92 + 0.08 * grain), clamp(sn, 0.0, 1.0));
+	// cultivated plots
+	for (int i = 0; i < 4; i++) {
+		if (plot_info[i].z < 0.5) { continue; }
+		vec2 d = p - plot_rect[i].xy;
+		float a = -plot_info[i].x;
+		vec2 l = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+		vec2 e = plot_rect[i].zw - abs(l);
+		if (e.x > 0.0 && e.y > 0.0) {
+			float edge = smoothstep(0.0, 1.2, min(e.x, e.y));
+			int kd = int(plot_info[i].y + 0.5);
+			vec3 soil = vec3(0.42, 0.32, 0.21) * (0.85 + 0.2 * vnoise(p * 0.8));
+			vec3 pc;
+			if (kd == 0) {
+				pc = mix(vec3(0.62, 0.52, 0.26), vec3(0.8, 0.68, 0.36), vnoise(p * 0.3)) * (0.9 + 0.1 * sin(l.y * 6.0));
+			} else if (kd == 1) {
+				pc = mix(soil, grass_a * 0.9, smoothstep(0.3, 0.45, abs(fract(l.x / 2.4) - 0.5)));
+			} else if (kd == 2) {
+				pc = mix(grass_b, dry, 0.25) * (0.95 + 0.1 * vnoise(p * 0.5));
+			} else if (kd == 3) {
+				pc = soil * (0.8 + 0.25 * sin(l.x * 7.0 + vnoise(p * 0.2) * 2.0));
+			} else {
+				pc = mix(vec3(0.33, 0.47, 0.17), soil, 0.25 + 0.25 * step(0.5, fract(l.x * 1.6)));
+			}
+			c = mix(c, pc, edge * (1.0 - snow * 0.7));
+			c = mix(c, soil * 0.9, (1.0 - edge) * 0.5);
+		}
+	}
 	// inside the walls: packed earth and cobbles
 	if (wpos.z < town_z) {
 		vec2 cb = cells(p * 1.4);

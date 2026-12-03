@@ -17,9 +17,11 @@ static func _st() -> SurfaceTool:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return st
 
+static var ao_now := 0.0   # crown occlusion written into UV.x by lump() (0 = none)
+
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, sway: float) -> void:
 	st.set_color(col)
-	st.set_uv(Vector2(0.0, sway))
+	st.set_uv(Vector2(ao_now, sway))
 	st.set_normal(n)
 	st.add_vertex(p)
 
@@ -80,10 +82,15 @@ static func lump(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: Rando
 				var jit := rng.randf_range(-0.03, 0.03)
 				cs.append(Color(cl.r + jit, cl.g + jit * 1.4, cl.b + jit * 0.5))
 				ss.append(clampf(pv.y / h_top, 0.0, 1.0))
+			# occlusion: deep inside and low in the crown is darker, the sunny outer top is bright
+			var mid: Vector3 = (q[0] + q[3]) * 0.5
+			var outer := clampf((mid - crown).length() / maxf(0.5, r.x + (c - crown).length()), 0.0, 1.0)
+			ao_now = clampf(0.25 + 0.45 * outer + 0.3 * ((ns[0] as Vector3).y * 0.5 + 0.5), 0.2, 1.0)
 			if j > 0:
 				_tri(st, q[0], q[1], q[2], ns[0], ns[1], ns[2], cs[0], cs[1], cs[2], ss[0], ss[1], ss[2])
 			if j < rings - 1:
 				_tri(st, q[1], q[3], q[2], ns[1], ns[3], ns[2], cs[1], cs[3], cs[2], ss[1], ss[3], ss[2])
+	ao_now = 0.0
 
 ## a ring of drooping needles (one tier of a fir): star-shaped rim, tip on top
 static func tier(st: SurfaceTool, y: float, r: float, h: float, col: Color, rng: RandomNumberGenerator, h_top: float, seg := 10) -> void:
@@ -120,16 +127,19 @@ static func oak(seed := 1, lod := 0) -> ArrayMesh:
 		limb(st, Vector3(0.1, 2.0, 0.0), Vector3(1.3, 3.5, 0.4), 0.14, 0.07, BARK, 4, h)
 		limb(st, Vector3(0.1, 2.3, 0.0), Vector3(-1.1, 3.7, -0.5), 0.13, 0.06, BARK, 4, h)
 	var crown := Vector3(0.1, 4.1, 0)
-	var n: int = [8, 5, 3][lod]
-	var ls: Array = [[7, 5], [6, 4], [5, 3]][lod]
-	lump(st, crown, Vector3(2.0, 1.55, 2.0), LEAF, rng, crown, h, ls[0], ls[1])
+	var n: int = [14, 6, 3][lod]
+	var ls: Array = [[6, 4], [6, 4], [5, 3]][lod]
+	lump(st, crown, Vector3(1.9, 1.45, 1.9), LEAF.darkened(0.1), rng, crown, h, ls[0], ls[1])
 	for k in n - 1:
-		var a := TAU * float(k) / (n - 1) + rng.randf_range(-0.3, 0.3)
-		var d := rng.randf_range(1.0, 1.6)
-		var c := crown + Vector3(cos(a) * d, rng.randf_range(-0.6, 1.1), sin(a) * d)
-		var s := rng.randf_range(0.9, 1.35)
-		var lc := LEAF.lerp(LEAF_DARK, rng.randf_range(0.0, 0.5))
-		lump(st, c, Vector3(s, s * 0.82, s), lc, rng, crown, h, ls[0], ls[1])
+		var a := TAU * float(k) / (n - 1) * 2.0 + rng.randf_range(-0.3, 0.3)
+		var up := rng.randf_range(-0.7, 1.4)
+		var d := rng.randf_range(1.2, 1.9) * (1.0 - absf(up) * 0.18)
+		var c := crown + Vector3(cos(a) * d, up, sin(a) * d)
+		var s := rng.randf_range(0.7, 1.15) if lod == 0 else rng.randf_range(0.9, 1.35)
+		var lc := LEAF.lerp(LEAF_DARK, rng.randf_range(0.0, 0.45)).lerp(Color(0.36, 0.48, 0.16), rng.randf_range(0.0, 0.3))
+		lump(st, c, Vector3(s, s * 0.8, s), lc, rng, crown, h, ls[0], ls[1])
+		if lod == 0 and k % 3 == 0:
+			limb(st, Vector3(0.1, 2.6, 0.0), crown + (c - crown) * 0.6, 0.1, 0.04, BARK, 4, h)
 	return st.commit()
 
 static func fir(seed := 2, lod := 0) -> ArrayMesh:
@@ -314,6 +324,152 @@ static func log_mesh() -> ArrayMesh:
 	limb(st, Vector3(-1.6, 0.25, 0), Vector3(1.6, 0.3, 0.2), 0.3, 0.24, BARK, 6, 4.0)
 	return st.commit()
 
+## chestnut: a broad dense dome, dark glossy leaves, a stout trunk
+static func chestnut(seed := 11, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 7.0
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.0, 2.2, 0.1), 0.48, 0.32, BARK.darkened(0.1), [7, 5, 4][lod], h)
+	var crown := Vector3(0, 4.3, 0)
+	var n: int = [12, 6, 3][lod]
+	lump(st, crown, Vector3(2.5, 1.9, 2.5), Color(0.17, 0.32, 0.1), rng, crown, h, 7, 4)
+	for k in n - 1:
+		var a := TAU * float(k) / (n - 1) + rng.randf()
+		var up := rng.randf_range(-0.4, 1.3)
+		var c := crown + Vector3(cos(a) * 2.0, up, sin(a) * 2.0)
+		var s := rng.randf_range(0.8, 1.2)
+		lump(st, c, Vector3(s, s * 0.8, s), Color(0.18, 0.33, 0.11).lerp(Color(0.28, 0.42, 0.14), rng.randf()), rng, crown, h, 6, 4)
+	return st.commit()
+
+## weeping willow by the water: a short trunk and long hanging curtains of leaves
+static func willow(seed := 12, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 6.0
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.2, 2.6, 0), 0.32, 0.22, BARK_GREY.darkened(0.1), [6, 5, 4][lod], h)
+	var crown := Vector3(0.2, 3.6, 0)
+	lump(st, crown, Vector3(1.8, 1.2, 1.8), Color(0.42, 0.52, 0.22), rng, crown, h, 7, 4)
+	var n: int = [12, 7, 4][lod]
+	for k in n:
+		var a := TAU * float(k) / n + rng.randf_range(-0.2, 0.2)
+		var c := crown + Vector3(cos(a) * 1.7, -1.0, sin(a) * 1.7)
+		lump(st, c, Vector3(0.55, 1.5, 0.55), Color(0.45, 0.56, 0.24).lerp(Color(0.36, 0.48, 0.2), rng.randf()), rng, crown + Vector3(0, 0.5, 0), h, 5, 4, 0.25)
+	return st.commit()
+
+## a fruit tree of the orchards: small round crown dotted with fruit
+static func fruit_tree(seed := 13, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 4.0
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.1, 1.4, 0), 0.16, 0.12, BARK, 5, h)
+	limb(st, Vector3(0.1, 1.2, 0), Vector3(0.7, 2.1, 0.2), 0.08, 0.05, BARK, 4, h)
+	limb(st, Vector3(0.1, 1.3, 0), Vector3(-0.6, 2.2, -0.2), 0.08, 0.05, BARK, 4, h)
+	var crown := Vector3(0.1, 2.5, 0)
+	for k in [6, 4, 2][lod]:
+		var a := TAU * float(k) / 6.0 + rng.randf()
+		lump(st, crown + Vector3(cos(a) * 0.7, rng.randf_range(-0.2, 0.5), sin(a) * 0.7), Vector3(0.85, 0.7, 0.85), Color(0.3, 0.46, 0.16).lerp(Color(0.38, 0.5, 0.18), rng.randf()), rng, crown, h, 6, 4)
+	if lod < 2:
+		var fruit: Color = [Color(0.85, 0.25, 0.15), Color(0.95, 0.6, 0.15), Color(0.9, 0.82, 0.3)][seed % 3]
+		for k in 14:
+			var t := rng.randf() * TAU
+			var p := crown + Vector3(cos(t) * 1.25, rng.randf_range(-0.5, 0.6), sin(t) * 1.25)
+			lump(st, p, Vector3(0.11, 0.11, 0.11), fruit, rng, p, h, 4, 3, 0.0)
+	return st.commit()
+
+## a grapevine on its stake (vineyard rows)
+static func vine(seed := 14) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	limb(st, Vector3(0, -0.1, 0), Vector3(0, 1.5, 0), 0.04, 0.035, Color(0.5, 0.45, 0.38), 4, 1.6)
+	limb(st, Vector3(0, -0.1, 0.05), Vector3(0.05, 0.9, 0.05), 0.06, 0.05, BARK, 4, 1.6)
+	var crown := Vector3(0, 1.05, 0)
+	for k in 4:
+		lump(st, crown + Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(-0.2, 0.3), rng.randf_range(-0.15, 0.15)), Vector3(0.38, 0.3, 0.26), Color(0.28, 0.44, 0.14).lerp(Color(0.4, 0.5, 0.16), rng.randf()), rng, crown, 1.6, 5, 3, 0.25)
+	for k in 3:
+		var p := crown + Vector3(rng.randf_range(-0.3, 0.3), -0.25, rng.randf_range(-0.18, 0.18))
+		lump(st, p, Vector3(0.07, 0.13, 0.07), Color(0.3, 0.12, 0.28), rng, p, 1.6, 4, 3, 0.0)
+	return st.commit()
+
+## a row of vines one unit long along z (stretched per row), stakes at the ends, a wire of leaves
+static func vine_row(seed := 18) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	for z in [-0.5, 0.5]:
+		limb(st, Vector3(0, -0.05, z), Vector3(0, 1.1, z), 0.03, 0.03, Color(0.5, 0.45, 0.38), 4, 1.2)
+	for k in 6:
+		var c := Vector3(rng.randf_range(-0.04, 0.04), 0.75 + rng.randf_range(-0.05, 0.08), -0.42 + k * 0.17)
+		lump(st, c, Vector3(0.22, 0.26, 0.12), Color(0.28, 0.44, 0.14).lerp(Color(0.42, 0.5, 0.16), rng.randf()), rng, c - Vector3(0, 0.1, 0), 1.2, 5, 3, 0.25)
+	return st.commit()
+
+## a clump of ripe wheat: many thin stalks with heavy ears
+static func wheat(seed := 15) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	for k in 14:
+		var o := Vector3(rng.randf_range(-0.35, 0.35), 0, rng.randf_range(-0.35, 0.35))
+		var hh := rng.randf_range(0.8, 1.05)
+		var lean := Vector3(rng.randf_range(-0.08, 0.08), 0, rng.randf_range(-0.08, 0.08))
+		var c0 := Color(0.62, 0.52, 0.24)
+		var c1 := Color(0.86, 0.72, 0.36).lerp(Color(0.78, 0.6, 0.28), rng.randf())
+		_tri(st, o - Vector3(0.012, 0, 0), o + Vector3(0.012, 0, 0), o + lean + Vector3(0, hh, 0), Vector3.UP, Vector3.UP, Vector3.UP, c0, c0, c1, 0.0, 0.0, 1.0)
+		var e := o + lean + Vector3(0, hh, 0)
+		_tri(st, e + Vector3(-0.03, -0.14, 0), e + Vector3(0.03, -0.14, 0), e + Vector3(0, 0.04, 0), Vector3.UP, Vector3.UP, Vector3.UP, c1, c1, c1.lightened(0.1), 1.0, 1.0, 1.0)
+		_tri(st, e + Vector3(0, -0.14, -0.03), e + Vector3(0, -0.14, 0.03), e + Vector3(0, 0.04, 0), Vector3.UP, Vector3.UP, Vector3.UP, c1.darkened(0.08), c1.darkened(0.08), c1, 1.0, 1.0, 1.0)
+	return st.commit()
+
+## reeds and rushes at the water's edge
+static func reeds(seed := 16) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	for k in 12:
+		var o := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+		var hh := rng.randf_range(1.1, 1.8)
+		var lean := Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
+		var c0 := Color(0.3, 0.38, 0.16)
+		var c1 := Color(0.5, 0.56, 0.26)
+		_tri(st, o - Vector3(0.025, 0, 0), o + Vector3(0.025, 0, 0), o + lean + Vector3(0, hh, 0), Vector3.UP, Vector3.UP, Vector3.UP, c0, c0, c1, 0.0, 0.0, 1.0)
+		if k % 3 == 0:
+			limb(st, o + lean * 0.8 + Vector3(0, hh * 0.78, 0), o + lean * 0.9 + Vector3(0, hh * 0.92, 0), 0.04, 0.035, Color(0.38, 0.26, 0.16), 4, hh)
+	return st.commit()
+
+## poppies, thistles and ferns: the wild plants of the meadow edges
+static func wildflowers(kind: String, seed := 17) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	match kind:
+		"poppy":
+			for k in 7:
+				var o := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+				var hh := rng.randf_range(0.45, 0.7)
+				_tri(st, o - Vector3(0.01, 0, 0), o + Vector3(0.01, 0, 0), o + Vector3(0, hh, 0), Vector3.UP, Vector3.UP, Vector3.UP, Color(0.3, 0.42, 0.16), Color(0.3, 0.42, 0.16), Color(0.3, 0.42, 0.16), 0.0, 0.0, 1.0)
+				lump(st, o + Vector3(0, hh, 0), Vector3(0.07, 0.04, 0.07), Color(0.85, 0.12, 0.08), rng, o + Vector3(0, hh - 0.05, 0), 0.8, 5, 2, 0.1)
+		"thistle":
+			limb(st, Vector3(0, 0, 0), Vector3(0, 0.8, 0), 0.03, 0.02, Color(0.36, 0.44, 0.24), 4, 1.0)
+			for k in 5:
+				var a := TAU * k / 5.0
+				_tri(st, Vector3(0, 0.1 + k * 0.12, 0), Vector3(cos(a) * 0.35, 0.2 + k * 0.12, sin(a) * 0.35), Vector3(cos(a + 0.4) * 0.2, 0.12 + k * 0.12, sin(a + 0.4) * 0.2), Vector3.UP, Vector3.UP, Vector3.UP, Color(0.42, 0.5, 0.32), Color(0.42, 0.5, 0.32), Color(0.42, 0.5, 0.32), 0.2, 0.4, 0.3)
+			lump(st, Vector3(0, 0.86, 0), Vector3(0.08, 0.08, 0.08), Color(0.6, 0.38, 0.7), rng, Vector3(0, 0.8, 0), 1.0, 5, 3, 0.1)
+		_:
+			# fern: arching fronds
+			for k in 7:
+				var a := TAU * k / 7.0 + rng.randf() * 0.3
+				var d := Vector3(cos(a), 0, sin(a))
+				var side := Vector3(-d.z, 0, d.x) * 0.12
+				var tip := d * 0.75 + Vector3(0, 0.35, 0)
+				var mid := d * 0.4 + Vector3(0, 0.5, 0)
+				var g := Color(0.22, 0.4, 0.14).lerp(Color(0.3, 0.46, 0.16), rng.randf())
+				_tri(st, Vector3.ZERO, mid + side, mid - side, Vector3.UP, Vector3.UP, Vector3.UP, g.darkened(0.2), g, g, 0.0, 0.6, 0.6)
+				_tri(st, mid + side, tip, mid - side, Vector3.UP, Vector3.UP, Vector3.UP, g, g.lightened(0.1), g, 0.6, 1.0, 0.6)
+	return st.commit()
+
 ## very simple trees for the far campaign map (a few dozen triangles each)
 static func far(kind: String) -> ArrayMesh:
 	var st := _st()
@@ -330,6 +486,15 @@ static func far(kind: String) -> ArrayMesh:
 		"olive":
 			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.3, 0.2, BARK_GREY, 4, 4.0)
 			lump(st, Vector3(0, 2.4, 0), Vector3(1.8, 1.1, 1.8), OLIVE, rng, Vector3(0, 2.0, 0), 4.0, 6, 3, 0.2)
+		"chestnut":
+			limb(st, Vector3(0, -0.3, 0), Vector3(0, 2.2, 0), 0.45, 0.3, BARK, 4, 7.0)
+			lump(st, Vector3(0, 4.3, 0), Vector3(2.9, 2.3, 2.9), Color(0.18, 0.33, 0.11), rng, Vector3(0, 3.9, 0), 7.0, 6, 4, 0.2)
+		"willow":
+			limb(st, Vector3(0, -0.3, 0), Vector3(0.2, 2.6, 0), 0.3, 0.22, BARK_GREY, 4, 6.0)
+			lump(st, Vector3(0.2, 3.2, 0), Vector3(2.3, 1.8, 2.3), Color(0.44, 0.54, 0.23), rng, Vector3(0.2, 3.6, 0), 6.0, 6, 4, 0.2)
+		"fruit":
+			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.15, 0.12, BARK, 4, 4.0)
+			lump(st, Vector3(0, 2.5, 0), Vector3(1.3, 1.0, 1.3), Color(0.32, 0.47, 0.17), rng, Vector3(0, 2.2, 0), 4.0, 6, 3, 0.2)
 		"column", "column_light":
 			var col := Color(0.1, 0.22, 0.12) if kind == "column" else Color(0.32, 0.47, 0.18)
 			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.2, 0), 0.2, 0.16, BARK, 4, 9.0)

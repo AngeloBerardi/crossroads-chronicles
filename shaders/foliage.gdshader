@@ -7,6 +7,7 @@ uniform float wind = 1.0;
 uniform vec3 dry : source_color = vec3(0.62, 0.55, 0.26);
 uniform float dryness = 0.0;
 varying vec3 col;
+varying float ao;
 
 void vertex() {
 	vec3 c = COLOR.rgb;
@@ -17,8 +18,9 @@ void vertex() {
 	vec3 tinted = c * (0.82 + ic.g * 0.36);
 	tinted = mix(tinted, dry * (lum * 1.6 + 0.2), green * clamp(ic.r * 0.55 + dryness, 0.0, 1.0));
 	col = mix(c, tinted, max(green, 0.35));
-	// a little ambient occlusion low in the crown
+	// a little ambient occlusion low in the crown, more inside the leaves (UV.x from Flora.lump)
 	col *= mix(0.78, 1.04, clamp(UV.y, 0.0, 1.0));
+	ao = UV.x;
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float t = TIME * 1.3 + ic.b * 6.2831 + wp.x * 0.05;
 	float sway = UV.y * UV.y * wind;
@@ -27,6 +29,16 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = col;
+	vec3 c = col;
+	if (ao > 0.01) {
+		// sunlit leaves turn warm and light, the shade inside the crown cool and deep
+		c *= mix(0.58, 1.04, ao);
+		c = mix(c, c * vec3(1.05, 1.04, 0.88), smoothstep(0.75, 1.0, ao) * 0.4);
+		c = mix(c, c * vec3(0.85, 0.95, 1.1), smoothstep(0.45, 0.2, ao) * 0.5);
+		// leaf clusters: a fine dappled pattern on the crown
+		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		c *= 0.9 + 0.2 * vnoise(wp.xz * 3.0 + wp.y * 2.0);
+	}
+	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

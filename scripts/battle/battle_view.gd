@@ -58,6 +58,7 @@ func build(p_sim: BattleSim) -> void:
 		slot_of[i] = counts[k]
 		counts[k] += 1
 		phase[i] = fmod(i * 0.6180339, 1.0)
+	Figures.lo = Settings.quality == 0
 	for k in MESHES:
 		if counts[k] == 0:
 			continue
@@ -80,6 +81,7 @@ func build(p_sim: BattleSim) -> void:
 			for z in 4:
 				b[q * 20 + 12 + z] = 1.0
 		bufs[k] = b
+	Figures.lo = false
 	# banners and selection rings
 	var flags := [_tinted_flag(0), _tinted_flag(1)]
 	var ring_mesh := TorusMesh.new()
@@ -352,6 +354,7 @@ func _vegetation() -> void:
 	mat.set_shader_parameter("dryness", 0.65 if t.biome == "autumn" else 0.05)
 	var sh := Settings.shadows
 	var oaks: Array = []
+	var chestnuts: Array = []
 	var firs: Array = []
 	var birches: Array = []
 	var bushes: Array = []
@@ -376,6 +379,8 @@ func _vegetation() -> void:
 					firs.append(p)
 				elif r < 0.4:
 					birches.append(p)
+				elif r < 0.62:
+					chestnuts.append(p)
 				else:
 					oaks.append(p)
 			if edge and rng.randf() < 0.7 * tk:
@@ -427,11 +432,12 @@ func _vegetation() -> void:
 			_: x = t.w + d; y = u * t.h
 		var p := Vector3(x, _ground_y(x, y) - 0.2, y)
 		(far_firs if (snow or rng.randf() < 0.35) else far).append(p)
-	for lst in [oaks, firs, birches, cypresses, pines, olives, bushes]:
+	for lst in [oaks, chestnuts, firs, birches, cypresses, pines, olives, bushes]:
 		var kept := _keep_out(lst)
 		lst.clear()
 		lst.append_array(kept)
 	Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat, sh)
+	Flora.scatter(self, Flora.chestnut(t.seed + 9, lod), chestnuts, rng, 0.8, 1.2, mat, sh)
 	Flora.scatter(self, Flora.fir(t.seed + 1, lod), firs, rng, 0.85, 1.3, mat, sh)
 	Flora.scatter(self, Flora.birch(t.seed + 2, lod), birches, rng, 0.85, 1.2, mat, sh)
 	Flora.scatter(self, Flora.cypress(t.seed + 3, lod), cypresses, rng, 0.85, 1.15, mat, sh)
@@ -469,8 +475,146 @@ func _vegetation() -> void:
 	gmat.set_shader_parameter("dryness", 0.75 if t.biome == "autumn" else 0.15)
 	gmat.set_shader_parameter("wind", 2.0)
 	_countryside()
+	_fields(gmat, mat, rng)
+	grass = grass.filter(func(p): return _field_at(p.x, p.z) < 0)
+	flowers = flowers.filter(func(p): return _field_at(p.x, p.z) < 0)
 	Flora.scatter(self, Flora.tuft(t.seed), _keep_out(grass), rng, 0.8, 1.5, gmat)
 	Flora.scatter(self, Flora.tuft(t.seed + 1, true), _keep_out(flowers), rng, 0.8, 1.3, gmat)
+	# wild plants at the woods' edges and among the grass: ferns, thistles, poppies
+	var wild := {"fern": [], "thistle": [], "poppy": []}
+	for k in int(260 * tk):
+		var x := rng.randf_range(0, t.w)
+		var y := rng.randf_range(0, t.h)
+		if _field_at(x, y) >= 0:
+			continue
+		var wd := _wood_at(x, y)
+		var kind := "fern" if wd > 0.3 else ("poppy" if rng.randf() < 0.55 else "thistle")
+		if snow and kind != "fern":
+			continue
+		wild[kind].append(Vector3(x, t.height_view(x, y) - 0.03, y))
+	for k in wild:
+		Flora.scatter(self, Flora.wildflowers(k, t.seed + k.length()), _keep_out(wild[k]), rng, 0.8, 1.4, gmat)
+
+## cultivated plots on the field: [centre x, centre z, half width, half depth, angle, kind]
+## kinds: 0 wheat, 1 vineyard, 2 orchard, 3 ploughed, 4 young green
+var plots: Array = []
+
+func _field_at(x: float, z: float) -> int:
+	for k in plots.size():
+		var f: Array = plots[k]
+		var d := Vector2(x - f[0], z - f[1]).rotated(-f[4])
+		if absf(d.x) < f[2] and absf(d.y) < f[3]:
+			return k
+	return -1
+
+func _fields(gmat: Material, mat: Material, rng: RandomNumberGenerator) -> void:
+	var t := sim.terrain
+	if sim.siege or sim.arena:
+		return
+	var tries := 0
+	while plots.size() < 3 and tries < 40:
+		tries += 1
+		var hw := rng.randf_range(16.0, 30.0)
+		var hd := rng.randf_range(11.0, 20.0)
+		var cx := rng.randf_range(hw + 6.0, t.w - hw - 6.0)
+		var cz := rng.randf_range(hd + 6.0, t.h - hd - 6.0)
+		var ang := rng.randf_range(-0.5, 0.5)
+		var ok := true
+		for q in 9:
+			var d := Vector2((q % 3 - 1) * hw, (q / 3 - 1) * hd).rotated(ang)
+			if t.is_forest(cx + d.x, cz + d.y):
+				ok = false
+		for f in plots:
+			if Vector2(cx, cz).distance_to(Vector2(f[0], f[1])) < hw + f[2] + 8.0:
+				ok = false
+		# never on the ground where the armies form up
+		var r := Rect2(cx - hw - 4.0, cz - hd - 4.0, hw * 2.0 + 8.0, hd * 2.0 + 8.0)
+		if r.intersects(sim.deploy_zone(0)) or r.intersects(sim.deploy_zone(1)):
+			ok = false
+		if not ok:
+			continue
+		var kind := rng.randi() % 5
+		if t.biome == "snow":
+			kind = 3
+		elif t.biome == "autumn" and kind == 0:
+			kind = 3 if rng.randf() < 0.5 else 0
+		plots.append([cx, cz, hw, hd, ang, kind])
+	# the ground shader draws the plots; here the crops standing on them
+	var rects := PackedVector4Array()
+	var info := PackedVector4Array()
+	for k in 4:
+		if k < plots.size():
+			var f: Array = plots[k]
+			rects.append(Vector4(f[0], f[1], f[2], f[3]))
+			info.append(Vector4(f[4], f[5], 1.0, 0.0))
+		else:
+			rects.append(Vector4.ZERO)
+			info.append(Vector4.ZERO)
+	ground_mat.set_shader_parameter("plot_rect", rects)
+	ground_mat.set_shader_parameter("plot_info", info)
+	var wheat: Array = []
+	var trees: Array = []
+	var rows: Array = []
+	var hedge: Array = []
+	var stepw: float = [2.0, 1.4, 1.1][Settings.quality]
+	for f in plots:
+		var basis := Basis(Vector3.UP, -float(f[4]))
+		match int(f[5]):
+			0:
+				var x := -float(f[2]) + 0.6
+				while x < float(f[2]) - 0.6:
+					var z := -float(f[3]) + 0.6
+					while z < float(f[3]) - 0.6:
+						var d := Vector2(x + rng.randf_range(-0.3, 0.3), z + rng.randf_range(-0.3, 0.3)).rotated(f[4])
+						wheat.append(Vector3(f[0] + d.x, t.height_view(f[0] + d.x, f[1] + d.y) - 0.05, f[1] + d.y))
+						z += stepw
+					x += stepw
+			1:
+				var x2 := -float(f[2]) + 1.2
+				while x2 < float(f[2]):
+					var z2 := -float(f[3]) + 1.0
+					while z2 < float(f[3]) - 1.0:
+						var d2 := Vector2(x2, z2 + 1.0).rotated(f[4])
+						rows.append([Vector3(f[0] + d2.x, t.height_view(f[0] + d2.x, f[1] + d2.y), f[1] + d2.y), float(f[4])])
+						z2 += 2.0
+					x2 += 2.4
+			2:
+				var x3 := -float(f[2]) + 3.0
+				while x3 < float(f[2]) - 2.0:
+					var z3 := -float(f[3]) + 3.0
+					while z3 < float(f[3]) - 2.0:
+						var d3 := Vector2(x3, z3).rotated(f[4])
+						trees.append(Vector3(f[0] + d3.x, t.height_view(f[0] + d3.x, f[1] + d3.y) - 0.1, f[1] + d3.y))
+						z3 += 6.5
+					x3 += 6.5
+		# a hedge of bushes along one long side
+		if rng.randf() < 0.6:
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			var x4 := -float(f[2])
+			while x4 < float(f[2]):
+				var d4 := Vector2(x4, side * (float(f[3]) + 1.2)).rotated(f[4])
+				hedge.append(Vector3(f[0] + d4.x, t.height_view(f[0] + d4.x, f[1] + d4.y), f[1] + d4.y))
+				x4 += 2.2
+	Flora.scatter(self, Flora.wheat(t.seed), wheat, rng, 0.85, 1.15, gmat)
+	Flora.scatter(self, Flora.bush(t.seed + 3, 1), hedge, rng, 0.8, 1.3, mat)
+	var olive := rng.randf() < 0.5
+	Flora.scatter(self, Flora.olive(t.seed + 6, 0) if olive else Flora.fruit_tree(t.seed + 6, 0), trees, rng, 0.8, 1.05, mat, Settings.shadows)
+	if not rows.is_empty():
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = Flora.vine_row(t.seed)
+		m.instance_count = rows.size()
+		for k in rows.size():
+			var r: Array = rows[k]
+			m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, -float(r[1])).scaled(Vector3(1.0, 1.25, 2.0)), r[0]))
+			m.set_instance_custom_data(k, Color(rng.randf() * (0.8 if t.biome == "autumn" else 0.2), rng.randf(), rng.randf(), 1))
+			m.set_instance_color(k, Color.WHITE)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		add_child(mi)
 
 ## ground height also beyond the edge of the field (the skirt of hills)
 func _ground_y(x: float, y: float) -> float:

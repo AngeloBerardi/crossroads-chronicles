@@ -298,3 +298,37 @@ static func party(kind: String, col: Color) -> ArrayMesh:
 	if kind != "caravan":
 		st.append_from(MeshKit.flag(), 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
 	return MeshKit.tint(st.commit(), col)
+
+# ---------------------------------------------------------------- fields (same layout as land.gdshader)
+
+static func _fract(x: float) -> float:
+	return x - floor(x)
+
+## the same hash as hash12 in shaders/noise.gdshaderinc
+static func hash12(p: Vector2) -> float:
+	var a := _fract(p.x * 0.1031)
+	var b := _fract(p.y * 0.1031)
+	var c := _fract(p.x * 0.1031)
+	var d := a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33)
+	a += d; b += d; c += d
+	return _fract((a + b) * c)
+
+const FIELD := Vector2(7.0, 4.2)
+
+## the plot under a point: [kind, region angle, cell] (kinds: wheat, young, plough, fallow, vines, orchard)
+static func field_at(p: Vector2) -> Array:
+	var ang := hash12(Vector2(floor(p.x / 60.0), floor(p.y / 60.0))) * PI
+	var co := cos(ang)
+	var si := sin(ang)
+	var q := Vector2(co * p.x + si * p.y, -si * p.x + co * p.y)
+	var cell := Vector2(floor(q.x / FIELD.x), floor(q.y / FIELD.y))
+	var id := hash12(cell + Vector2(0.5, 0.5))
+	var kind := "wheat" if id < 0.25 else ("young" if id < 0.45 else ("plough" if id < 0.62 else ("fallow" if id < 0.78 else ("vines" if id < 0.9 else "orchard"))))
+	return [kind, ang, cell]
+
+## a point of a plot, from plot coordinates (0..1 across, 0..1 along) back to the map
+static func field_point(ang: float, cell: Vector2, fx: float, fy: float) -> Vector2:
+	var q := Vector2((cell.x + fx) * FIELD.x, (cell.y + fy) * FIELD.y)
+	var co := cos(ang)
+	var si := sin(ang)
+	return Vector2(co * q.x - si * q.y, si * q.x + co * q.y)

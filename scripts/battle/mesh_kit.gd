@@ -141,6 +141,10 @@ static func tint(src: ArrayMesh, team: Color, accent := Color(0.92, 0.86, 0.7)) 
 			cols[k] = Color(team.r * c.r, team.g * c.r, team.b * c.r)
 		elif c.r < 0.1 and c.g > 0.5 and c.b > 0.5:
 			cols[k] = Color(accent.r * c.g, accent.g * c.g, accent.b * c.g)
+		elif c.r > 0.6 and c.g > 0.6 and c.b < 0.1:
+			cols[k] = Color(0.26, 0.17, 0.1)
+		elif c.r > 0.6 and c.g > 0.35 and c.g < 0.65 and c.b < 0.1:
+			cols[k] = Color(0.3, 0.2, 0.12)
 	arr[Mesh.ARRAY_COLOR] = cols
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -278,6 +282,10 @@ static func _rider(st: SurfaceTool, helmet: String, body: Color, heavy: bool) ->
 	box(st, Vector3(-0.31, 1.97, -0.06), Vector3(0.13, 0.42, 0.15), MAIL)
 
 static func soldier(kind: String) -> ArrayMesh:
+	return Figures.soldier(kind)
+
+## the older block soldiers (kept for reference and for very weak phones)
+static func soldier_blocks(kind: String) -> ArrayMesh:
 	var st := _begin()
 	var arm := Vector2(1, 0)
 	match kind:

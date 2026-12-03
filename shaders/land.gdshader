@@ -24,13 +24,13 @@ void vertex() {
 
 vec3 fields(vec2 p, out float hedge) {
 	// big irregular plots: a rotated grid per region, stretched into long strips
-	float ang = vnoise(floor(p / 60.0)) * 3.1416;
+	float ang = hash12(floor(p / 60.0)) * 3.1416;
 	mat2 r = mat2(vec2(cos(ang), -sin(ang)), vec2(sin(ang), cos(ang)));
 	vec2 q = r * p;
 	vec2 size = vec2(7.0, 4.2);
 	vec2 cell = floor(q / size);
 	vec2 f = fract(q / size);
-	float id = n_hash(cell);
+	float id = hash12(cell + 0.5);
 	hedge = 1.0 - smoothstep(0.0, 0.06, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
 	vec3 c;
 	if (id < 0.25) {
@@ -45,7 +45,7 @@ vec3 fields(vec2 p, out float hedge) {
 		float row = smoothstep(0.35, 0.5, abs(fract(f.x * 9.0) - 0.5));
 		c = mix(vec3(0.27, 0.36, 0.15), vec3(0.55, 0.46, 0.3), row);         // vineyard
 	} else {
-		c = vec3(0.66, 0.6, 0.3);                                             // hay, cut
+		c = vec3(0.46, 0.5, 0.26) * (0.92 + 0.1 * vnoise(q * 2.0));          // orchard or olive grove (trees in code)
 	}
 	return mix(c, c * vec3(1.05, 1.0, 0.9), season_dry * 0.5);
 }
