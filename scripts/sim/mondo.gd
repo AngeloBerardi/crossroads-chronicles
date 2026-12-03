@@ -22,9 +22,9 @@ static func init(c: Campaign) -> void:
 	for p in c.parties:
 		if p["kind"] == "lord":
 			meet(c, p)
-	for k in 8:
+	for k in 16:
 		spawn_caravan(c)
-	for k in 7:
+	for k in 14:
 		spawn_villagers(c)
 
 ## every lord gets a character and a standing with you, remembered by name
@@ -51,20 +51,33 @@ static func spawn_caravan(c: Campaign) -> void:
 	if own.size() < 1:
 		return
 	var a: Dictionary = own[c.rng.randi_range(0, own.size() - 1)]
-	var dests := c.towns.filter(func(t): return t["id"] != a["id"] and not c.at_war(f, t["f"]))
+	# on a large map merchants go to towns within a few days' march, and by preference where their goods are wanted
+	var dests := c.towns.filter(func(t): return t["id"] != a["id"] and not c.at_war(f, t["f"]) and t.get("kind", "town") == "town" \
+		and Vector2(t["x"], t["y"]).distance_to(Vector2(a["x"], a["y"])) < 480.0)
 	if dests.is_empty():
 		return
 	var b: Dictionary = dests[c.rng.randi_range(0, dests.size() - 1)]
 	var goods := Cronache.GOODS.keys()
 	var g: String = goods[c.rng.randi_range(0, goods.size() - 1)]
-	# a caravan carries what is cheap at home
-	if a.has("prices"):
+	# a caravan carries what is cheap at home, best of all what the other town lacks
+	var spec: Array = a.get("spec", [])
+	for d in dests:
+		var wants: Array = d.get("want", [])
+		for sg in spec:
+			if wants.has(sg) and c.rng.randf() < 0.6:
+				b = d
+				g = sg
+				break
+	if not spec.has(g) and a.has("prices"):
 		var best := 1e9
 		for gg in goods:
 			var ratio := float(a["prices"].get(gg, 10)) / float(Cronache.GOODS[gg]["base"])
 			if ratio < best and c.rng.randf() < 0.7:
 				best = ratio
 				g = gg
+	# the goods leave the home market
+	if a.has("stock"):
+		a["stock"][g] = maxf(0.0, float(a["stock"].get(g, 0.0)) - 10.0)
 	var cv := c._party("caravan", f, "Carovana", a["x"] + 3.0, a["y"] + 3.0, [{"type": "spears", "men": c.rng.randi_range(15, 30), "xp": 1}, {"type": "lightcav", "men": 8, "xp": 0}], false, 0)
 	cv["goal"] = "trade"
 	cv["goal_id"] = int(b["id"])
@@ -102,9 +115,9 @@ static func arrivals(c: Campaign) -> void:
 			if p.get("escort", false):
 				progress(c, "arrived", int(p["id"]))
 			if p.get("own", false):
-				var prof := 160 + int(t["prices"].get(g, 20)) * 4
+				var prof := Commercio.caravan_profit(c, p, t)
 				c.gold += prof
-				c._note("La carovana della compagnia arriva a %s: %d fiorini di guadagno.", [t["name"], prof])
+				c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
 				Regno.next_leg(c, p)
 				continue
 			p["gone"] = true
@@ -124,10 +137,10 @@ static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 
 static func new_day(c: Campaign) -> void:
 	var cv := c.parties.filter(func(p): return p["kind"] == "caravan").size()
-	if cv < 11 and c.rng.randf() < 0.7:
+	if cv < 22 and c.rng.randf() < 0.8:
 		spawn_caravan(c)
 	var vl := c.parties.filter(func(p): return p["kind"] == "villagers").size()
-	if vl < 9 and c.rng.randf() < 0.6:
+	if vl < 18 and c.rng.randf() < 0.7:
 		spawn_villagers(c)
 	# workshops pay out
 	Borghi.workshop_day(c)

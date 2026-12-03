@@ -616,13 +616,14 @@ func _build_hud() -> void:
 	# top right: centre on the company, menu
 	var tr := UI.hbox(8)
 	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tr.offset_left = -136; tr.offset_top = 10; tr.offset_right = -12
+	tr.offset_left = -200; tr.offset_top = 10; tr.offset_right = -12
 	tr.alignment = BoxContainer.ALIGNMENT_END
 	hud.add_child(tr)
 	tr.add_child(UI.icon_button("target", func():
 		follow = true
 		var m := c.me()
 		pivot = Vector3(m["x"], 0, m["y"]), 56, L.t("Centra")))
+	tr.add_child(UI.icon_button("map", open_atlas, 56, L.t("Atlante")))
 	tr.add_child(UI.icon_button("gear", _menu, 56, L.t("Menu")))
 	# bottom left: time
 	var tc := UI.card(8, Color(0.07, 0.06, 0.05, 0.82))
@@ -727,16 +728,25 @@ func say(t: String) -> void:
 func go_to_town(tid: int) -> void:
 	_close()
 	var t: Dictionary = c.towns[tid]
-	c.move_to(t["x"], t["y"] + 4.0)
+	c.move_to(t["x"], t["y"] + 4.0, true)
 	goal_town = tid
 	follow = true
 	paused = false
 	_time_marks()
 
+## the whole world on one sheet: travel from there to any town or place
+func open_atlas() -> void:
+	_close()
+	paused = true
+	_time_marks()
+	var a := Atlas.new()
+	a.setup(self)
+	add_child(a)
+
 func go_to_site(sid: int) -> void:
 	_close()
 	var st: Dictionary = c.sites[sid]
-	c.move_to(st["x"], st["y"] + 3.0)
+	c.move_to(st["x"], st["y"] + 3.0, true)
 	goal_site = sid
 	goal_town = -1
 	follow = true
@@ -1245,6 +1255,12 @@ func _open_town(tid: int, tab := "menu") -> void:
 					_open_town(tid, "taverna"), c.gold >= int(k["cost"]), 150)
 			if not c.prisoners.is_empty():
 				_row(v, "chain", L.t("Il mercante di riscatti compra i prigionieri"), L.t("Apri"), func(): _open_town(tid, "prigionieri"))
+			_row(v, "scroll", L.t("Offri da bere ai mercanti: raccontano i prezzi delle città vicine"), "15", func():
+				if c.gold >= 15:
+					c.gold -= 15
+					var heard := Commercio.hear_prices(c, t)
+					_toast(L.t("Ora conoscete i prezzi di: ") + ", ".join(heard) if not heard.is_empty() else L.t("Nessuna novità."))
+				_open_town(tid, "taverna"), c.gold >= 15, 110)
 			_row(v, "food", L.t("Offri da bere a tutti (morale, generosità)"), "40", func():
 				if c.gold >= 40:
 					c.gold -= 40

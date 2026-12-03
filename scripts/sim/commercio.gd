@@ -506,7 +506,7 @@ static func _lose_cargo(c: Campaign, frac: float) -> void:
 # ---------------------------------------------------------------- warehouses
 
 static func can_store(c: Campaign, t: Dictionary) -> bool:
-	if t["f"] == "player":
+	if t["f"] == "player" or t.get("fondaco", false):
 		return true
 	for w in c.workshops:
 		if int(w["town"]) == int(t["id"]):
@@ -645,3 +645,139 @@ static func holdings_income(c: Campaign) -> int:
 			Borghi.ensure_town(c, t)
 			tot += int(Borghi.price(t, s["prod"]) * 0.7 * float(WORK[s["kind"]]["rate"]) * 0.8)
 	return tot
+
+# ---------------------------------------------------------------- your caravans
+
+## the next leg of one of your caravans: it buys at the town where it stands what sells best within
+## a few days' march (from the prices you know, else from what the towns make and lack)
+static func caravan_leg(c: Campaign, cv: Dictionary) -> void:
+	var here := c._nearest_town_id(Vector2(cv["x"], cv["y"]), 40.0)
+	var tier := Regno.tier(c)
+	var qty := 20 + 6 * tier
+	var plan := {}
+	if here >= 0:
+		var t: Dictionary = c.towns[here]
+		Borghi.ensure_town(c, t)
+		record(c, t)
+		for r in routes(c, 6, here):
+			var b: Dictionary = c.towns[int(r["to"])]
+			if Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < 520.0:
+				plan = {"to": int(r["to"]), "good": r["good"], "buy": int(r["buy"])}
+				break
+		if plan.is_empty():
+			# no known route: carry a speciality to a town that lacks it
+			for g in t.get("spec", []):
+				for b in c.towns:
+					if b.get("kind", "town") == "town" and (b.get("want", []) as Array).has(g) and not c.hostile_to_player(b["f"]) \
+						and Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < 520.0:
+						plan = {"to": int(b["id"]), "good": g, "buy": Borghi.price(t, g)}
+						break
+				if not plan.is_empty():
+					break
+	if plan.is_empty():
+		var ok := c.towns.filter(func(t): return t.get("kind", "town") == "town" and not c.hostile_to_player(t["f"]) \
+			and Vector2(t["x"], t["y"]).distance_to(Vector2(cv["x"], cv["y"])) < 520.0)
+		if ok.is_empty():
+			ok = c.towns.filter(func(t): return t.get("kind", "town") == "town")
+		var d: Dictionary = ok[c.rng.randi_range(0, ok.size() - 1)]
+		plan = {"to": int(d["id"]), "good": "grano", "buy": 0}
+		qty = 0
+	if here >= 0 and qty > 0:
+		var src: Dictionary = c.towns[here]
+		src["stock"][plan["good"]] = maxf(0.0, float(src["stock"].get(plan["good"], 0.0)) - qty)
+	var dest: Dictionary = c.towns[int(plan["to"])]
+	cv["goal"] = "trade"
+	cv["goal_id"] = int(plan["to"])
+	cv["good"] = plan["good"]
+	cv["qty"] = qty
+	cv["buy"] = int(plan["buy"])
+	cv["from"] = here
+	cv["tx"] = float(dest["x"]) + 3.0
+	cv["ty"] = float(dest["y"]) + 3.0
+
+## what one of your caravans earns when it arrives: the goods sold at the market, less the duty
+static func caravan_profit(c: Campaign, cv: Dictionary, t: Dictionary) -> int:
+	var g: String = cv.get("good", "grano")
+	var qty := int(cv.get("qty", 0))
+	var sell := int(Borghi.price(t, g) * 0.85 * (1.0 - duty(c, t)))
+	var prof := 40 + qty * (sell - int(cv.get("buy", 0)))
+	if qty > 0:
+		t["stock"][g] = float(t["stock"].get(g, 0.0)) + qty
+		t["prices"][g] = Borghi.price(t, g)
+	record(c, t)
+	return prof
+
+# ---------------------------------------------------------------- trading posts and smuggling
+
+const FONDACO_COST := 800
+
+## a trading post: a warehouse of your own in a town where you have nothing else
+static func buy_fondaco(c: Campaign, t: Dictionary) -> String:
+	if t.get("fondaco", false):
+		return "Il fondaco è già vostro."
+	if c.gold < FONDACO_COST:
+		return "Un fondaco costa %d fiorini." % FONDACO_COST
+	c.gold -= FONDACO_COST
+	t["fondaco"] = true
+	c.guild += 1
+	c._note("La compagnia apre un fondaco a %s.", [t["name"]])
+	return ""
+
+## selling out of sight of the customs men: no duty and a better price, but if you are caught the
+## goods are seized, you pay a fine and the realm thinks less of you
+static func smuggle(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
+	var have := mini(qty, int(c.cargo.get(g, 0)))
+	if have <= 0:
+		return "Non ne avete."
+	var risk := 0.12 + 0.05 * float(have) / 10.0 - Eroe.sk(c, "commercio") / 1000.0
+	if Politica.has(c, t["f"], "dogane"):
+		risk += 0.1
+	c.cargo[g] = int(c.cargo[g]) - have
+	if int(c.cargo[g]) <= 0:
+		c.cargo.erase(g)
+	if c.rng.randf() < clampf(risk, 0.05, 0.6):
+		var fine := 30 + have * 6
+		c.gold = maxi(0, c.gold - fine)
+		c.rep[t["f"]] = int(c.rep.get(t["f"], 0)) - 4
+		c._note("I gabellieri di %s vi colgono a contrabbandare: merce sequestrata e %d fiorini di multa.", [t["name"], fine])
+		return "Presi! Merce sequestrata e multa di %d." % fine
+	var price := int(Borghi.price(t, g) * 0.86)
+	c.gold += price * have
+	t["stock"][g] = float(t["stock"].get(g, 0.0)) + have
+	Eroe.practice(c, "commercio", have * 0.3)
+	return ""
+
+## the merchants in the tavern talk: prices of a few towns within reach
+static func hear_prices(c: Campaign, t: Dictionary, n := 3) -> Array:
+	var near := c.towns.filter(func(o): return o != t and o.get("kind", "town") == "town" \
+		and Vector2(o["x"], o["y"]).distance_to(Vector2(t["x"], t["y"])) < 420.0)
+	var heard: Array = []
+	for k in mini(n, near.size()):
+		var o: Dictionary = near[c.rng.randi() % near.size()]
+		near.erase(o)
+		Borghi.ensure_town(c, o)
+		record(c, o)
+		heard.append(o["name"])
+	return heard
+
+## the goods of the world: where they are made and where they are wanted (for the merchant's book)
+static func good_info(c: Campaign, g: String) -> Dictionary:
+	var made: Array = []
+	var wanted: Array = []
+	for t in c.towns:
+		if (t.get("spec", []) as Array).has(g):
+			made.append(t["name"])
+		if (t.get("want", []) as Array).has(g):
+			wanted.append(t["name"])
+	var works: Array = []
+	for s in c.sites:
+		if is_work(s) and s.get("prod", "") == g:
+			works.append(s["name"])
+	var lo := INF
+	var hi := 0.0
+	for k in c.ledger:
+		var p := known_price(c, int(k), g)
+		if p > 0:
+			lo = minf(lo, p)
+			hi = maxf(hi, p)
+	return {"made": made, "wanted": wanted, "works": works, "lo": -1 if lo == INF else int(lo), "hi": int(hi)}

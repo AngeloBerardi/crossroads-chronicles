@@ -32,6 +32,9 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Influenza, leggi, decisioni del consiglio, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |
 | Nobiltà: signori, clan, famiglie, prigionieri, persuasione, trattativa | `scripts/sim/nobili.gd` (`Nobili`, statico) |
 | Insediamenti: notabili e reclute, favori, prosperità, edifici, villaggi, mercato a scorte, botteghe | `scripts/sim/borghi.gd` (`Borghi`, statico) |
+| Strade, ponti, porti, velocità di marcia | `scripts/sim/strade.gd` (`Strade`, statico) |
+| Commercio: specialità, dazi, libro dei prezzi, gilda e commesse, banco, navi, fondaci, luoghi di lavoro, contrabbando; eventi del mondo | `scripts/sim/commercio.gd` (`Commercio`), `scripts/sim/eventi.gd` (`Eventi`) |
+| Mappa grande: rilievo e riquadri caricati a pezzi (WorkerThreadPool), atlante | `scripts/world/relief.gd`, `world_tiles.gd`, `atlas.gd`; pagine di commercio `trade_ui.gd`, libro `libro_mercante.gd` |
 | Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, `Glyph` icone disegnate), flusso in `scripts/core/game.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |

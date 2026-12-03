@@ -33,6 +33,10 @@ static func town_entries(w: Node, v: VBoxContainer, tid: int) -> void:
 		for g in box:
 			n += int(box[g])
 		w._entry(v, "bag", L.t("Magazzino"), L.t("%d merci custodite") % n, func(): w._open_town(tid, "magazzino"))
+	else:
+		w._entry(v, "bag", L.t("Apri un fondaco"), L.t("Un magazzino vostro in città: %d fiorini") % Commercio.FONDACO_COST, func():
+			w._say(Commercio.buy_fondaco(c, t))
+			w._open_town(tid), c.gold >= Commercio.FONDACO_COST)
 	for n2 in c.news:
 		if int(n2.get("town", -1)) == tid:
 			v.add_child(UI.chip(L.t(Eventi.describe(c, n2)), UI.BRASS, 14))
@@ -66,6 +70,16 @@ static func _market(w: Node, v: VBoxContainer, tid: int) -> void:
 		w._say(Regno.own_caravan(c, tid))
 		w._open_town(tid, "mercato"), c.gold >= 1000, 110)
 	var duty := Commercio.duty(c, t)
+	if duty > 0.0 and not c.cargo.is_empty():
+		var h2 := UI.hbox(8)
+		var l2 := UI.wrap(L.t("Il contrabbandiere compra senza dazio e paga meglio; se vi colgono, merce sequestrata e multa."), 15, UI.MUTED)
+		l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h2.add_child(l2)
+		var g0: String = c.cargo.keys()[0]
+		h2.add_child(UI.button(L.t("Contrabbanda 5 %s") % gname(g0).to_lower(), func():
+			w._say(Commercio.smuggle(c, t, g0, 5))
+			w._open_town(tid, "mercato"), 250, 46))
+		v.add_child(h2)
 	var info := L.t("Carri %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)]
 	if duty > 0.0:
 		info += "  ·  " + L.t("dazio sulle vendite %d%%") % int(round(duty * 100.0))

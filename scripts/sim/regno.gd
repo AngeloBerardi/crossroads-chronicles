@@ -186,14 +186,7 @@ static func own_caravan(c: Campaign, tid: int) -> String:
 	return ""
 
 static func next_leg(c: Campaign, cv: Dictionary) -> void:
-	var ok := c.towns.filter(func(t): return not c.hostile_to_player(t["f"]))
-	if ok.is_empty():
-		ok = c.towns
-	var d: Dictionary = ok[c.rng.randi_range(0, ok.size() - 1)]
-	cv["goal"] = "trade"
-	cv["goal_id"] = int(d["id"])
-	cv["tx"] = float(d["x"]) + 3.0
-	cv["ty"] = float(d["y"]) + 3.0
+	Commercio.caravan_leg(c, cv)
 
 # ---------------------------------------------------------------- feasts and marriage
 static func new_feast(c: Campaign) -> void:

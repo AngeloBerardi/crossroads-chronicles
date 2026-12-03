@@ -4,7 +4,7 @@ extends RefCounted
 ## the price list of a good in every town you have seen, your guild commissions, the bank, the
 ## places of work you own and the world's news. `lib` is the Libro (its _columns, _row, _sub_tabs).
 
-const SUBS := [["rotte", "Rotte"], ["prezzi", "Prezzi"], ["commesse", "Commesse"], ["banco", "Banco"], ["possedimenti", "Possedimenti"], ["notizie", "Notizie"]]
+const SUBS := [["rotte", "Rotte"], ["prezzi", "Prezzi"], ["merci", "Merci"], ["commesse", "Commesse"], ["banco", "Banco"], ["possedimenti", "Possedimenti"], ["notizie", "Notizie"]]
 
 static func build(lib: Libro, body: Control) -> void:
 	var c: Campaign = lib.c
@@ -27,14 +27,13 @@ static func build(lib: Libro, body: Control) -> void:
 		left.add_child(UI.label(L.t("Niente."), 16, UI.MUTED))
 	for g in c.cargo:
 		left.add_child(UI.label("%s  %d" % [TradeUI.gname(g), int(c.cargo[g])], 16))
-	for s in SUBS:
-		pass
 	lib._sub_tabs(right, SUBS, sub, func(k):
 		lib.sub = k
 		lib._refresh())
 	match sub:
 		"rotte": _routes(lib, right)
 		"prezzi": _prices(lib, right)
+		"merci": _goods(lib, right)
 		"commesse": _orders(lib, right)
 		"banco": _bank(lib, right)
 		"possedimenti": _holdings(lib, right)
@@ -97,6 +96,30 @@ static func _prices(lib: Libro, v: VBoxContainer) -> void:
 			lib.ws.close_book()
 			lib.ws.go_to_town(tid), true, 90, col)
 
+## the goods of the world: price, where they are made, where they are wanted
+static func _goods(lib: Libro, v: VBoxContainer) -> void:
+	var c: Campaign = lib.c
+	for g in Borghi.GOODS:
+		var inf := Commercio.good_info(c, g)
+		var made: Array = inf["made"]
+		var wanted: Array = inf["wanted"]
+		var works: Array = inf["works"]
+		var lines: Array = []
+		if not made.is_empty():
+			lines.append(L.t("si fa a: ") + ", ".join(made.slice(0, 5)) + ("…" if made.size() > 5 else ""))
+		if not works.is_empty():
+			lines.append(L.t("si estrae a: ") + ", ".join(works.slice(0, 3)))
+		if not wanted.is_empty():
+			lines.append(L.t("manca a: ") + ", ".join(wanted.slice(0, 5)) + ("…" if wanted.size() > 5 else ""))
+		var price := L.t("prezzo di base %d") % int(Borghi.GOODS[g]["base"])
+		if int(inf["lo"]) > 0:
+			price += "  ·  " + L.t("noto da %d a %d") % [int(inf["lo"]), int(inf["hi"])]
+		var gg: String = g
+		lib._row(v, "bag", TradeUI.gname(g) + "  ·  " + price, "  ·  ".join(lines), L.t("Prezzi"), func():
+			lib.sel_item = gg
+			lib.sub = "prezzi"
+			lib._refresh(), true, 100)
+
 static func _orders(lib: Libro, v: VBoxContainer) -> void:
 	var c: Campaign = lib.c
 	var mine := Commercio.taken_orders(c)
@@ -145,6 +168,12 @@ static func _holdings(lib: Libro, v: VBoxContainer) -> void:
 		var t := Commercio.nearest_town(c, s["x"], s["y"])
 		var st := L.t("razziata") if int(s.get("raided", 0)) > c.day() else L.t("al lavoro")
 		lib._row(v, "anvil", s["name"], L.t("%s  ·  %s  ·  guardie %d  ·  vende a %s%s") % [TradeUI.gname(s["prod"]), st, int(s.get("guard", 0)), t["name"], ("  ·  " + L.t("raccolto in magazzino")) if s.get("keep", false) else ""], "", func(): pass)
+	for p in c.parties:
+		if p["kind"] == "caravan" and p.get("own", false):
+			any = true
+			var to: Dictionary = c.towns[int(p.get("goal_id", 0))]
+			var from_t: String = (c.towns[int(p["from"])]["name"] + " → ") if int(p.get("from", -1)) >= 0 else ""
+			lib._row(v, "horse", L.t("Carovana della compagnia"), L.t("%s%s  ·  porta %d %s") % [from_t, to["name"], int(p.get("qty", 0)), TradeUI.gname(p.get("good", "grano")).to_lower()], "", func(): pass)
 	for w in c.workshops:
 		any = true
 		var tw: Dictionary = c.towns[int(w["town"])]

@@ -189,10 +189,22 @@ func smoke() -> void:
 			break
 	Eventi._start(c, "fiera")
 	Eventi._start(c, "tempesta")
-	for sb in ["rotte", "prezzi", "commesse", "banco", "possedimenti", "notizie"]:
+	Commercio.buy_fondaco(c, tt[2])
+	Commercio.smuggle(c, tt[0], "vino", 2)
+	Commercio.hear_prices(c, tt[0])
+	Regno.own_caravan(c, int(tt[0]["id"]))
+	w._open_town(int(tt[0]["id"]), "taverna")
+	for sb in ["rotte", "prezzi", "merci", "commesse", "banco", "possedimenti", "notizie"]:
 		w.open_book("mercante", sb)
 		await tree.process_frame
 	w.close_book()
+	w.open_atlas()
+	await tree.process_frame
+	await tree.process_frame
+	for ch in w.get_children():
+		if ch is Atlas:
+			ch._tap(Vector2(400, 300))
+			ch.queue_free()
 	c.towns[3]["f"] = "player"
 	w._open_town(3, "feudo")
 	Borghi.queue(c, 3, "mercato")
@@ -394,6 +406,12 @@ func shots(dir: String) -> void:
 	await tree.create_timer(0.4).timeout
 	await snap.call("book_mercante")
 	ws.close_book()
+	ws.open_atlas()
+	await tree.create_timer(0.5).timeout
+	await snap.call("atlas")
+	for ch in ws.get_children():
+		if ch is Atlas:
+			ch.queue_free()
 	for st in cc.sites:
 		if Commercio.is_work(st):
 			ws._open_site(int(st["id"]))

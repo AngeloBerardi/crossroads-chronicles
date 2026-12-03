@@ -493,9 +493,56 @@ func advance(dh: float) -> bool:
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	return false
 
+## the next point to march to: on long journeys the parties keep to the roads (Strade.route);
+## the player only when travelling to a town (the "road" flag set by the map)
+func _way(p: Dictionary) -> Vector2:
+	var tgt := Vector2(p["tx"], p["ty"])
+	var pos := Vector2(p["x"], p["y"])
+	if p["kind"] == "player" and not p.get("road", false):
+		return tgt
+	if pos.distance_to(tgt) < 45.0 or roads.is_empty():
+		p.erase("way")
+		return tgt
+	var key := "%d_%d" % [int(tgt.x), int(tgt.y)]
+	if str(p.get("way_to", "")) != key:
+		p["way_to"] = key
+		p["way"] = _road_way(pos, tgt)
+	var way: Array = p.get("way", [])
+	while not way.is_empty() and pos.distance_to(Vector2(float(way[0][0]), float(way[0][1]))) < 3.5:
+		way.pop_front()
+	if way.is_empty():
+		return tgt
+	return Vector2(float(way[0][0]), float(way[0][1]))
+
+var route_cache := {}         # "a-b" -> polyline (not saved)
+
+func _road_way(from: Vector2, to: Vector2) -> Array:
+	var a := _nearest_town_id(from, 140.0)
+	var b := _nearest_town_id(to, 140.0)
+	if a < 0 or b < 0 or a == b:
+		return []
+	var key := "%d-%d" % [a, b]
+	if not route_cache.has(key):
+		route_cache[key] = Strade.route(self, a, b)
+	var poly: PackedVector2Array = route_cache[key]
+	var out: Array = []
+	for k in range(0, poly.size(), 3):
+		out.append([poly[k].x, poly[k].y])
+	return out
+
+func _nearest_town_id(p: Vector2, rad: float) -> int:
+	var best := -1
+	var bd := rad
+	for t in towns:
+		var d := p.distance_to(Vector2(t["x"], t["y"]))
+		if d < bd:
+			bd = d
+			best = int(t["id"])
+	return best
+
 func _move(p: Dictionary, dh: float) -> void:
 	var pos := Vector2(p["x"], p["y"])
-	var tgt := Vector2(p["tx"], p["ty"])
+	var tgt := _way(p)
 	var d := pos.distance_to(tgt)
 	if d < 0.5:
 		return
@@ -740,10 +787,11 @@ func _note(t: String, a: Array = []) -> void:
 	note.emit(t)
 
 # ---------------------------------------------------------------- player actions
-func move_to(x: float, y: float) -> void:
+func move_to(x: float, y: float, by_road := false) -> void:
 	var m := me()
 	m["tx"] = clampf(x, 3, SIZE - 3)
 	m["ty"] = clampf(y, 3, SIZE - 3)
+	m["road"] = by_road
 
 func town_near(rad := 6.0) -> int:
 	var m := me()

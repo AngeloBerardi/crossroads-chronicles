@@ -354,6 +354,50 @@ func _large_world() -> void:
 	var c2 := Campaign.new()
 	c2.from_dict(JSON.parse_string(JSON.stringify(d)))
 	check(c2.roads.size() == c.roads.size() and c2.guild == c.guild and c2.holdings.size() == c.holdings.size() and int(c2.bank["dep"]) == int(c.bank["dep"]), "save: roads rebuilt, guild, holdings and bank kept")
+	# parties keep to the roads on long journeys
+	var far_t: Dictionary = {}
+	var m2 := c.me()
+	var start_tid := c._nearest_town_id(Vector2(m2["x"], m2["y"]), 400.0)
+	if start_tid >= 0:
+		for t in c.towns:
+			var dd := Vector2(t["x"], t["y"]).distance_to(Vector2(c.towns[start_tid]["x"], c.towns[start_tid]["y"]))
+			if dd > 200.0 and Strade.route(c, start_tid, int(t["id"])).size() > 1:
+				far_t = t
+				break
+	if not far_t.is_empty():
+		m2["x"] = float(c.towns[start_tid]["x"])
+		m2["y"] = float(c.towns[start_tid]["y"])
+		c.move_to(far_t["x"], far_t["y"], true)
+		var w0 := c._way(m2)
+		check(not (m2.get("way", []) as Array).is_empty() and w0.distance_to(Vector2(far_t["x"], far_t["y"])) > 1.0, "travel: a long march to a town follows the road (%d waypoints)" % (m2.get("way", []) as Array).size())
+		c.move_to(far_t["x"], far_t["y"])
+		check(c._way(m2) == Vector2(far_t["x"], far_t["y"]), "travel: tapping the land goes straight")
+	# your caravan plans a leg and earns on arrival
+	c.gold = 5000
+	var tw: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player")[0]
+	c.rep[tw["f"]] = 10
+	Regno.own_caravan(c, int(tw["id"]))
+	var cv: Dictionary = c.parties.filter(func(p): return p.get("own", false))[-1]
+	check(int(cv["goal_id"]) != int(tw["id"]) and cv.has("good") and cv.has("qty"), "caravans: your caravan plans a leg (%d %s)" % [int(cv["qty"]), cv["good"]])
+	var dest: Dictionary = c.towns[int(cv["goal_id"])]
+	Borghi.ensure_town(c, dest)
+	check(Commercio.caravan_profit(c, cv, dest) > 0, "caravans: it sells at the other end")
+	# trading posts, smuggling, tavern talk
+	var tf: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player" and not Commercio.can_store(c, t))[0]
+	check(Commercio.buy_fondaco(c, tf) == "" and Commercio.can_store(c, tf), "fondaco: a trading post opens a warehouse")
+	c.cargo["vino"] = 40
+	var g2 := c.gold
+	var caught := 0
+	for k in 6:
+		var r2 := Commercio.smuggle(c, tf, "vino", 5)
+		if r2 != "":
+			caught += 1
+	check(c.gold != g2 and caught < 6, "smuggling: sold out of sight (caught %d of 6)" % caught)
+	var known := c.ledger.size()
+	c.ledger = {}
+	check(Commercio.hear_prices(c, tf).size() >= 1 and c.ledger.size() >= 1, "tavern: merchants tell the prices of nearby towns")
+	var gi := Commercio.good_info(c, "vino")
+	check(not (gi["made"] as Array).is_empty(), "goods: the book knows where wine is made")
 	var old := c.to_dict()
 	old["v"] = 1
 	check(int(old["v"]) < Campaign.VERSION, "save: old small worlds are recognised")
