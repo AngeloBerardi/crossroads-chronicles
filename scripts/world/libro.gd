@@ -509,6 +509,24 @@ func _truppe(body: Control) -> void:
 	right.add_child(UI.label(L.t("Morale %d") % int(c.morale), 18, UI.PARCH))
 	right.add_child(UI.bar(c.morale, 100, UI.GREEN if c.morale >= 50 else (UI.BRASS if c.morale >= 25 else UI.RED), 10))
 	right.add_child(UI.wrap(L.t("Il morale sale con le vittorie, i viveri vari (grano, vino, sale, spezie nei carri), la paga puntuale e un capitano che sa comandare. Sotto 18 gli uomini disertano. In battaglia vale come coraggio dei reparti."), 14, UI.MUTED))
+	if not c.lord_prisoners.is_empty():
+		right.add_child(UI.section(L.t("Signori prigionieri")))
+		for pid in c.lord_prisoners.duplicate():
+			var hid: int = int(pid)
+			var h: Dictionary = c.heroes[hid]
+			right.add_child(UI.label("%s  ·  %s" % [h["name"], L.faction_name(Nobili.realm_of(c, h))], 17, UI.BRASS))
+			var ph := UI.hbox(6)
+			ph.add_child(UI.button(L.t("Riscatto %d") % Nobili.ransom(c, h), func():
+				Nobili.take_ransom(c, hid)
+				_refresh(), 0, 42))
+			ph.add_child(UI.button(L.t("Libera"), func():
+				Nobili.release(c, hid)
+				_refresh(), 0, 42))
+			ph.add_child(UI.button(L.t("Giustizia"), func():
+				Nobili.execute(c, hid)
+				_refresh(), 0, 42))
+			right.add_child(ph)
+		right.add_child(UI.label(L.t("Liberare porta stima; il riscatto porta oro; giustiziare scatena l'odio di tutti i nobili."), 13, UI.MUTED))
 	right.add_child(UI.section(L.t("Prigionieri")))
 	if c.prisoners.is_empty():
 		right.add_child(UI.label(L.t("Nessuno."), 16, UI.MUTED))
@@ -567,8 +585,21 @@ func _clan(body: Control) -> void:
 	left.add_child(UI.bar(c.renown, Politica.next_tier_renown(c), UI.BRASS, 10))
 	left.add_child(UI.wrap(L.t("Il rango del clan porta più reparti al seguito, più squadre guidate dai compagni e il rispetto dei signori. Si sale con la fama: battaglie, tornei, incarichi."), 14, UI.MUTED))
 	left.add_child(UI.label(L.t("Influenza: %d") % c.influence, 18, UI.BLUE.lerp(UI.PARCH, 0.4)))
-	if c.spouse != "":
-		left.add_child(UI.label(L.t("Coniuge: %s") % L.t(c.spouse), 18))
+	left.add_child(UI.wrap(L.t("Rango 1: condotte da mercenario. Rango 2: giurare fedeltà a un regno. Rango 3: fondare un regno vostro. Ogni rango: una bottega e un reparto in più."), 14, UI.MUTED))
+	left.add_child(UI.section(L.t("Famiglia")))
+	var fam := Nobili.player_family(c)
+	if fam.is_empty():
+		left.add_child(UI.wrap(L.t("Nessuno. Ci si sposa corteggiando dame e signori, alle feste o nei castelli."), 15, UI.MUTED))
+	for h in fam:
+		var role := L.t("coniuge") if str(h["name"]) == c.spouse else (L.t("figlia") if h["female"] else L.t("figlio"))
+		left.add_child(UI.label("%s  ·  %s  ·  %d %s" % [str(h["name"]), role, Nobili.age_of(c, h), L.t("anni")], 17))
+	for h in Nobili.heirs(c):
+		if str(h["name"]) == c.spouse:
+			continue
+		var hid: int = int(h["id"])
+		_row(left, "crown", L.t("Passa il comando a %s") % h["name"], L.t("Il capitano si ritira: l'erede prende compagnia, oro e feudi, con abilità tutte da costruire."), L.t("Erede"), func():
+			Nobili.pass_to_heir(c, hid)
+			_refresh(), true, 110)
 	left.add_child(UI.section(L.t("Compagni e ruoli")))
 	if c.companions.is_empty():
 		left.add_child(UI.wrap(L.t("Nessun compagno. Si trovano nelle locande e nelle taverne."), 16, UI.MUTED))
@@ -656,7 +687,7 @@ func _regno(body: Control) -> void:
 		sub = "regni"
 	var cols := _columns(body, [0])
 	var v: VBoxContainer = cols[0]
-	_sub_tabs(v, [["regni", "Regni e diplomazia"], ["politiche", "Politiche"], ["esercito", "Esercito"]], sub, func(k):
+	_sub_tabs(v, [["regni", "Regni e diplomazia"], ["clan", "Clan del regno"], ["decisioni", "Decisioni"], ["politiche", "Politiche"], ["esercito", "Esercito"]], sub, func(k):
 		sub = k
 		_refresh())
 	var mine := Politica.my_realm(c)
@@ -731,6 +762,50 @@ func _regno(body: Control) -> void:
 					L.t("Abolisci") if on else L.t("Proponi"), func():
 						_say(Politica.propose(c, pp))
 						_refresh(), c.influence >= Politica.propose_cost(c), 130, UI.GREEN.lightened(0.3) if on else UI.PARCH)
+		"clan":
+			if mine == "" or mine == "player" and Nobili.clans_of(c, "player").is_empty():
+				v.add_child(UI.wrap(L.t("Nessun clan sotto la vostra bandiera. Da vassallo vedete i clan del regno; da sovrano, convincete i capi clan a passare con voi (Parla, nei castelli o sul campo)."), 17, UI.MUTED))
+			var realm := mine if mine != "" else ""
+			var rul := Nobili.ruler(c, realm) if realm != "" and realm != "player" else {}
+			if not rul.is_empty():
+				v.add_child(UI.label(L.t("Sovrano: %s") % rul["name"], 20, UI.BRASS))
+			for cl in Nobili.clans_of(c, realm):
+				var lead: Dictionary = c.heroes[int(cl["leader"])] if int(cl["leader"]) >= 0 else {}
+				var fiefs := Nobili.fiefs_of_clan(c, int(cl["id"])).map(func(t): return str(t["name"]))
+				_row(v, "flag", "%s  ·  %s %d" % [str(cl["name"]), L.t("rango"), Nobili.clan_tier(cl)], "%s %s  ·  %s %d  ·  %s %s" % [L.t("capo"), lead.get("name", "—"), L.t("rapporto"), int(lead.get("rel", 0)), L.t("feudi:"), ", ".join(fiefs) if not fiefs.is_empty() else L.t("nessuno")], "", func(): pass)
+		"decisioni":
+			if c.vassal_of == "":
+				v.add_child(UI.wrap(L.t("Le decisioni del consiglio si vedono da vassalli: guerra, pace, leggi e a chi va un feudo conquistato. Spendendo influenza si sposta il voto."), 17, UI.MUTED))
+				return
+			var ds := Politica.decisions_of(c, c.vassal_of)
+			if ds.is_empty():
+				v.add_child(UI.label(L.t("Nessuna votazione aperta."), 18, UI.MUTED))
+			for d in ds:
+				var did: int = int(d["id"])
+				var card := UI.card(10, Color(0, 0, 0, 0.25))
+				v.add_child(card)
+				var cv := UI.vbox(6)
+				card.add_child(cv)
+				cv.add_child(UI.label(L.t(d["title"]) + "  ·  " + L.t("si chiude il giorno %d") % int(d["until"]), 19, UI.BRASS))
+				var sup := Politica.support(c, d)
+				for o in d["opts"]:
+					var oo: String = o
+					var lbl := oo
+					if d["kind"] == "feudo":
+						lbl = L.t("a voi") if oo == "0" else L.t("al clan") + " " + str(c.clans[int(oo)]["name"])
+					else:
+						lbl = {"si": L.t("Sì"), "no": L.t("No"), "approva": L.t("Approva"), "abolisci": L.t("Abolisci"), "lascia": L.t("Lascia com'è")}.get(oo, oo)
+					var row := UI.hbox(8)
+					var l := UI.label("%s  ·  %d%%" % [lbl, int(float(sup.get(o, 0.0)) * 100.0)], 17)
+					l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					row.add_child(l)
+					var bb := UI.button(L.t("Sostieni (25 influenza)"), func():
+						_say(Politica.push(c, did, oo, 25))
+						_refresh(), 0, 40)
+					bb.add_theme_font_size_override("font_size", 15)
+					bb.disabled = c.influence < 25
+					row.add_child(bb)
+					cv.add_child(row)
 		"esercito":
 			if mine == "":
 				v.add_child(UI.wrap(L.t("Per radunare un esercito serve un regno: da vassallo o da sovrano, i signori del regno rispondono alla vostra chiamata in cambio di influenza."), 17, UI.MUTED))
@@ -771,7 +846,7 @@ func _enciclopedia(body: Control) -> void:
 	var v: VBoxContainer = cols[0]
 	var top := UI.hbox(8)
 	v.add_child(top)
-	for t in [["insediamenti", "Insediamenti"], ["signori", "Signori"], ["truppe", "Truppe"], ["oggetti", "Oggetti"]]:
+	for t in [["insediamenti", "Insediamenti"], ["signori", "Signori"], ["clan", "Clan"], ["truppe", "Truppe"], ["oggetti", "Oggetti"]]:
 		var key: String = t[0]
 		top.add_child(UI.pill(L.t(t[1]), func():
 			sub = key
@@ -811,23 +886,35 @@ func _enciclopedia(body: Control) -> void:
 					continue
 				_row(v, "tent", L.t(st["name"]), L.t(str(st["kind"]).capitalize()) + "  ·  %d m" % int(me.distance_to(Vector2(st["x"], st["y"]))), "", func(): pass)
 		"signori":
-			for p in c.parties:
-				if p["kind"] != "lord":
+			var list := c.heroes.filter(func(h): return h["alive"] and int(h["clan"]) != 0 and Nobili.age_of(c, h) >= 16)
+			list.sort_custom(func(a, b): return int(a["clan"]) < int(b["clan"]))
+			for h in list.slice(0, 160):
+				var f := Nobili.realm_of(c, h)
+				if q != "" and not str(h["name"]).to_lower().contains(q) and not L.faction_name(f).to_lower().contains(q):
 					continue
-				if q != "" and not str(p["name"]).to_lower().contains(q) and not L.faction_name(p["f"]).to_lower().contains(q):
+				var cl: Dictionary = c.clans[int(h["clan"])]
+				var lead := int(cl["leader"]) == int(h["id"])
+				var title := str(h["name"])
+				if lead and cl.get("ruling", false):
+					title += "  ·  " + L.t("sovrano")
+				elif lead:
+					title += "  ·  " + L.t("capo del clan")
+				var where := L.t("prigioniero") if h["pris"] != "" else (L.t("in campo con %d uomini") % c.men(c.party_by_id(int(h["party"]))) if int(h["party"]) >= 0 else L.t("a casa"))
+				var ltrait := L.t(Mondo.TRAIT_TXT.get(h["trait"], "")) if h.get("met", false) else L.t("non conosciuto")
+				var fam := ""
+				if int(h["spouse"]) >= 0:
+					fam = "  ·  " + L.t("coniuge") + " " + Nobili.name_of(c, int(h["spouse"]))
+				if not (h["kids"] as Array).is_empty():
+					fam += "  ·  " + L.t("%d figli") % (h["kids"] as Array).size()
+				_row(v, "crown" if lead and cl.get("ruling", false) else ("person" if h["female"] else "knight"), title, "%s  ·  %s  ·  %d %s  ·  %s  ·  %s %d  ·  %s%s" % [L.faction_name(f), str(cl["name"]), Nobili.age_of(c, h), L.t("anni"), ltrait, L.t("rapporto"), int(h["rel"]), where, fam], "", func(): pass, true, 0, DB.faction_color(f).lerp(UI.PARCH, 0.55))
+		"clan":
+			for cl in c.clans:
+				if int(cl["id"]) == 0 or Nobili.members_of(c, int(cl["id"])).is_empty():
 					continue
-				var lk: Dictionary = c.lords.get(Mondo.lord_key(p), {})
-				var ltrait := L.t(Mondo.TRAIT_TXT.get(lk.get("trait", ""), "")) if lk.get("met", false) else L.t("non conosciuto")
-				var rel := int(lk.get("rel", 0))
-				var where := ""
-				var bd := 1e9
-				for t in c.towns:
-					var d := Vector2(p["x"], p["y"]).distance_to(Vector2(t["x"], t["y"]))
-					if d < bd:
-						bd = d
-						where = t["name"]
-				var title := L.t(p["name"]) + ("  ·  " + L.t("re") if p.get("king", false) else "")
-				_row(v, "crown" if p.get("king", false) else "knight", title, "%s  ·  %s  ·  %s %d  ·  %d %s  ·  %s %s" % [L.faction_name(p["f"]), ltrait, L.t("rapporto"), rel, c.men(p), L.t("uomini"), L.t("presso"), where], "", func(): pass, true, 0, DB.faction_color(p["f"]).lerp(UI.PARCH, 0.55))
+				if q != "" and not str(cl["name"]).to_lower().contains(q) and not L.faction_name(cl["f"]).to_lower().contains(q):
+					continue
+				var fiefs := Nobili.fiefs_of_clan(c, int(cl["id"])).map(func(t): return str(t["name"]))
+				_row(v, "flag", "%s  ·  %s %d%s" % [str(cl["name"]), L.t("rango"), Nobili.clan_tier(cl), ("  ·  " + L.t("casa regnante")) if cl.get("ruling", false) else ""], "%s  ·  %s %s  ·  %d %s  ·  %s %s" % [L.faction_name(cl["f"]), L.t("capo"), Nobili.name_of(c, int(cl["leader"])), Nobili.members_of(c, int(cl["id"])).size(), L.t("membri"), L.t("feudi:"), ", ".join(fiefs) if not fiefs.is_empty() else L.t("nessuno")], "", func(): pass, true, 0, DB.faction_color(cl["f"]).lerp(UI.PARCH, 0.55))
 		"truppe":
 			for t in DB.UNITS:
 				if t == "guard":

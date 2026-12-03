@@ -36,7 +36,7 @@ Legenda: **fatto**, *in parte*, — manca.
 | Talenti a scelta (due per soglia, tre soglie per abilità) | **fatto** (108 talenti) |
 | Livelli: un punto focus a livello, un punto attributo ogni tre | **fatto** |
 | Tratti (onore, misericordia, valore, generosità, calcolo) mossi dalle azioni, graditi o no dai signori | **fatto** |
-| Persuasione a più passi nei dialoghi | *in parte* (dialoghi a scelta, senza barra) |
+| Persuasione a più passi nei dialoghi | **fatto** (`sim/nobili.gd`: argomenti con abilità e rischio, barra, colpi da maestro e passi falsi) |
 
 ## Inventario ed equipaggiamento
 | Funzione | Stato |
@@ -64,14 +64,14 @@ Legenda: **fatto**, *in parte*, — manca.
 |---|---|
 | Rango del clan dalla fama | **fatto** (`sim/politica.gd`) |
 | Influenza | **fatto** |
-| Leggi votate dai signori (10) | **fatto** |
+| Leggi votate dai signori (33, con effetti) | **fatto** |
 | Eserciti: chiamare i signori con l'influenza, coesione | **fatto** |
 | Mercenario, vassallo, regno proprio | **fatto** |
 | Diplomazia: pace, alleanze, guerre | **fatto** |
 | Feudi: tasse, edifici, lealtà, governatore, guarnigione | **fatto** |
 | Squadre guidate dai compagni, carovane proprie | **fatto** |
 | Matrimonio | **fatto** |
-| Figli ed eredi | — |
+| Figli ed eredi | **fatto** (nascite, età, morte, successione dei clan, passaggio del comando all'erede) |
 | Conti del clan | **fatto** |
 
 ## Assedi
@@ -99,3 +99,28 @@ Legenda: **fatto**, *in parte*, — manca.
 | Funzione | Stato |
 |---|---|
 | Insediamenti, signori, truppe, oggetti, con ricerca | **fatto** |
+
+## Gente del mondo (patch «Mondo vivo»)
+| Funzione | Stato | Dove |
+|---|---|---|
+| Ogni signore è una persona: clan, età, famiglia, tratti, rapporto con voi | **fatto** | `sim/nobili.gd` |
+| Clan che compongono i regni, casa regnante, successione, clan che cambiano bandiera | **fatto** | `nobili.gd` |
+| Signori presi prigionieri: riscatto, liberazione, giustizia | **fatto** | `nobili.gd`, libro Truppe |
+| Corteggiamento con persuasione e trattativa di dote; nozze, figli | **fatto** | `nobili.gd`, `world_screen.gd` |
+| Convincere un capo clan a passare nel vostro regno; chiamarlo nell'esercito; chiedere la pace | **fatto** | `nobili.gd` |
+| Trattativa (oro, influenza, prigionieri) | **fatto** | `_barter` |
+| Notabili in città e villaggi (mercante, artigiano, capobanda, possidente, capo del villaggio) | **fatto** | `sim/borghi.gd` |
+| Reclute dai notabili: sei posti aperti dalla fiducia, qualità dal potere | **fatto** | `borghi.gd` |
+| Favori dei notabili (consegne, briganti, mandria, reclute per la milizia, prestiti) | **fatto** | `borghi.gd` |
+| Città: prosperità, lealtà, sicurezza, cibo, milizia, ribellioni | **fatto** | `borghi.gd` |
+| Edifici a tre livelli in coda, attività di default, pagare per finire | **fatto** | `borghi.gd` |
+| Villaggi che producono per la loro città; razzie e ripresa | **fatto** | `borghi.gd` |
+| Mercato a scorte: il prezzo segue la merce presente; 19 merci | **fatto** | `borghi.gd` |
+| Botteghe a catena (materia prima → lavorato) | **fatto** | `borghi.gd` |
+| Decisioni del consiglio: guerra, pace, leggi, a chi va un feudo | **fatto** | `sim/politica.gd` |
+| Rango del clan: mercenario da 1, vassallo da 2 | **fatto** | `politica.gd` |
+| Premi d'arma ai tornei | **fatto** | `core/game.gd` |
+| Equipaggiare i compagni | — |
+| Camminare per le città | — (fuori per scelta) |
+| Combattere in prima persona | — (fuori per scelta) |
+| Difendere le proprie città in battaglia | — |

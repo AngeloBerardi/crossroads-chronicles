@@ -11,14 +11,7 @@ const SEASON_FX := {"Primavera": [1.0, 1.0], "Estate": [1.05, 1.0], "Autunno": [
 const WEATHER := {"Sereno": 1.0, "Nuvoloso": 1.0, "Pioggia": 0.85, "Nebbia": 0.9, "Neve": 0.7}
 
 # goods: base price; the cultures that make them cheap
-const GOODS := {
-	"grano": {"base": 10, "cheap": ["south"]},
-	"vino": {"base": 16, "cheap": ["south", "coast"]},
-	"lana": {"base": 20, "cheap": ["north"]},
-	"ferro": {"base": 28, "cheap": ["north"]},
-	"sale": {"base": 24, "cheap": ["coast"]},
-	"spezie": {"base": 60, "cheap": ["coast"]},
-}
+const GOODS := Borghi.GOODS
 
 const COMPANIONS := [
 	{"id": "bice", "name": "Bice la Balestriera", "perk": "ranged", "desc": "Tiratori più precisi del 15%.", "cost": 150, "wage": 5,
@@ -347,13 +340,8 @@ static func explore(c: Campaign, site_id: int) -> Dictionary:
 
 # ---------------------------------------------------------------- market
 static func _prices(c: Campaign, t: Dictionary) -> void:
-	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["player"])["culture"]
-	var p := {}
-	for g in GOODS:
-		var base: float = GOODS[g]["base"]
-		var k := 0.7 if cul in GOODS[g]["cheap"] else 1.25
-		p[g] = maxi(2, int(base * k * c.rng.randf_range(0.85, 1.15)))
-	t["prices"] = p
+	Borghi.ensure_town(c, t)
+	Borghi._prices(c, t)
 
 static func capacity(c: Campaign) -> int:
 	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo"))
@@ -381,6 +369,9 @@ static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 			return "Oro insufficiente."
 		c.gold -= cost
 		c.cargo[g] = int(c.cargo.get(g, 0)) + qty
+		if t.has("stock"):
+			t["stock"][g] = maxf(0.0, float(t["stock"].get(g, 0.0)) - qty)
+			t["prices"][g] = Borghi.price(t, g)
 	else:
 		var have := int(c.cargo.get(g, 0))
 		if have <= 0:
@@ -388,6 +379,10 @@ static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 		var n := mini(have, -qty)
 		c.gold += sell_price(c, t, g) * n
 		c.cargo[g] = have - n
+		if t.has("stock"):
+			t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
+			t["prices"][g] = Borghi.price(t, g)
+		Eroe.practice(c, "commercio", n * 0.4)
 		if c.cargo[g] <= 0:
 			c.cargo.erase(g)
 	return ""
@@ -432,6 +427,10 @@ static func garrison_army(c: Campaign, t: Dictionary) -> Array:
 		regs.append({"type": u, "men": n, "xp": 1})
 		men -= n
 		k += 1
+	# the town militia mans the walls too
+	var mil := int(float(t.get("mil", 0)) * 0.6)
+	if mil >= 6:
+		regs.append({"type": "militia", "men": mil, "xp": 0})
 	return regs
 
 static func take_town(c: Campaign, t: Dictionary) -> void:

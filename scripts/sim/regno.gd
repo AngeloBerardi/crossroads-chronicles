@@ -26,6 +26,9 @@ static func fief(t: Dictionary) -> void:
 		t["gov"] = ""
 
 static func rent(c: Campaign, t: Dictionary) -> int:
+	return Borghi.rent(c, t)
+
+static func _old_rent(c: Campaign, t: Dictionary) -> int:
 	fief(t)
 	var r := 25.0 + float(t["garrison"]) / 5.0
 	r *= float([0.7, 1.0, 1.45][int(t["tax"])])
@@ -41,8 +44,7 @@ static func rent(c: Campaign, t: Dictionary) -> int:
 	return int(r)
 
 static func garrison_cap(t: Dictionary) -> int:
-	fief(t)
-	return 220 + 90 * int(t["build"]["mura"])
+	return Borghi.garrison_cap(t)
 
 static func build_cost(t: Dictionary, b: String) -> int:
 	fief(t)
@@ -72,21 +74,12 @@ static func fief_day(c: Campaign) -> void:
 		if t["f"] != "player":
 			continue
 		fief(t)
-		var drift: float = [1.0, 0.0, -1.6][int(t["tax"])]
-		if str(t["gov"]) != "":
-			drift += 0.5
-		if c.spouse != "":
-			drift += 0.3
-		t["loyal"] = clampf(float(t["loyal"]) + drift + (50.0 - float(t["loyal"])) * 0.02, 0.0, 100.0)
-		c.food += 4 * int(t["build"]["granaio"])
+		# loyalty, food, revolts and buildings live in Borghi; here the garrison and its wages
 		t["garrison"] = mini(int(t["garrison"]), garrison_cap(t))
-		if c.day() % 7 == 0 and int(t["build"]["caserma"]) > 0:
+		c.gold -= Borghi.garrison_wage(t)
+		if c.day() % 7 == 0 and int(t["build"].get("caserma", 0)) > 0:
 			for u in t["pool"]:
 				t["pool"][u] = int(t["pool"][u]) + 8 * int(t["build"]["caserma"])
-		if float(t["loyal"]) < 12.0:
-			t["f"] = "bandits"
-			t["garrison"] = 90
-			c._note("%s si ribella e chiude le porte!", [t["name"]])
 
 # ---------------------------------------------------------------- your realm
 static func realm_name(c: Campaign) -> String:

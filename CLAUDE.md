@@ -23,7 +23,9 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
 | Eroe (attributi, abilità, talenti, tratti, ruoli) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
 | Armi, armature, cavalli, armaiolo, bottino, fucina | `scripts/sim/armeria.gd` (`Armeria`, statico) |
-| Influenza, leggi, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |
+| Influenza, leggi, decisioni del consiglio, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |
+| Nobiltà: signori, clan, famiglie, prigionieri, persuasione, trattativa | `scripts/sim/nobili.gd` (`Nobili`, statico) |
+| Insediamenti: notabili e reclute, favori, prosperità, edifici, villaggi, mercato a scorte, botteghe | `scripts/sim/borghi.gd` (`Borghi`, statico) |
 | Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, `Glyph` icone disegnate), flusso in `scripts/core/game.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
