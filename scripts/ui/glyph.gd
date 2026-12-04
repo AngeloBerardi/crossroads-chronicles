@@ -222,11 +222,12 @@ static func _poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
 
 static func for_unit(t: String) -> String:
 	match t:
-		"swords", "bandits": return "sword"
+		"swords", "bandits", "rotellieri": return "sword"
+		"recruit": return "person"
 		"spears", "militia": return "spear"
 		"pikes", "halberds": return "pike"
-		"archers", "xbows", "brigands": return "bow"
+		"archers", "xbows", "brigands", "pavesari": return "bow"
 		"lightcav": return "horse"
-		"knights", "guard": return "knight"
+		"knights", "guard", "gendarmi": return "knight"
 		"captain": return "captain"
 	return "sword"

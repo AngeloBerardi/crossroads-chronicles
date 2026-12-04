@@ -3,6 +3,7 @@ extends Node
 ## L.t("Battaglia rapida") -> "Quick battle" when Settings.lang == "en".
 
 const IT := {
+	"unit_recruit": "Reclute", "unit_rotellieri": "Rotellieri", "unit_pavesari": "Pavesari", "unit_gendarmi": "Gendarmi",
 	"unit_militia": "Milizia", "unit_swords": "Spadaccini", "unit_spears": "Lancieri", "unit_pikes": "Picchieri",
 	"unit_halberds": "Alabardieri", "unit_archers": "Arcieri", "unit_xbows": "Balestrieri", "unit_lightcav": "Cavalleggeri",
 	"unit_knights": "Cavalieri", "unit_guard": "Guardia del capitano", "unit_bandits": "Briganti", "unit_brigands": "Tiratori briganti",
@@ -10,6 +11,7 @@ const IT := {
 }
 
 const EN := {
+	"unit_recruit": "Recruits", "unit_rotellieri": "Sword-and-buckler men", "unit_pavesari": "Pavise crossbowmen", "unit_gendarmi": "Men-at-arms",
 	"unit_militia": "Militia", "unit_swords": "Swordsmen", "unit_spears": "Spearmen", "unit_pikes": "Pikemen",
 	"unit_halberds": "Halberdiers", "unit_archers": "Archers", "unit_xbows": "Crossbowmen", "unit_lightcav": "Light horse",
 	"unit_knights": "Knights", "unit_guard": "Captain's guard", "unit_bandits": "Brigands", "unit_brigands": "Brigand shooters",

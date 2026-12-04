@@ -174,7 +174,7 @@ static func _troop(c: Campaign, n: Dictionary) -> Dictionary:
 	# weight toward the best allowed
 	cands.sort_custom(func(a, b): return int(DB.UNITS[a]["tier"]) > int(DB.UNITS[b]["tier"]))
 	var pick: String = cands[mini(cands.size() - 1, int(c.rng.randf() * c.rng.randf() * cands.size()))]
-	return {"type": pick, "men": 6 + int(n["power"]) / 25}
+	return {"type": pick, "men": 2 + int(n["power"]) / 40}
 
 ## how many of the six slots a notable opens to you
 static func open_slots(c: Campaign, n: Dictionary) -> int:
@@ -207,16 +207,10 @@ static func recruit(c: Campaign, nid: int, slot: int) -> String:
 		return "Oro insufficiente."
 	var m := c.me()
 	var u := DB.unit(s["type"])
-	var placed := false
-	for r in m["regs"]:
-		if r["type"] == s["type"] and int(r["men"]) + int(s["men"]) <= int(u["men"]) * 1.25:
-			r["men"] = int(r["men"]) + int(s["men"])
-			placed = true
-			break
-	if not placed:
-		if m["regs"].size() >= c.max_regs():
-			return "Non potete guidare altri reparti."
-		m["regs"].append({"type": s["type"], "men": int(s["men"]), "xp": 0})
+	if Truppe.room(c) < int(s["men"]):
+		return "La compagnia è al completo: servono livelli e talenti di Condotta."
+	Truppe.add(c, str(s["type"]), int(s["men"]), 0, int(Eroe.fx(c, "recruit_px")))
+	Truppe.normalize(c)
 	c.gold -= cost
 	n["slots"][slot] = {}
 	Eroe.practice(c, "comando", 2.0)
@@ -650,7 +644,7 @@ static func _new_issue(c: Campaign, n: Dictionary) -> Dictionary:
 		"reclute":
 			var pool: Array = ["militia", "spears", "archers", "swords"]
 			iss["unit"] = pool[c.rng.randi_range(0, pool.size() - 1)]
-			iss["men"] = c.rng.randi_range(8, 16)
+			iss["men"] = c.rng.randi_range(3, 6)
 			iss["text"] = "La nostra milizia è allo sbando. Lasciateci %d dei vostri %s esperti a insegnare il mestiere." % [int(iss["men"]), L_unit(iss["unit"])]
 		"prestito":
 			iss["gold"] = 200 + power * 2
@@ -675,7 +669,7 @@ static func take_issue(c: Campaign, nid: int) -> String:
 	match iss["kind"]:
 		"briganti", "mandria":
 			var p := c._land_near(pos.x, pos.y, 22.0)
-			var men := 30 if iss["kind"] == "mandria" else 55
+			var men := 8 if iss["kind"] == "mandria" else 15
 			var b := c._party("bandit", "bandits", "Ladri di bestiame" if iss["kind"] == "mandria" else "Briganti", p.x, p.y, [{"type": "bandits", "men": men, "xp": 1}, {"type": "brigands", "men": men / 2, "xp": 0}], false, 1)
 			b["goal"] = "roam"
 			b["issue_of"] = nid

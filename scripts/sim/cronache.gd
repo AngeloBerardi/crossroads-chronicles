@@ -60,7 +60,7 @@ const EVENTS := [
 			{"t": "Chiedete un pedaggio", "chance": 0.6, "ok": {"gold": 80}, "ko": {"rep_all": -2, "note": "I mercanti racconteranno della vostra avidità."}},
 			{"t": "Lasciatela andare", "fx": {}}]},
 	{"id": "disertori", "t": "Una banda di disertori affamati vi chiede di unirsi alla compagnia.",
-		"c": [{"t": "Arruolateli", "fx": {"recruit": ["militia", 20], "food": -10}},
+		"c": [{"t": "Arruolateli", "fx": {"recruit": ["recruit", 6], "food": -10}},
 			{"t": "Dategli del pane e mandateli via", "fx": {"food": -6, "renown": 1}},
 			{"t": "Cacciateli", "fx": {}}]},
 	{"id": "ferito", "t": "Un cavaliere ferito giace sul ciglio della strada. Porta i colori di un regno vicino.",
@@ -334,7 +334,7 @@ static func explore(c: Campaign, site_id: int) -> Dictionary:
 		c.gold += g
 		c._note("Tra le rovine di %s trovate un tesoro: %d fiorini.", [s["name"], g])
 		return {"gold": g}
-	var b := c._party("bandit", "bandits", "Briganti", s["x"] + 2.0, s["y"] + 2.0, [{"type": "bandits", "men": 45, "xp": 1}, {"type": "brigands", "men": 25, "xp": 0}], false, 1)
+	var b := c._party("bandit", "bandits", "Briganti", s["x"] + 2.0, s["y"] + 2.0, [{"type": "bandits", "men": 12, "xp": 1}, {"type": "brigands", "men": 6, "xp": 0}], false, 1)
 	b["goal"] = "roam"
 	return {"fight": int(b["id"])}
 
@@ -418,7 +418,7 @@ static func weather_cfg(c: Campaign) -> Dictionary:
 static func garrison_army(c: Campaign, t: Dictionary) -> Array:
 	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
 	var pool: Array = DB.CULTURES[cul]
-	var men := int(float(t["garrison"]) * (0.75 if has(c, "siege") else 1.0)) + 40
+	var men := int((float(t["garrison"]) * (0.75 if has(c, "siege") else 1.0) + 40.0) * 0.35)
 	var regs: Array = []
 	var k := 0
 	while men > 0:
@@ -428,8 +428,8 @@ static func garrison_army(c: Campaign, t: Dictionary) -> Array:
 		men -= n
 		k += 1
 	# the town militia mans the walls too
-	var mil := int(float(t.get("mil", 0)) * 0.6)
-	if mil >= 6:
+	var mil := int(float(t.get("mil", 0)) * 0.2)
+	if mil >= 3:
 		regs.append({"type": "militia", "men": mil, "xp": 0})
 	return regs
 
@@ -496,7 +496,8 @@ static func apply_fx(c: Campaign, fx: Dictionary) -> void:
 	c.renown = maxi(0, c.renown + int(fx.get("renown", 0)))
 	c.maps += int(fx.get("map", 0))
 	if fx.has("recruit"):
-		m["regs"].append({"type": fx["recruit"][0], "men": fx["recruit"][1], "xp": 0})
+		Truppe.add(c, str(fx["recruit"][0]), int(fx["recruit"][1]))
+		Truppe.normalize(c)
 	if fx.has("men_pct"):
 		for r in m["regs"]:
 			r["men"] = int(r["men"] * (1.0 + float(fx["men_pct"]) / 100.0))

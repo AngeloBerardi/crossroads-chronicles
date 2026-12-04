@@ -1,8 +1,9 @@
 class_name Eroe
 extends RefCounted
 ## The captain as a person: six attributes, eighteen skills that grow by doing (0..300),
-## focus points that speed up learning, a choice of two perks at 30, 90 and 160 points,
-## five traits shaped by deeds, and the roles companions take in the company.
+## focus points that speed up learning,
+## five traits shaped by deeds, and the roles companions take in the company. What a level buys
+## is a talent (see Capitano).
 ## Pure and static: everything lives in Campaign.hero.
 
 const ATTR := {
@@ -42,65 +43,8 @@ const SKILL_DESC := {
 	"medicina": "Feriti che tornano nei ranghi. Cresce curando dopo le battaglie.",
 	"ingegneria": "Assedi, macchine e mura. Cresce assediando e costruendo.",
 }
-const TIERS := [30, 90, 160]
-
-## two perks per tier and skill: [name, description, effects]
-const PERKS := {
-	"una_mano": [[["Lama svelta", "+2 attacco al capitano", {"cap_atk": 2.0}], ["Scudo alto", "+2 difesa al capitano", {"cap_def": 2.0}]],
-		[["Colpo netto", "+3 danno al capitano", {"cap_dmg": 3.0}], ["Spadaccini", "Fanti con la spada: +3% a colpire", {"hit": 0.03}]],
-		[["Maestro di scherma", "+4 attacco e +2 danno", {"cap_atk": 4.0, "cap_dmg": 2.0}], ["Muro di scudi", "Formazione serrata più salda (+morale)", {"morale": 5.0}]]],
-	"due_mani": [[["Fendente", "+3 danno al capitano", {"cap_dmg": 3.0}], ["Spalle larghe", "+30 vita al capitano", {"cap_hp": 30.0}]],
-		[["Spezzascudi", "+2 attacco al capitano", {"cap_atk": 2.0}], ["Terrore", "I nemici vicini perdono morale (+carica)", {"charge": 0.08}]],
-		[["Furia", "+5 danno al capitano", {"cap_dmg": 5.0}], ["Ferro e sangue", "+50 vita al capitano", {"cap_hp": 50.0}]]],
-	"aste": [[["Punta ferma", "+2 attacco al capitano", {"cap_atk": 2.0}], ["Selva di picche", "Fanti con l'asta: +3% a colpire", {"hit": 0.03}]],
-		[["Lancia in resta", "Cariche del capitano +25", {"cap_charge": 25.0}], ["Reggere la carica", "+5 morale ai reparti", {"morale": 5.0}]],
-		[["Cavaliere", "+4 danno al capitano", {"cap_dmg": 4.0}], ["Muraglia", "+8% a colpire contro i fianchi", {"flank": 0.06}]]],
-	"arco": [[["Occhio fino", "Tiratori +5%", {"ranged": 0.05}], ["Corda tesa", "+2 danno di tiro del capitano", {"cap_mdmg": 2.0}]],
-		[["Raffica", "Tiratori +8%", {"ranged": 0.08}], ["Arciere a cavallo", "Il capitano tira anche in corsa (+gittata)", {"cap_rng": 20.0}]],
-		[["Maestro d'arco", "+4 danno di tiro del capitano", {"cap_mdmg": 4.0}], ["Nugolo di frecce", "Tiratori +12%", {"ranged": 0.12}]]],
-	"balestra": [[["Carica rapida", "Ricarica del capitano più svelta", {"cap_reload": -10.0}], ["Quadrelli pesanti", "Tiratori +5%", {"ranged": 0.05}]],
-		[["Perforare", "+3 danno di tiro del capitano", {"cap_mdmg": 3.0}], ["Pavesari", "+5 morale ai reparti", {"morale": 5.0}]],
-		[["Mira di ferro", "Tiratori +12%", {"ranged": 0.12}], ["Balestriere scelto", "+5 danno di tiro del capitano", {"cap_mdmg": 5.0}]]],
-	"lancio": [[["Polso", "+2 danno al capitano", {"cap_dmg": 2.0}], ["Scaramucce", "Tiratori +4%", {"ranged": 0.04}]],
-		[["Giavellotto", "+20 vita al capitano", {"cap_hp": 20.0}], ["Pioggia di ferro", "Tiratori +6%", {"ranged": 0.06}]],
-		[["Colpo che abbatte", "+4 danno al capitano", {"cap_dmg": 4.0}], ["Tiratori svelti", "Tiratori +10%", {"ranged": 0.1}]]],
-	"cavalcare": [[["Buona sella", "Compagnia più svelta del 3%", {"speed": 0.03}], ["Cavallerizzo", "+0,4 velocità del capitano", {"cap_spd": 0.4}]],
-		[["Marcia forzata", "Compagnia più svelta del 5%", {"speed": 0.05}], ["Cariche travolgenti", "Cariche +15%", {"charge": 0.15}]],
-		[["Nato in sella", "+0,6 velocità e +30 carica al capitano", {"cap_spd": 0.6, "cap_charge": 30.0}], ["Squadroni", "Cariche +25%", {"charge": 0.25}]]],
-	"atletica": [[["Fiato lungo", "+20 vita al capitano", {"cap_hp": 20.0}], ["Passo svelto", "Compagnia più svelta del 3%", {"speed": 0.03}]],
-		[["Pellaccia", "+2 armatura al capitano", {"cap_armor": 2.0}], ["Fanti instancabili", "+4 morale ai reparti", {"morale": 4.0}]],
-		[["Indomito", "+50 vita al capitano", {"cap_hp": 50.0}], ["Marce notturne", "Compagnia più svelta del 6%", {"speed": 0.06}]]],
-	"forgiare": [[["Mantice", "La fucina costa il 15% in meno", {"forge": 0.15}], ["Ferro buono", "Le armi forgiate vendono il 10% in più", {"forge_sell": 0.1}]],
-		[["Tempra", "La fucina costa il 25% in meno", {"forge": 0.25}], ["Rifinitura", "+1 danno alle armi del capitano", {"cap_dmg": 1.0}]],
-		[["Mastro fabbro", "La fucina costa il 40% in meno", {"forge": 0.4}], ["Corazzaio", "+2 armatura al capitano", {"cap_armor": 2.0}]]],
-	"esplorare": [[["Occhio lungo", "Vedi più lontano sulla mappa", {"sight": 0.2}], ["Sentieri", "Compagnia più svelta del 3%", {"speed": 0.03}]],
-		[["Guide", "Compagnia più svelta del 5%", {"speed": 0.05}], ["Imboscata", "+5% fianchi e spalle", {"flank": 0.05}]],
-		[["Vedetta", "Vedi molto più lontano", {"sight": 0.4}], ["Cacciatori", "Viveri: il 15% in meno al giorno", {"food": 0.15}]]],
-	"tattica": [[["Occhio per il terreno", "+2% a colpire", {"hit": 0.02}], ["Ordine chiuso", "+4 morale ai reparti", {"morale": 4.0}]],
-		[["Martello e incudine", "Fianchi e spalle fanno più male", {"flank": 0.08}], ["Ritirata ordinata", "Fuga dagli scontri più sicura", {"flee": 0.25}]],
-		[["Stratega", "+4% a colpire", {"hit": 0.04}], ["Riserve", "+1 reparto al seguito", {"party": 1.0}]]],
-	"furfanteria": [[["Mani lunghe", "Bottino +10%", {"loot": 0.1}], ["Catene", "Più prigionieri dopo le vittorie", {"prisoners": 0.15}]],
-		[["Ricettatore", "Riscatti +20%", {"ransom": 0.2}], ["Amici dei briganti", "Bottino +15% sui briganti", {"loot": 0.15}]],
-		[["Razziatore", "Bottino +20%", {"loot": 0.2}], ["Mercante di uomini", "Riscatti +35%", {"ransom": 0.35}]]],
-	"fascino": [[["Bella parola", "Rapporti che crescono più svelti", {"rel": 1.0}], ["Voce del popolo", "Reclute meno care del 5%", {"recruit": 0.05}]],
-		[["Diplomatico", "La pace costa il 20% in meno", {"peace": 0.2}], ["Seduttore", "Il corteggiamento riesce più spesso", {"woo": 0.15}]],
-		[["Principe di corte", "Rapporti ancora più svelti e +10% influenza", {"rel": 1.0, "influence": 0.1}], ["Tribuno", "Reclute meno care del 12%", {"recruit": 0.12}]]],
-	"comando": [[["Voce di ferro", "Il grido torna pronto prima", {"cry": 0.25}], ["Paga puntuale", "Paghe più basse del 5%", {"wage": 0.05}]],
-		[["Condottiero nato", "+1 reparto al seguito", {"party": 1.0}], ["Veterani", "+5 morale ai reparti", {"morale": 5.0}]],
-		[["Capitano di ventura", "+2 reparti al seguito", {"party": 2.0}], ["Bandiera che attira", "Più prigionieri accettano di passare con voi", {"turn": 0.3}]]],
-	"commercio": [[["Naso per gli affari", "Prezzi migliori del 4%", {"price": 0.04}], ["Carri capienti", "+20 carichi di merci", {"cargo": 20.0}]],
-		[["Rete di botteghe", "Le botteghe rendono il 20% in più", {"workshop": 0.2}], ["Mercante", "Prezzi migliori del 6%", {"price": 0.06}]],
-		[["Banchiere", "Le botteghe rendono il 35% in più", {"workshop": 0.35}], ["Re dei mercati", "Prezzi migliori del 8%", {"price": 0.08}]]],
-	"amministrare": [[["Esattore", "Rendite dei feudi +10%", {"tax": 0.1}], ["Granai", "Viveri: il 10% in meno al giorno", {"food": 0.1}]],
-		[["Buon governo", "Lealtà dei feudi in crescita", {"loyal": 0.5}], ["Economo", "Paghe più basse del 8%", {"wage": 0.08}]],
-		[["Signore illuminato", "Rendite +20% e più lealtà", {"tax": 0.2, "loyal": 0.5}], ["Cancelliere", "+15% influenza", {"influence": 0.15}]]],
-	"medicina": [[["Bende pulite", "Il 10% dei caduti si salva", {"heal": 0.1}], ["Erbe", "Il capitano guarisce più svelto (+20 vita)", {"cap_hp": 20.0}]],
-		[["Chirurgo", "Il 15% dei caduti si salva", {"heal": 0.15}], ["Ospedale da campo", "+4 morale ai reparti", {"morale": 4.0}]],
-		[["Medico di guerra", "Il 25% dei caduti si salva", {"heal": 0.25}], ["Quarantena", "Nessun uomo perso per le malattie: +10% caduti salvati", {"heal": 0.1}]]],
-	"ingegneria": [[["Arieti", "La porta cede prima (+20%)", {"siege": 0.2}], ["Scale", "Si sale sulle mura più svelti", {"climb": 0.2}]],
-		[["Macchine", "Le macchine d'assedio costano il 20% in meno", {"engines": 0.2}], ["Mura salde", "Gli edifici dei feudi costano il 15% in meno", {"build": 0.15}]],
-		[["Ingegnere militare", "La porta cede molto prima (+40%)", {"siege": 0.4}], ["Architetto", "Gli edifici costano il 30% in meno", {"build": 0.3}]]],
-}
+# The perks that used to hang off each skill are gone: a level now buys a talent (Capitano).
+# Skills still grow by doing and still count (prices, persuasion, sieges, healing...).
 
 const TRAITS := ["onore", "misericordia", "valore", "generosita", "calcolo"]
 const TRAIT_NAME := {"onore": "Onore", "misericordia": "Misericordia", "valore": "Valore", "generosita": "Generosità", "calcolo": "Calcolo"}
@@ -212,15 +156,13 @@ static func practice(c: Campaign, s: String, n: float) -> void:
 		h["sx"][s] = float(h["sx"][s]) - need(c, s)
 		h["sk"][s] = sk(c, s) + 1
 		gained += 1
-		for t in TIERS.size():
-			if sk(c, s) == TIERS[t]:
-				c._note("%s raggiunge %d: si può scegliere un talento.", [SKILL_NAME[s], TIERS[t]])
 	if gained > 0:
 		c.gain_xp(gained * 5)
 
 ## a level brings a focus point, every third one an attribute point
 static func on_level(c: Campaign) -> void:
 	var h: Dictionary = c.hero
+	c._note("Un punto talento da spendere: Condotta, Addestramento, Tattica o Ventura.", [])
 	h["fp"] = int(h.get("fp", 0)) + 1
 	if int(h["lvl"]) % 3 == 0:
 		h["ap"] = int(h.get("ap", 0)) + 1
@@ -243,33 +185,13 @@ static func add_attr(c: Campaign, a: String) -> bool:
 	h["attr"][a] = attr(c, a) + 1
 	return true
 
-static func perk_open(c: Campaign, s: String, tier: int) -> bool:
-	return sk(c, s) >= TIERS[tier] and not c.hero["perks"].has("%s|%d" % [s, tier])
-
-static func pick_perk(c: Campaign, s: String, tier: int, which: int) -> bool:
-	if not perk_open(c, s, tier):
-		return false
-	c.hero["perks"]["%s|%d" % [s, tier]] = which
-	return true
-
+## points waiting to be spent (talents), for the badges
 static func open_perks(c: Campaign) -> int:
-	var n := 0
-	for s in skills():
-		for t in TIERS.size():
-			if perk_open(c, s, t):
-				n += 1
-	return n
+	return Capitano.points(c)
 
-## sum of an effect across chosen perks and companion roles
+## sum of an effect across the captain's talents and the companions' roles
 static func fx(c: Campaign, key: String) -> float:
-	var v := 0.0
-	var pk: Dictionary = c.hero.get("perks", {})
-	for k in pk:
-		var parts: PackedStringArray = str(k).split("|")
-		if parts.size() != 2 or not PERKS.has(parts[0]):
-			continue
-		var p: Array = PERKS[parts[0]][int(parts[1])][int(pk[k])]
-		v += float(p[2].get(key, 0.0))
+	var v := Capitano.fx(c, key)
 	var roles: Dictionary = c.hero.get("roles", {})
 	for r in roles:
 		if str(roles[r]) != "" and c.companions.has(roles[r]) and ROLES.has(r):

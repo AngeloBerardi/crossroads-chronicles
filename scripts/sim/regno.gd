@@ -146,7 +146,8 @@ static func recall_bands(c: Campaign) -> void:
 	for b in c.parties:
 		if b["kind"] == "clan":
 			for r in b["regs"]:
-				c.me()["regs"].append(r)
+				Truppe.add(c, str(r["type"]), int(r["men"]), int(r.get("xp", 0)))
+			Truppe.normalize(c)
 			b["gone"] = true
 	c.parties = c.parties.filter(func(p): return not p.get("gone", false))
 
@@ -178,7 +179,7 @@ static func own_caravan(c: Campaign, tid: int) -> String:
 		return "Oro insufficiente."
 	c.gold -= 1000
 	var t: Dictionary = c.towns[tid]
-	var cv := c._party("caravan", "player", "Carovana della compagnia", t["x"] + 3.0, t["y"] + 3.0, [{"type": "spears", "men": 25, "xp": 1}, {"type": "lightcav", "men": 10, "xp": 1}], false, 0)
+	var cv := c._party("caravan", "player", "Carovana della compagnia", t["x"] + 3.0, t["y"] + 3.0, [{"type": "spears", "men": 6, "xp": 1}, {"type": "lightcav", "men": 3, "xp": 1}], false, 0)
 	cv["own"] = true
 	cv["good"] = "spezie"
 	next_leg(c, cv)
@@ -294,7 +295,7 @@ static func new_day(c: Campaign) -> void:
 		for s in c.sites:
 			if s.get("lair", false) and c.parties.filter(func(p): return p["kind"] == "bandit").size() < 18:
 				var q := c._land_near(s["x"], s["y"], 15.0)
-				var b := c._party("bandit", "bandits", "Briganti", q.x, q.y, [{"type": "bandits", "men": c.rng.randi_range(25, 45), "xp": 0}, {"type": "brigands", "men": c.rng.randi_range(10, 25), "xp": 0}], false, 0)
+				var b := c._party("bandit", "bandits", "Briganti", q.x, q.y, [{"type": "bandits", "men": c.rng.randi_range(6, 12), "xp": 0}, {"type": "brigands", "men": c.rng.randi_range(3, 7), "xp": 0}], false, 0)
 				b["goal"] = "roam"
 
 static func init(c: Campaign) -> void:
@@ -306,6 +307,6 @@ static func init(c: Campaign) -> void:
 ## assault on a lair: a big band defends it
 static func lair_fight(c: Campaign, sid: int) -> int:
 	var s: Dictionary = c.sites[sid]
-	var b := c._party("bandit", "bandits", "Briganti del covo", s["x"] + 1.5, s["y"] + 1.5, [{"type": "bandits", "men": 70, "xp": 2}, {"type": "brigands", "men": 35, "xp": 1}, {"type": "swords", "men": 20, "xp": 1}], true, 1)
+	var b := c._party("bandit", "bandits", "Briganti del covo", s["x"] + 1.5, s["y"] + 1.5, [{"type": "bandits", "men": 18, "xp": 2}, {"type": "brigands", "men": 9, "xp": 1}, {"type": "swords", "men": 6, "xp": 1}], true, 1)
 	b["lair"] = sid
 	return int(b["id"])

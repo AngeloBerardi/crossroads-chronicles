@@ -1303,11 +1303,11 @@ func _town_menu(tid: int) -> void:
 	if Regno.feast_here(c, tid):
 		_entry(v, "cup", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
 	if castle:
-		_entry(v, "people", L.t("Recluta truppe"), L.t("Reparti %d / %d  ·  volontari: %d tipi") % [c.me()["regs"].size(), c.max_regs(), t["pool"].size()], func(): _open_town(tid, "reclute"))
+		_entry(v, "people", L.t("Recluta truppe"), L.t("Uomini %d / %d  ·  volontari: %d tipi") % [Truppe.men(c), Truppe.cap(c), t["pool"].size()], func(): _open_town(tid, "reclute"))
 	else:
 		var nots := Borghi.notables_at(c, "t%d" % tid)
 		var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
-		_entry(v, "people", L.t("Notabili: reclute e favori"), L.t("%d notabili  ·  %d chiedono un favore  ·  reparti %d / %d") % [nots.size(), favs, c.me()["regs"].size(), c.max_regs()], func(): _open_town(tid, "notabili"))
+		_entry(v, "people", L.t("Notabili: reclute e favori"), L.t("%d notabili  ·  %d chiedono un favore  ·  uomini %d / %d") % [nots.size(), favs, Truppe.men(c), Truppe.cap(c)], func(): _open_town(tid, "notabili"))
 	var present := _lords_here(tid)
 	if not present.is_empty():
 		_entry(v, "crown", L.t("Signori presenti"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
@@ -1367,9 +1367,10 @@ func _open_town(tid: int, tab := "menu") -> void:
 			var mn := int(DB.unit(mt)["men"]) * 3 / 4
 			var mc := int(DB.unit(mt)["cost"] * mn / 10.0 * 1.6)
 			_row(v, Glyph.for_unit(mt), L.t("Mercenari: %d %s, già addestrati") % [mn, L.unit_name(mt)], "%d" % mc, func():
-				if c.gold >= mc and c.me()["regs"].size() < c.max_regs():
+				if c.gold >= mc and Truppe.room(c) >= mn:
 					c.gold -= mc
-					c.me()["regs"].append({"type": mt, "men": mn, "xp": 2})
+					Truppe.add(c, mt, mn, 2)
+					Truppe.normalize(c)
 					Eroe.practice(c, "comando", 3.0)
 					_toast(L.t("I mercenari si uniscono alla compagnia."))
 				else:
@@ -1428,7 +1429,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 		"reclute":
 			if t["pool"].is_empty():
 				v.add_child(UI.label(L.t("Nessuno da arruolare. Torna fra qualche giorno."), 20))
-			v.add_child(UI.label(L.t("Reparti: %d / %d") % [c.me()["regs"].size(), c.max_regs()], 18, Color(UI.PARCH, 0.8)))
+			v.add_child(UI.label(L.t("Uomini: %d / %d") % [Truppe.men(c), Truppe.cap(c)], 18, Color(UI.PARCH, 0.8)))
 			for u in t["pool"].keys():
 				var cost := c.recruit_cost(tid, u)
 				var uu: String = u

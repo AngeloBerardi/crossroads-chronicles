@@ -33,7 +33,9 @@ Legenda: **fatto**, *in parte*, — manca.
 |---|---|
 | Sei attributi, diciotto abilità (0–300) che crescono facendo | **fatto** (`sim/eroe.gd`) |
 | Focus: limite e ritmo di apprendimento | **fatto** |
-| Talenti a scelta (due per soglia, tre soglie per abilità) | **fatto** (108 talenti) |
+| Talenti del capitano: un punto a livello, quattro rami (Condotta, Addestramento, Tattica, Ventura), righe che si aprono con i punti spesi | **fatto** (`sim/capitano.gd`, 32 talenti, ognuno letto dal gioco) |
+| Compagnia piccola che cresce col capitano; albero delle truppe a cinque gradi con rami; promozioni uomo per uomo | **fatto** (`sim/truppe.gd`) |
+| In battaglia gli uomini si raccolgono per tipo (fanteria, tiratori, cavalleria) | **fatto** (`BattleSim`, blocchi misti) |
 | Livelli: un punto focus a livello, un punto attributo ogni tre | **fatto** |
 | Tratti (onore, misericordia, valore, generosità, calcolo) mossi dalle azioni, graditi o no dai signori | **fatto** |
 | Persuasione a più passi nei dialoghi | **fatto** (`sim/nobili.gd`: argomenti con abilità e rischio, barra, colpi da maestro e passi falsi) |

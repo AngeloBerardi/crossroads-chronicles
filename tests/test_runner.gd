@@ -12,6 +12,55 @@ func check(c: bool, msg: String) -> void:
 		failed += 1
 		printerr("  FAIL ", msg)
 
+## the company: small, grown by the captain; the tree; talents that change the numbers
+func _troops_and_talents() -> void:
+	var c := Campaign.new()
+	c.new_game(4242)
+	check(Truppe.men(c) <= 20 and Truppe.men(c) >= 10, "company: starts with a handful of men (%d)" % Truppe.men(c))
+	# talents: the first row is open, the next one needs three points in the branch
+	c.hero["lvl"] = 8
+	var cap0 := Truppe.cap(c)
+	check(not Capitano.can_take(c, "maestri"), "talents: the second row is closed at first")
+	check(Capitano.take(c, "compagnia") and Truppe.cap(c) == cap0 + 5, "talents: Compagnia brings five more men")
+	Capitano.take(c, "alba")
+	Capitano.take(c, "alba")
+	Capitano.take(c, "racconti")
+	check(Capitano.can_take(c, "maestri"), "talents: three points open the second row")
+	# the tree: training points, promotions, the fourth grade locked behind a talent
+	c.gold = 5000
+	var mil: Dictionary = {}
+	for r in c.me()["regs"]:
+		if r["type"] == "militia":
+			mil = r
+	mil["px"] = 1000
+	check(Truppe.ready(c, mil) > 0 and Truppe.promote(c, "militia", "spears", 2) == "", "tree: militia become spearmen")
+	var sp: Dictionary = {}
+	for r in c.me()["regs"]:
+		if r["type"] == "spears":
+			sp = r
+	sp["px"] = 1000
+	check(Truppe.promote(c, "spears", "pikes", 1) != "", "tree: pikemen need Maestri d'armi")
+	Capitano.take(c, "maestri")
+	check(Truppe.promote(c, "spears", "pikes", 1) == "", "tree: with the talent the fourth grade opens")
+	var px0 := int(c.me()["regs"][0].get("px", 0))
+	Truppe.day(c)
+	check(int(c.me()["regs"][0]["px"]) > px0, "tree: drill at dawn trains the men every day")
+	# a full company cannot recruit
+	Truppe.add(c, "recruit", 999)
+	check(Truppe.room(c) == 0 and Truppe.men(c) == Truppe.cap(c), "company: recruits stop at the cap (%d)" % Truppe.cap(c))
+	# battle: men gather by kind into few blocks, losses go back to the stacks
+	var cfg := {"seed": 5, "max_per_side": 300, "armies": [army([["recruit", 6], ["militia", 4], ["spears", 5], ["archers", 3], ["xbows", 2]], false, 1), army([["bandits", 15]], false, 1)]}
+	var bs := BattleSim.new()
+	bs.setup(cfg)
+	var blocks := bs.regs.filter(func(r): return r.side == 0)
+	check(blocks.size() == 2, "battle: five types make two blocks (foot and shooters): %d" % blocks.size())
+	bs.run_to_end(4000)
+	var res := bs.results()
+	var lost := 0
+	for k in res["lost"][0]:
+		lost += int(res["lost"][0][k])
+	check(res["lost"][0].size() >= 1 and lost <= 20, "battle: losses shared back to the stacks (%d)" % lost)
+
 func army(regs: Array, cap := false, ai := 1, fac := "serrata") -> Dictionary:
 	var a: Array = []
 	for r in regs:
@@ -133,9 +182,7 @@ func _initialize() -> void:
 	var s0 := Eroe.sk(c, "commercio")
 	Eroe.practice(c, "commercio", 300.0)
 	check(Eroe.sk(c, "commercio") > s0, "hero: trading teaches Commercio (%d -> %d)" % [s0, Eroe.sk(c, "commercio")])
-	c.hero["sk"]["tattica"] = 40
-	check(Eroe.pick_perk(c, "tattica", 0, 0) and Eroe.fx(c, "hit") >= 0.02, "hero: a perk at 30 adds to the hit chance")
-	check(not Eroe.pick_perk(c, "tattica", 0, 1), "hero: one perk per tier")
+	_troops_and_talents()
 	# gear: a bow and arrows make the captain shoot; armour adds life
 	var m0 := Armeria.captain_mods(c)
 	Armeria.add(c, "arco_lungo")
@@ -204,6 +251,7 @@ func _initialize() -> void:
 	check(Borghi.open_slots(cw, nn) > closed, "notables: trust opens recruit slots (%d -> %d)" % [closed, Borghi.open_slots(cw, nn)])
 	nn["slots"][0] = {"type": "spears", "men": 10}
 	cw.gold = 5000
+	cw.hero["lvl"] = 8
 	var men0 := cw.men(cw.me())
 	check(Borghi.recruit(cw, 0, 0) == "" and cw.men(cw.me()) == men0 + 10, "notables: recruiting adds men")
 	nn["issue"] = {"kind": "consegna", "good": "grano", "qty": 5, "reward": 300, "expires": cw.day() + 9}

@@ -5,7 +5,7 @@ extends RefCounted
 
 const SIZE := 1440.0
 const NG := 361               # height grid (one point every 4 units)
-const VERSION := 2            # saves of the smaller world (v1) cannot be continued
+const VERSION := 3            # v3: small companies of men by type, the tree, the talents
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -105,9 +105,10 @@ func new_game(p_seed: int, opts := {}) -> void:
 			war_since[_wk(a, b)] = 1
 	# your company starts near a random town
 	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
+	# a handful of men behind a banner: everything else has to be earned
 	var me := _party("player", "player", "La Compagnia", t["x"] + 6.0, t["y"] + 6.0, [
-		{"type": "militia", "men": 40, "xp": 0}, {"type": "swords", "men": 30, "xp": 0},
-		{"type": "archers", "men": 24, "xp": 0}, {"type": "lightcav", "men": 12, "xp": 0}], true, 1)
+		{"type": "recruit", "men": 8, "xp": 0, "px": 0}, {"type": "militia", "men": 4, "xp": 1, "px": 0},
+		{"type": "archers", "men": 3, "xp": 0, "px": 0}], true, 1)
 	me["id"] = 0
 	for f in fs:
 		_spawn_king(f)
@@ -135,7 +136,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 	Politica.ensure(self)
 	match hero["origin"]:
 		"veterano":
-			me()["regs"].append({"type": "spears", "men": 40, "xp": 1})
+			me()["regs"].append({"type": "spears", "men": 4, "xp": 2, "px": 0})
+			hero["tal"] = {"disciplina": 1}
 		"mercante":
 			gold += 400
 			food += 40
@@ -361,9 +363,9 @@ func _spawn_king(f: String) -> void:
 	var cul: String = DB.FACTIONS[f]["culture"]
 	var pool: Array = DB.CULTURES[cul]
 	var regs: Array = []
-	for k in 8:
+	for k in 9:
 		var u: String = pool[(k * 3 + 1) % pool.size()]
-		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * 1.2), "xp": 3})
+		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * 1.3), "xp": 3})
 	var p := _land_near(cap["x"], cap["y"], 8.0)
 	var king := _party("lord", f, DB.KINGS[f], p.x, p.y, regs, true, 3)
 	king["king"] = true
@@ -373,9 +375,9 @@ func _refill(t: Dictionary) -> void:
 	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["player"])["culture"]
 	var pool := {}
 	var castle: bool = t.get("kind", "town") == "castle"
-	for u in DB.CULTURES[cul]:
-		if rng.randf() < (0.5 if castle else 0.75):
-			pool[u] = int(DB.UNITS[u]["men"] * (0.6 if castle else 1.0))
+	for u in DB.RECRUITS[cul]["castle" if castle else "town"]:
+		if rng.randf() < (0.55 if castle else 0.85):
+			pool[u] = int(pool.get(u, 0)) + int(DB.UNITS[u]["men"] * rng.randf_range(0.4, 0.8) * (0.6 if castle else 1.0)) + 1
 	t["pool"] = pool
 
 # ---------------------------------------------------------------- parties
@@ -401,7 +403,7 @@ func _spawn_lord(f: String) -> void:
 	var cul: String = DB.FACTIONS[f]["culture"]
 	var pool: Array = DB.CULTURES[cul]
 	var regs: Array = []
-	var nr := int(rng.randi_range(4, 7) * float(DIFF_FX[diff]["lords"])) + mini(4, day() / 25)
+	var nr := int(rng.randi_range(3, 5) * float(DIFF_FX[diff]["lords"])) + mini(5, day() / 20)
 	for k in nr:
 		var u: String = pool[rng.randi_range(0, pool.size() - 1)]
 		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * rng.randf_range(0.7, 1.3)), "xp": rng.randi_range(0, 2)})
@@ -428,11 +430,11 @@ func _spawn_bandits() -> void:
 				far = false
 		if not far:
 			continue
-		var regs: Array = [{"type": "bandits", "men": rng.randi_range(25, 60), "xp": 0}]
+		var regs: Array = [{"type": "bandits", "men": rng.randi_range(5, 14), "xp": 0}]
 		if rng.randf() < 0.7:
-			regs.append({"type": "brigands", "men": rng.randi_range(10, 30), "xp": 0})
+			regs.append({"type": "brigands", "men": rng.randi_range(2, 7), "xp": 0})
 		if rng.randf() < 0.4:
-			regs.append({"type": "bandits", "men": rng.randi_range(20, 40), "xp": 1})
+			regs.append({"type": "bandits", "men": rng.randi_range(5, 10), "xp": 1})
 		var b := _party("bandit", "bandits", "Briganti", x, y, regs, false, 0)
 		b["goal"] = "roam"
 		return
@@ -681,6 +683,7 @@ func _new_day() -> void:
 	for r in m["regs"]:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]) * (1.0 - Eroe.fx(self, "wage")))
+	Truppe.day(self)
 	Cronache.new_day(self)
 	Mondo.new_day(self)
 	Regno.new_day(self)
@@ -805,18 +808,20 @@ func can_enter(t: Dictionary) -> bool:
 
 func recruit(town_id: int, type: String) -> String:
 	var t: Dictionary = towns[town_id]
-	var m := me()
 	if not t["pool"].has(type):
 		return "Nessuna recluta di questo tipo."
-	if m["regs"].size() >= max_regs():
-		return "Servono più punti in Comando per guidare altri reparti."
-	var n: int = t["pool"][type]
-	var cost := recruit_cost(town_id, type)
+	if Truppe.room(self) <= 0:
+		return "La compagnia è al completo: servono livelli e talenti di Condotta per guidare più uomini."
+	var n: int = mini(int(t["pool"][type]), Truppe.room(self))
+	var cost := int(DB.UNITS[type]["cost"] * n / 10.0 * (1.0 - 0.04 * Eroe.old_level(self, "carisma") - Eroe.fx(self, "recruit")))
 	if gold < cost:
 		return "Oro insufficiente."
 	gold -= cost
-	t["pool"].erase(type)
-	m["regs"].append({"type": type, "men": n, "xp": 1 if Cronache.has(self, "drill") else 0})
+	t["pool"][type] = int(t["pool"][type]) - n
+	if int(t["pool"][type]) <= 0:
+		t["pool"].erase(type)
+	Truppe.add(self, type, n, 1 if Cronache.has(self, "drill") else 0, int(Eroe.fx(self, "recruit_px")))
+	Truppe.normalize(self)
 	return ""
 
 func max_regs() -> int:
@@ -835,17 +840,13 @@ const TALENTS := {
 }
 
 func recruit_cost(town_id: int, type: String) -> int:
-	var n: int = towns[town_id]["pool"].get(type, 0)
+	var n: int = mini(int(towns[town_id]["pool"].get(type, 0)), maxi(1, Truppe.room(self)))
 	return int(DB.UNITS[type]["cost"] * n / 10.0 * (1.0 - 0.04 * Eroe.old_level(self, "carisma") - Eroe.fx(self, "recruit")))
 
 ## Top up the platoons that lost men (cost per man = unit cost / 10 * 1.2)
+## (the old squads had a full size; men are now recruited one by one: nothing to top up)
 func refit_cost() -> int:
-	var c := 0
-	for r in me()["regs"]:
-		var full: int = DB.unit(r["type"])["men"]
-		if r["men"] < full:
-			c += int((full - r["men"]) * DB.unit(r["type"])["cost"] / 10.0 * 1.2)
-	return c
+	return 0
 
 func refit() -> bool:
 	var c := refit_cost()
@@ -868,7 +869,8 @@ func contract_offer(town_id: int) -> Dictionary:
 		if wars.get(_wk(f, g), false):
 			enemies.append(g)
 	var pw := power(me())
-	return {"f": f, "days": 20, "pay": int(15 + pw / 400.0), "bounty": int(60 + pw / 150.0), "enemies": enemies}
+	var k := 1.0 + Eroe.fx(self, "contract")
+	return {"f": f, "days": 20, "pay": int((8 + pw / 120.0) * k), "bounty": int((50 + pw / 50.0) * k), "enemies": enemies}
 
 func sign_contract(town_id: int) -> void:
 	var o := contract_offer(town_id)
@@ -895,6 +897,11 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	mods["ranged"] = float(mods["ranged"]) * (1.0 + Eroe.fx(self, "ranged"))
 	mods["morale"] = float(mods["morale"]) + Eroe.fx(self, "morale") + (morale - 50.0) / 5.0
 	mods["cry"] = maxf(0.3, 1.0 - Eroe.fx(self, "cry"))
+	mods["xp"] = int(mods.get("xp", 0)) + int(Eroe.fx(self, "xp"))
+	mods["inf_def"] = Eroe.fx(self, "inf_def")
+	# the captain grows with his level: a small company feels it
+	cap["hp"] = float(cap["hp"]) + 4.0 * int(hero.get("lvl", 1))
+	cap["atk"] = float(cap.get("atk", 0.0)) + 0.15 * int(hero.get("lvl", 1))
 	# lords close by join in: friends at your side, the enemy's friends at his
 	var allies_regs: Array = []
 	var enemy_regs: Array = e["regs"].duplicate()
@@ -917,9 +924,9 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 			for r in o["regs"]:
 				enemy_regs.append(r)
 	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"],
-		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs},
+		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
 			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
-		"mods": [mods, {}], "enemy_id": pid, "helpers": helpers}
+		"mods": [mods, {"morale": -Eroe.fx(self, "enemy_morale")}], "enemy_id": pid, "helpers": helpers}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
@@ -992,10 +999,9 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 	var won: bool = res["winner"] == 0
 	var rep_txt := ""
 	var rep_a: Array = []
+	Truppe.battle(self, power(e) if not e.is_empty() else 200.0, won)
+	Truppe.normalize(self)
 	if won:
-		for r in m["regs"]:
-			if r["men"] > 0:
-				r["xp"] = mini(int(r["xp"]) + 1, 6)
 		var loot := int(power(e) / 60.0) + 40 if not e.is_empty() else 50
 		if not e.is_empty():
 			loot += int(DB.army_power(e["regs"]) / 80.0)
@@ -1070,7 +1076,7 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 	parties = parties.filter(func(p): return p["kind"] != "garrison")
 	m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 	if m["regs"].is_empty():
-		m["regs"] = [{"type": "militia", "men": 12, "xp": 0}]
+		m["regs"] = [{"type": "recruit", "men": 6, "xp": 0, "px": 0}]
 		_note("Pochi superstiti si raccolgono attorno a te.")
 	if not e.is_empty():
 		e["regs"] = e["regs"].filter(func(r): return r["men"] >= 3)
@@ -1086,7 +1092,7 @@ func flee(pid: int) -> String:
 	var m := me()
 	_bleed(m, 0.08)
 	if m["regs"].is_empty():
-		m["regs"] = [{"type": "militia", "men": 10, "xp": 0}]
+		m["regs"] = [{"type": "recruit", "men": 5, "xp": 0, "px": 0}]
 	var e := party_by_id(pid)
 	var q := _land_near(m["x"], m["y"], 18.0)
 	if not e.is_empty():

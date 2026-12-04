@@ -372,10 +372,19 @@ func shots(dir: String) -> void:
 	Armeria.add(cc, "cotta")
 	Armeria.add(cc, "arco_caccia")
 	cc.hero["sk"]["comando"] = 95
+	cc.hero["lvl"] = 6
+	Capitano.take(cc, "compagnia")
+	Capitano.take(cc, "alba")
+	Capitano.take(cc, "terreno")
+	for r in cc.me()["regs"]:
+		r["px"] = 200
 	for tab in ["personaggio", "inventario", "truppe", "clan", "regno", "enciclopedia"]:
 		Game.screen.open_book(tab, "", 0 if tab == "inventario" else -1)
 		await tree.create_timer(0.4).timeout
 		await snap.call("book_" + tab)
+	Game.screen.open_book("truppe", "albero", -1)
+	await tree.create_timer(0.4).timeout
+	await snap.call("book_albero")
 	Game.screen.close_book()
 	var ws = Game.screen
 	ws._open_town(0, "notabili")

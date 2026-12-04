@@ -178,10 +178,16 @@ func _promotable() -> int:
 
 # ================================================================ character
 func _personaggio(body: Control) -> void:
+	if sub != "abilita":
+		_talenti(body)
+		return
 	var cols := _columns(body, [400, 0])
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
 	var h := c.hero
+	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Abilità"]], "abilita", func(k):
+		sub = k
+		_refresh())
 	left.add_child(UI.label(str(h["name"]), 30, UI.BRASS))
 	left.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]) + "  ·  " + L.t(str(h.get("origin", "")).capitalize()), 19, UI.MUTED))
 	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 10))
@@ -200,30 +206,6 @@ func _personaggio(body: Control) -> void:
 	left.add_child(UI.section(L.t(Eroe.SKILL_NAME[sk])))
 	left.add_child(UI.wrap(L.t(Eroe.SKILL_DESC[sk]), 16, UI.PARCH))
 	left.add_child(UI.label(L.t("Livello %d  ·  limite di apprendimento %d  ·  ritmo x%.1f") % [Eroe.sk(c, sk), Eroe.limit(c, sk), Eroe.rate(c, sk)], 15, UI.MUTED))
-	for t in Eroe.TIERS.size():
-		var tier: int = t
-		var chosen := int(h["perks"].get("%s|%d" % [sk, t], -1))
-		left.add_child(UI.label(L.t("Talento a %d") % Eroe.TIERS[t], 16, UI.BRASS if Eroe.sk(c, sk) >= Eroe.TIERS[t] else UI.MUTED))
-		var ph := UI.hbox(6)
-		for which in 2:
-			var wh: int = which
-			var pk: Array = Eroe.PERKS[sk][t][which]
-			var b := UI.button(L.t(pk[0]) + "\n" + L.t(pk[1]), func():
-				if Eroe.pick_perk(c, sk, tier, wh):
-					Sfx.play("horn", 0.6)
-				_refresh(), 0, 74)
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.add_theme_font_size_override("font_size", 14)
-			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			b.disabled = not Eroe.perk_open(c, sk, t)
-			if chosen == which:
-				b.disabled = false
-				b.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.8), UI.BRASS, 1, 8))
-				b.add_theme_color_override("font_color", UI.INK)
-			elif chosen >= 0:
-				b.modulate = Color(1, 1, 1, 0.4)
-			ph.add_child(b)
-		left.add_child(ph)
 	# attributes and skills
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -258,12 +240,6 @@ func _personaggio(body: Control) -> void:
 			nb.add_theme_font_size_override("font_size", 16)
 			if sn == sel_skill:
 				nb.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 8))
-			var open := 0
-			for t in Eroe.TIERS.size():
-				if Eroe.perk_open(c, s, t):
-					open += 1
-			if open > 0:
-				nb.text += "  !"
 			row.add_child(nb)
 			var bv := UI.vbox(2)
 			bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -279,6 +255,80 @@ func _personaggio(body: Control) -> void:
 					Eroe.add_focus(c, sn)
 					_refresh(), 38))
 			v.add_child(row)
+
+## the four branches of talents, one column each; a level buys one point
+func _talenti(body: Control) -> void:
+	var cols := _columns(body, [300, 0, 0, 0, 0])
+	var left: VBoxContainer = cols[0]
+	var h := c.hero
+	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Abilità"]], "talenti", func(k):
+		sub = k
+		_refresh())
+	var top := UI.hbox(10)
+	top.add_child(UI.medal("portrait", 64, UI.BRASS, Color(0.17, 0.22, 0.26)))
+	var tv := UI.vbox(0)
+	tv.add_child(UI.title(str(h["name"]), 22, UI.BRASS))
+	tv.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]), 16, UI.MUTED))
+	top.add_child(tv)
+	left.add_child(top)
+	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 8))
+	left.add_child(UI.label(L.t("Esperienza %d / %d") % [int(h["xp"]), c.xp_next()], 14, UI.MUTED))
+	var pts := Capitano.points(c)
+	left.add_child(UI.ichip("star", L.t("Punti talento: %d") % pts, UI.BRASS if pts > 0 else UI.MUTED))
+	left.add_child(UI.wrap(L.t("Ogni livello porta un punto. Una riga si apre con i punti già spesi nello stesso ramo (3, 6 e 10 per l'ultima). Si sale di livello vincendo battaglie, compiendo incarichi e facendo crescere le abilità."), 14, UI.MUTED))
+	left.add_child(UI.section(L.t("Cosa vale adesso")))
+	var lines := [["men", "Uomini al seguito: %d" % Truppe.cap(c)], ["train", "Addestramento al giorno: +%d a testa" % int(Eroe.fx(c, "train"))],
+		["tier", "Gradi aperti: fino al %d" % (5 if Eroe.fx(c, "tier5") > 0 else (4 if Eroe.fx(c, "tier4") > 0 else 3))]]
+	for ln in lines:
+		left.add_child(UI.label(L.t(ln[1]), 15, UI.PARCH))
+	for bi in Capitano.BRANCHES.size():
+		var br: String = Capitano.BRANCHES[bi]
+		var col: VBoxContainer = cols[bi + 1]
+		var bh := UI.hbox(8)
+		bh.add_child(UI.medal(Capitano.BRANCH_ICON[br], 44))
+		var bv := UI.vbox(0)
+		bv.add_child(UI.title(L.t(Capitano.BRANCH_NAME[br]), 16, UI.BRASS))
+		bv.add_child(UI.label(L.t("%d punti") % Capitano.spent(c, br), 13, UI.MUTED))
+		bh.add_child(bv)
+		col.add_child(bh)
+		col.add_child(UI.wrap(L.t(Capitano.BRANCH_DESC[br]), 13, UI.MUTED))
+		var rows := Capitano.rows(br)
+		for ri in rows.size():
+			var open := Capitano.row_open(c, br, ri)
+			if ri > 0:
+				col.add_child(UI.label(L.t("dopo %d punti") % Capitano.ROW_AT[ri], 12, UI.BRASS if open else UI.MUTED))
+			for id in rows[ri]:
+				var tid: String = id
+				var d: Array = Capitano.TAL[tid]
+				var rk := Capitano.rank(c, tid)
+				var b := Button.new()
+				b.focus_mode = Control.FOCUS_NONE
+				b.custom_minimum_size = Vector2(0, 76)
+				var st := "active" if rk > 0 else ("hover" if Capitano.can_take(c, tid) else "disabled")
+				b.add_theme_stylebox_override("normal", Ornate.card(st, 6))
+				b.add_theme_stylebox_override("hover", Ornate.card("hover", 6))
+				b.add_theme_stylebox_override("pressed", Ornate.card("pressed", 6))
+				b.add_theme_stylebox_override("disabled", Ornate.card(st, 6))
+				b.disabled = not Capitano.can_take(c, tid)
+				b.pressed.connect(func():
+					if Capitano.take(c, tid):
+						Sfx.play("horn", 0.6)
+					_refresh())
+				UI.juice(b)
+				var inner := UI.vbox(0)
+				inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				inner.offset_left = 10; inner.offset_right = -8; inner.offset_top = 6; inner.offset_bottom = -4
+				inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				var nl := UI.label("%s  %d/%d" % [L.t(d[2]), rk, int(d[4])], 15, UI.BRASS.lightened(0.35) if rk > 0 else (UI.PARCH if open else UI.MUTED))
+				if UI.BOLD:
+					nl.add_theme_font_override("font", UI.BOLD)
+				nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				inner.add_child(nl)
+				var dl := UI.wrap(L.t(d[3]), 12, UI.MUTED)
+				dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				inner.add_child(dl)
+				b.add_child(inner)
+				col.add_child(b)
 
 # ================================================================ inventory
 func _inventario(body: Control) -> void:
@@ -445,56 +495,89 @@ func _selectable(row: Control, id: String) -> void:
 
 # ================================================================ troops
 func _truppe(body: Control) -> void:
-	var cols := _columns(body, [0, 420])
+	Truppe.normalize(c)
+	if sub == "albero":
+		_albero(body)
+		return
+	var cols := _columns(body, [0, 400])
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
 	var m := c.me()
-	left.add_child(UI.label(L.t("Reparti  %d / %d") % [m["regs"].size(), c.max_regs()], 22, UI.BRASS))
+	_sub_tabs(left, [["", "La compagnia"], ["albero", "Albero delle truppe"]], sub, func(k):
+		sub = k
+		_refresh())
+	var head := UI.hbox(10)
+	head.add_child(UI.title(L.t("Uomini %d / %d") % [Truppe.men(c), Truppe.cap(c)], 22, UI.BRASS))
+	var capb := UI.bar(Truppe.men(c), Truppe.cap(c), UI.BRASS, 8)
+	capb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	capb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(capb)
+	left.add_child(head)
+	left.add_child(UI.label(L.t("Livello del capitano, talenti di Condotta e rango del clan portano più uomini."), 13, UI.MUTED))
 	for k in m["regs"].size():
 		var r: Dictionary = m["regs"][k]
 		var idx: int = k
-		var u := DB.unit(r["type"])
-		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		var t: String = r["type"]
+		var u := DB.unit(t)
+		var card := UI.card(10)
 		left.add_child(card)
 		var v := UI.vbox(4)
 		card.add_child(v)
 		var hh := UI.hbox(10)
-		var g := Glyph.new()
-		g.kind = Glyph.for_unit(r["type"])
-		g.custom_minimum_size = Vector2(38, 38)
-		hh.add_child(g)
-		var tv := UI.vbox(2)
+		hh.add_child(UI.medal(Glyph.for_unit(t), 46))
+		var tv := UI.vbox(1)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var stars := ""
-		for s in int(u.get("tier", 1)):
-			stars += "*"
-		tv.add_child(UI.label("%s  %s" % [L.unit_name(r["type"]), stars], 20))
-		tv.add_child(UI.label(L.t("%d / %d uomini  ·  paga %d al giorno  ·  vita %d  att %d  dif %d  danno %d") % [int(r["men"]), int(u["men"]), int(ceil(u["upkeep"] * float(r["men"]) / 10.0)), int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"])], 14, UI.MUTED))
-		var xb := UI.bar(int(r["xp"]), Mondo.XP_TO_PROMOTE, UI.GREEN, 6)
-		tv.add_child(xb)
+		var nh := UI.hbox(6)
+		nh.add_child(UI.label("%s  ×%d" % [L.unit_name(t), int(r["men"])], 20))
+		for st in Truppe.tier(t):
+			var sg := Glyph.new()
+			sg.kind = "star"
+			sg.custom_minimum_size = Vector2(16, 16)
+			sg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			nh.add_child(sg)
+		tv.add_child(nh)
+		tv.add_child(UI.label(L.t("%s  ·  paga %d al giorno  ·  vita %d  att %d  dif %d  danno %d  ·  esperienza %d") % [L.t(Truppe.ROLE[Truppe.role(t)]), int(ceil(u["upkeep"] * float(r["men"]) / 10.0)), int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"]), int(r["xp"])], 13, UI.MUTED))
+		if Truppe.TREE.has(t):
+			var nd := Truppe.need(c, t)
+			var rd := Truppe.ready(c, r)
+			var pr := UI.hbox(6)
+			var pb := UI.bar(int(r.get("px", 0)) % nd if rd < int(r["men"]) else nd, nd, UI.GREEN, 6)
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			pr.add_child(pb)
+			pr.add_child(UI.label(L.t("pronti: %d") % rd, 14, UI.GREEN.lightened(0.3) if rd > 0 else UI.MUTED))
+			tv.add_child(pr)
 		hh.add_child(tv)
-		var db := UI.button(L.t("Congeda"), func():
+		var db := UI.icon_button("x", func():
 			c.dismiss(idx)
-			_refresh(), 110, 42)
-		db.add_theme_font_size_override("font_size", 16)
+			_refresh(), 40, L.t("Congeda"))
 		hh.add_child(db)
 		v.add_child(hh)
-		if Mondo.UPGRADE.has(r["type"]):
+		if Truppe.TREE.has(t):
 			var uh := UI.hbox(6)
-			for to in Mondo.UPGRADE[r["type"]]:
+			var rd2 := Truppe.ready(c, r)
+			for to in Truppe.TREE[t]:
 				var tt: String = to
-				var pc := Mondo.promote_cost(r, to)
-				var ub := UI.button(L.t("Promuovi a %s  (%d)") % [L.unit_name(to), pc], func():
-					_say(Mondo.promote(c, idx, tt))
-					_refresh(), 0, 40)
+				var open := Truppe.unlocked(c, tt)
+				var each := Truppe.cost_each(c, t, tt)
+				var label := L.t("%s  ×%d  ·  %d") % [L.unit_name(tt), rd2, each * rd2] if open else L.t("%s  ·  bloccato") % L.unit_name(tt)
+				var ub := UI.with_icon(UI.button(label, func():
+					_say(Truppe.promote(c, t, tt, 999))
+					_refresh(), 0, 42), Glyph.for_unit(tt), 24)
 				ub.add_theme_font_size_override("font_size", 15)
-				ub.disabled = not Mondo.can_promote(r) or c.gold < pc
+				ub.disabled = not open or rd2 <= 0 or c.gold < each * maxi(1, rd2)
+				ub.tooltip_text = "" if open else L.t(Truppe.lock_reason(tt))
+				ub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				uh.add_child(ub)
-			if not Mondo.can_promote(r):
-				uh.add_child(UI.label(L.t("serve esperienza"), 14, UI.MUTED))
 			v.add_child(uh)
 	# summary
 	right.add_child(UI.label(L.t("La compagnia"), 22, UI.BRASS))
+	var roles := HFlowContainer.new()
+	roles.add_theme_constant_override("h_separation", 6)
+	for rr in Truppe.by_role(c):
+		roles.add_child(UI.ichip({"Fanteria": "spear", "Tiratori": "bow", "Cavalleria": "horse"}[rr[0]], "%s %d" % [L.t(rr[0]), int(rr[1])], UI.PARCH))
+	right.add_child(roles)
+	right.add_child(UI.label(L.t("In battaglia ogni gruppo combatte come un blocco solo."), 13, UI.MUTED))
 	var wages := 0
 	for row in Politica.accounts(c):
 		if str(row[0]).begins_with("Paga"):
@@ -546,6 +629,55 @@ func _truppe(body: Control) -> void:
 			ws.say(L.t("I prigionieri tornano a casa e raccontano di voi."))
 			_refresh(), 0, 46))
 		right.add_child(UI.label(L.t("I riscatti si vendono nelle taverne delle città."), 14, UI.MUTED))
+
+## the tree: five grades, what each type becomes, which grades the captain has opened
+func _albero(body: Control) -> void:
+	var cols := _columns(body, [0, 0, 0, 0, 0])
+	for g in 5:
+		var col: VBoxContainer = cols[g]
+		col.add_child(_tab_title(g))
+		_sub_tabs_once(col, g)
+		for t in DB.UNITS:
+			if Truppe.tier(t) != g + 1 or t in ["guard", "bandits", "brigands"]:
+				continue
+			var u := DB.unit(t)
+			var open := Truppe.unlocked(c, t)
+			var card := UI.card(8)
+			col.add_child(card)
+			var v := UI.vbox(2)
+			card.add_child(v)
+			var hh := UI.hbox(8)
+			var md := UI.medal(Glyph.for_unit(t), 40)
+			if not open:
+				md.modulate = Color(1, 1, 1, 0.45)
+			hh.add_child(md)
+			var nv := UI.vbox(0)
+			nv.add_child(UI.label(L.unit_name(t), 17, UI.PARCH if open else UI.MUTED))
+			nv.add_child(UI.label(L.t(Truppe.ROLE[Truppe.role(t)]), 12, UI.MUTED))
+			hh.add_child(nv)
+			v.add_child(hh)
+			v.add_child(UI.label(L.t("vita %d  att %d  dif %d  danno %d") % [int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"])], 12, UI.MUTED))
+			if Truppe.TREE.has(t):
+				var nx: Array = []
+				for to in Truppe.TREE[t]:
+					nx.append(L.unit_name(to))
+				v.add_child(UI.label(L.t("diventa: ") + ", ".join(nx), 13, UI.BRASS))
+			if not open:
+				v.add_child(UI.wrap(L.t(Truppe.lock_reason(t)), 12, UI.RED.lightened(0.3)))
+
+func _tab_title(g: int) -> Control:
+	var need := ""
+	if Truppe.NEED.has(g + 1):
+		need = L.t("  ·  %d punti per salire") % Truppe.NEED[g + 1]
+	var l := UI.title(L.t("Grado %d") % (g + 1), 20, UI.BRASS)
+	l.tooltip_text = need
+	return l
+
+func _sub_tabs_once(col: VBoxContainer, g: int) -> void:
+	if g == 0:
+		_sub_tabs(col, [["", "Compagnia"], ["albero", "Albero"]], sub, func(k):
+			sub = k
+			_refresh())
 
 # ================================================================ quests and diary
 func _missioni(body: Control) -> void:

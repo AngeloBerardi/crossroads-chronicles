@@ -247,10 +247,7 @@ func _dock() -> void:
 ## badges on the dock: perks to spend, men to promote, quests, trade orders
 func dock_badges() -> void:
 	var perks := Eroe.open_perks(c) + int(c.hero.get("fp", 0)) + int(c.hero.get("ap", 0))
-	var promo := 0
-	for r in c.me()["regs"]:
-		if Mondo.can_promote(r):
-			promo += 1
+	var promo := Truppe.waiting(c)
 	var want := {"personaggio": perks, "truppe": promo, "missioni": c.quests.size(), "mercante": Commercio.taken_orders(c).size()}
 	for k in dock_medals:
 		var md: Medal = dock_medals[k]

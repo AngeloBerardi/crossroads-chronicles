@@ -78,7 +78,7 @@ static func spawn_caravan(c: Campaign) -> void:
 	# the goods leave the home market
 	if a.has("stock"):
 		a["stock"][g] = maxf(0.0, float(a["stock"].get(g, 0.0)) - 10.0)
-	var cv := c._party("caravan", f, "Carovana", a["x"] + 3.0, a["y"] + 3.0, [{"type": "spears", "men": c.rng.randi_range(15, 30), "xp": 1}, {"type": "lightcav", "men": 8, "xp": 0}], false, 0)
+	var cv := c._party("caravan", f, "Carovana", a["x"] + 3.0, a["y"] + 3.0, [{"type": "spears", "men": c.rng.randi_range(5, 10), "xp": 1}, {"type": "lightcav", "men": 3, "xp": 0}], false, 0)
 	cv["goal"] = "trade"
 	cv["goal_id"] = int(b["id"])
 	cv["good"] = g
@@ -92,7 +92,7 @@ static func spawn_villagers(c: Campaign) -> void:
 	var s: Dictionary = vill[c.rng.randi_range(0, vill.size() - 1)]
 	var best: Dictionary = c.towns[int(s.get("town", 0))]
 	var f: String = best["f"] if best["f"] != "player" else "player"
-	var vp := c._party("villagers", f, "Contadini", s["x"], s["y"], [{"type": "militia", "men": c.rng.randi_range(10, 20), "xp": 0}], false, 0)
+	var vp := c._party("villagers", f, "Contadini", s["x"], s["y"], [{"type": "recruit", "men": c.rng.randi_range(4, 9), "xp": 0}], false, 0)
 	vp["goal"] = "market"
 	vp["goal_id"] = int(best["id"])
 	vp["good"] = "grano"
@@ -309,9 +309,9 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 				return {"say": "Pietà! Ci arrendiamo, ci arrendiamo!", "end": true}
 			return {"say": "Siete in troppo pochi per fare la voce grossa!", "battle": true}
 		"arruola":
-			if ratio >= 1.5 and c.me()["regs"].size() < c.max_regs():
+			if ratio >= 1.5 and Truppe.room(c) > 0:
 				var n := c.men(p)
-				c.me()["regs"].append({"type": "bandits", "men": n, "xp": 0})
+				Truppe.add(c, "bandits", n)
 				p["gone"] = true
 				return {"say": "Paga sicura e bottino? Ci stiamo, capitano!", "end": true}
 			return {"say": "Seguire voi? Ci guadagniamo di più con le nostre mani.", "battle": true}
@@ -388,17 +388,18 @@ static func sell_prisoners(c: Campaign) -> int:
 static func recruit_prisoners(c: Campaign) -> String:
 	if c.prisoners.is_empty():
 		return "Non avete prigionieri."
-	if c.me()["regs"].size() >= c.max_regs():
-		return "Servono più punti in Comando per guidare altri reparti."
+	if Truppe.room(c) <= 0:
+		return "La compagnia è al completo."
 	var best := ""
 	for k in c.prisoners:
 		if best == "" or int(c.prisoners[k]) > int(c.prisoners[best]):
 			best = k
 	var n := int(int(c.prisoners[best]) * minf(1.0, 0.5 + 0.08 * Eroe.old_level(c, "carisma") + Eroe.fx(c, "turn")))
 	c.prisoners.erase(best)
-	if n < 3:
+	if n < 1:
 		return "Nessuno di loro vuole servirvi."
-	c.me()["regs"].append({"type": best if best != "guard" else "swords", "men": n, "xp": 0})
+	Truppe.add(c, best if best != "guard" else "swords", n)
+	Truppe.normalize(c)
 	return ""
 
 # ---------------------------------------------------------------- promotions
@@ -449,14 +450,14 @@ static func accept(c: Campaign, q: Dictionary) -> void:
 		"briganti":
 			var t: Dictionary = c.towns[int(q["town"])]
 			var p := c._land_near(t["x"], t["y"], 30.0)
-			var b := c._party("bandit", "bandits", "Briganti", p.x, p.y, [{"type": "bandits", "men": 50, "xp": 1}, {"type": "brigands", "men": 25, "xp": 1}], false, 1)
+			var b := c._party("bandit", "bandits", "Briganti", p.x, p.y, [{"type": "bandits", "men": 14, "xp": 1}, {"type": "brigands", "men": 7, "xp": 1}], false, 1)
 			b["goal"] = "roam"
 			b["quest"] = true
 			q["target"] = int(b["id"])
 		"scorta":
 			var t: Dictionary = c.towns[int(q["town"])]
 			var d: Dictionary = c.towns[int(q["dest"])]
-			var cv := c._party("caravan", t["f"], "Convoglio", t["x"] + 3.0, t["y"] + 3.0, [{"type": "militia", "men": 12, "xp": 0}], false, 0)
+			var cv := c._party("caravan", t["f"], "Convoglio", t["x"] + 3.0, t["y"] + 3.0, [{"type": "militia", "men": 5, "xp": 0}], false, 0)
 			cv["goal"] = "trade"
 			cv["goal_id"] = int(d["id"])
 			cv["good"] = "vino"

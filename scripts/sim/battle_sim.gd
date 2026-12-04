@@ -103,34 +103,62 @@ func setup(cfg: Dictionary) -> void:
 		for r in a["regs"]:
 			total += int(r["men"])
 		var ratio := maxf(1.0, float(total) / maxf(20.0, maxps))
-		# troops of the same type join into one platoon (the army list keeps its own entries)
+		# troops gather by kind into a few blocks: infantry, shooters, horse (the army list keeps
+		# its own entries; losses are shared back). A block too big for one formation splits.
 		var order: Array = []
 		var groups := {}
 		var idx := 0
+		var split := maxi(40, int(a.get("block_men", 120)))
 		for r in a["regs"]:
 			var t := str(r["type"])
-			if not groups.has(t):
-				groups[t] = {"men": 0, "xpw": 0.0, "src": []}
-				order.append(t)
-			var g: Dictionary = groups[t]
+			var key := str(DB.unit(t)["kind"]) if a.get("cluster", true) else t
+			var part := 0
+			while groups.has(key + str(part)) and int(groups[key + str(part)]["men"]) + int(r["men"]) > split and int(groups[key + str(part)]["men"]) > 0:
+				part += 1
+			key += str(part)
+			if not groups.has(key):
+				groups[key] = {"men": 0, "xpw": 0.0, "src": [], "mix": {}}
+				order.append(key)
+			var g: Dictionary = groups[key]
 			g["men"] = int(g["men"]) + int(r["men"])
 			g["xpw"] = float(g["xpw"]) + float(r.get("xp", 0)) * int(r["men"])
 			g["src"].append([idx, int(r["men"])])
+			g["mix"][t] = int(g["mix"].get(t, 0)) + int(r["men"])
 			idx += 1
-		for t in order:
-			var g: Dictionary = groups[t]
-			var reg := _add_reg(side, t, int(g["men"]), ratio, -10 - order.find(t), int(round(float(g["xpw"]) / maxf(1.0, float(g["men"])))))
+		for key in order:
+			var g: Dictionary = groups[key]
+			if int(g["men"]) <= 0:
+				continue
+			var main := ""
+			for t in g["mix"]:
+				if main == "" or int(g["mix"][t]) > int(g["mix"][main]):
+					main = t
+			var reg := _add_reg(side, main, int(g["men"]), ratio, -10 - order.find(key), int(round(float(g["xpw"]) / maxf(1.0, float(g["men"])))), g["mix"])
 			reg.sources = g["src"]
 		if a.get("captain", false):
 			var guard_id := -1
 			if a.get("guard", true):
-				guard_id = _add_reg(side, "guard", 10, 1.0, -2, 2).id
+				guard_id = _add_reg(side, "guard", int(a.get("guard_men", 4)), 1.0, -2, 2).id
 			var cap := _add_reg(side, "captain", 1, 1.0, -1, 3)
 			cap.captain = true
 			cap.guard_of = guard_id
 			captain_reg[side] = cap.id
+		# allied lords' men gather by kind as well
+		var amix := {}
 		for al in a.get("allies", []):
-			var r2 := _add_reg(side, str(al["type"]), int(al["men"]), ratio, -1, int(al.get("xp", 0)))
+			var kk := str(DB.unit(str(al["type"]))["kind"])
+			if not amix.has(kk):
+				amix[kk] = {}
+			amix[kk][str(al["type"])] = int(amix[kk].get(str(al["type"]), 0)) + int(al["men"])
+		for kk in amix:
+			var mx: Dictionary = amix[kk]
+			var tot := 0
+			var main := ""
+			for t in mx:
+				tot += int(mx[t])
+				if main == "" or int(mx[t]) > int(mx[main]):
+					main = t
+			var r2 := _add_reg(side, main, tot, ratio, -1, 1, mx)
 			r2.ally = true
 		var lvl := int(a.get("ai", -1))
 		if lvl >= 0:
@@ -150,13 +178,20 @@ func setup(cfg: Dictionary) -> void:
 		auto_deploy(side)
 		power0[side] = side_power(side)
 
-func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp: int) -> Regiment:
+func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp: int, mix := {}) -> Regiment:
 	var r := Regiment.new()
 	r.id = regs.size()
 	r.side = side
 	r.type = type
 	r.u = DB.unit(type)
+	if mix.size() > 1:
+		r.u = mixed_unit(mix)
+		r.mix = mix
 	var md: Dictionary = mods[side] if side < mods.size() else {}
+	if r.u["kind"] == "foot" and float(md.get("inf_def", 0.0)) > 0.0 and type != "captain":
+		r.u = r.u.duplicate()
+		r.u["def"] = float(r.u["def"]) + float(md["inf_def"])
+		r.u["armor"] = float(r.u["armor"]) + float(md["inf_def"])
 	if type == "captain" and md.has("cap"):
 		r.u = r.u.duplicate()
 		for k in md["cap"]:
@@ -189,6 +224,34 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 		r.members.append(i)
 	regs.append(r)
 	return r
+
+## a block of several types: every number is the average weighted by the men; the look and the
+## kind come from the largest share
+static func mixed_unit(mix: Dictionary) -> Dictionary:
+	var tot := 0
+	var main := ""
+	for t in mix:
+		tot += int(mix[t])
+		if main == "" or int(mix[t]) > int(mix[main]):
+			main = t
+	var out: Dictionary = DB.unit(main).duplicate()
+	for k in out:
+		if out[k] is String:
+			continue
+		var v := 0.0
+		var w := 0
+		for t in mix:
+			var ut := DB.unit(t)
+			if ut.has(k):
+				v += float(ut[k]) * int(mix[t])
+				w += int(mix[t])
+		if w > 0:
+			out[k] = v / float(w)
+	if out.has("ammo"):
+		out["ammo"] = int(round(float(out["ammo"])))
+	if out.has("reload"):
+		out["reload"] = int(round(float(out["reload"])))
+	return out
 
 # ---------------------------------------------------------------- deployment
 func deploy_zone(side: int) -> Rect2:
