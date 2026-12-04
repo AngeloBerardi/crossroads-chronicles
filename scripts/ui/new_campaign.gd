@@ -25,7 +25,7 @@ func _ready() -> void:
 	bg.color = UI.WOOD.darkened(0.35)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	var sc := ScrollContainer.new()
+	var sc := Pager.new()
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)

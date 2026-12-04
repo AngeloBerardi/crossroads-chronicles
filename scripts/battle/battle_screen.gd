@@ -639,7 +639,9 @@ func _start() -> void:
 
 func _toggle_pause() -> void:
 	paused = not paused
-	(pause_btn.get_child(0) as Glyph).kind = "play" if paused else "pause"
+	var pg = pause_btn.get_child(0)
+	if pg is Glyph or pg is Medal:
+		pg.kind = "play" if paused else "pause"
 
 func _cycle_speed() -> void:
 	speed = 2.0 if speed == 1.0 else (4.0 if speed == 2.0 else 1.0)

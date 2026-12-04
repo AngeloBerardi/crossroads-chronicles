@@ -62,7 +62,7 @@ func _ready() -> void:
 	lang.add_child(UI.button("Italiano", func(): _lang("it"), 140, 48))
 	lang.add_child(UI.button("English", func(): _lang("en"), 140, 48))
 	v.add_child(lang)
-	var sc := ScrollContainer.new()
+	var sc := Pager.new()
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)

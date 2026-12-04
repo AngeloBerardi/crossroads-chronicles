@@ -17,7 +17,7 @@ func _draw() -> void:
 	var w := size.x
 	var hgt := size.y
 	var cen := Vector2(w * 0.5, hgt - 6.0)
-	var R := minf(w * 0.3, hgt - 12.0)
+	var R := minf(w * 0.26, hgt - 24.0)
 	var hour := fmod(c.hours, 24.0)
 	var day_k := clampf((hour - 5.0) / 15.0, 0.0, 1.0)            # 5:00 .. 20:00
 	var night := hour < 5.0 or hour > 20.0
@@ -27,6 +27,11 @@ func _draw() -> void:
 	var sky_night := Color(0.08, 0.1, 0.22)
 	var dusk := 1.0 - minf(absf(hour - 6.0), absf(hour - 19.5)) / 2.0
 	var sky := sky_night if night else sky_day.lerp(sky_dusk, clampf(dusk, 0.0, 1.0))
+	# the clockwork behind: two small gears and a toothed brass ring, turning with the hours
+	var rot := c.hours * 0.08
+	_gear(cen + Vector2(-R - 30.0, -26.0), 13.0, 18.0, 10, -rot * 1.8)
+	_gear(cen + Vector2(R + 30.0, -26.0), 13.0, 18.0, 10, rot * 1.8)
+	_gear(cen, R + 8.0, R + 15.0, 36, rot, true)
 	var pts := PackedVector2Array()
 	var cols := PackedColorArray()
 	pts.append(cen)
@@ -100,3 +105,30 @@ func _caption(at: Vector2, text: String, f: Font) -> void:
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	draw_string_outline(f, at - Vector2(tw * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
 	draw_string(f, at - Vector2(tw * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UI.MUTED)
+
+## a brass gear (half of it when it sits behind the dial)
+func _gear(at: Vector2, r_in: float, r_out: float, teeth: int, rot: float, half := false) -> void:
+	var pts := PackedVector2Array()
+	var n := teeth * 4
+	var a0 := PI if half else 0.0
+	var span := PI if half else TAU
+	if half:
+		pts.append(at)
+	for k in n + (1 if half else 0):
+		var t := float(k) / float(n)
+		var a := a0 + span * t
+		var tooth := (k % 4) < 2
+		var rr := r_out if tooth else r_in
+		pts.append(at + Vector2(cos(a + rot * (0.0 if half else 1.0)), sin(a + rot * (0.0 if half else 1.0))) * rr)
+	draw_colored_polygon(pts, Color(0.12, 0.08, 0.04))
+	var inner := PackedVector2Array()
+	for p in pts:
+		inner.append(at + (p - at) * 0.93)
+	draw_colored_polygon(inner, UI.BRASS_D.lightened(0.1))
+	if not half:
+		draw_circle(at, r_in * 0.75, UI.BRASS_D.darkened(0.2))
+		draw_circle(at, r_in * 0.3, Color(0.12, 0.08, 0.04))
+		for k in 4:
+			var a := rot + k * PI * 0.5
+			draw_line(at + Vector2(cos(a), sin(a)) * r_in * 0.3, at + Vector2(cos(a), sin(a)) * r_in * 0.75, Color(0.12, 0.08, 0.04), 2.0, true)
+	draw_arc(at, r_out - 1.0, PI * 1.15 if not half else PI * 1.1, PI * 1.6 if not half else PI * 1.9, 20, UI.BRASS.lightened(0.4), 1.4, true)

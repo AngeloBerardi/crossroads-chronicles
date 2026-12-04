@@ -45,7 +45,7 @@ func _ready() -> void:
 	for side in 2:
 		var p := UI.panel()
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var sc := ScrollContainer.new()
+		var sc := Pager.new()
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		p.add_child(sc)
 		var v := UI.vbox(4)

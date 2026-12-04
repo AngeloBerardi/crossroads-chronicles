@@ -8,8 +8,8 @@ extends Control
 
 const SEASON_ICON := {"Primavera": "spring", "Estate": "summer", "Autunno": "autumn", "Inverno": "winter"}
 const WEATHER_ICON := {"Sereno": "sun", "Nuvoloso": "cloud", "Pioggia": "rain", "Nebbia": "fog", "Neve": "snow"}
-const DOCK := [["person", "Personaggio", "personaggio"], ["bag", "Inventario", "inventario"], ["people", "Truppe", "truppe"],
-	["scroll", "Missioni", "missioni"], ["scales", "Mercante", "mercante"], ["banner", "Clan", "clan"], ["castle", "Regno", "regno"], ["book", "Enciclopedia", "enciclopedia"]]
+const DOCK := [["portrait", "Personaggio", "personaggio"], ["bag", "Inventario", "inventario"], ["troops", "Truppe", "truppe"],
+	["seal", "Missioni", "missioni"], ["scales", "Mercante", "mercante"], ["clan", "Clan", "clan"], ["castle", "Regno", "regno"], ["tome", "Enciclopedia", "enciclopedia"]]
 
 var ws: Node
 var c: Campaign
@@ -54,13 +54,14 @@ func _ready() -> void:
 # ---------------------------------------------------------------- top left: the captain
 func _company() -> void:
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", UI.grad_box(Color(0.13, 0.1, 0.08, 0.9), Color(0.04, 0.035, 0.03, 0.88), Color(UI.BRASS, 0.45), 18, 1, 10))
-	plate.position = Vector2(10, 8)
+	plate.add_theme_stylebox_override("panel", Ornate.plate(10))
+	plate.position = Vector2(6, 4)
 	add_child(plate)
 	var h := UI.hbox(10)
 	plate.add_child(h)
-	crest = UI.medal("captain", 78, UI.BRASS, Color(0.4, 0.13, 0.1)) as Medal
+	crest = UI.medal("portrait", 82, UI.BRASS, Color(0.17, 0.22, 0.26)) as Medal
 	crest.mouse_filter = Control.MOUSE_FILTER_STOP
+	crest.icon_scale = 0.86
 	crest.gui_input.connect(func(e: InputEvent):
 		if _tap(e):
 			ws.open_book("personaggio"))
@@ -86,7 +87,7 @@ func _company() -> void:
 
 func _res(row: HBoxContainer, key: String, glyph: String, tip: String, with_bar := false) -> void:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.round_box(Color(0.0, 0.0, 0.0, 0.42), Color(0.0, 0.0, 0.0, 0.25), Color(UI.BRASS, 0.22), 14, 1))
+	p.add_theme_stylebox_override("panel", UI.grad_box(Color(0.03, 0.02, 0.015, 0.75), Color(0.1, 0.07, 0.05, 0.75), Color(UI.BRASS, 0.35), 6, 1, 6))
 	p.tooltip_text = tip
 	row.add_child(p)
 	var v := UI.vbox(0)
@@ -144,15 +145,15 @@ func _floater(at: Control, text: String, col: Color) -> void:
 func _time() -> void:
 	var box := UI.vbox(2)
 	box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	box.offset_left = -150; box.offset_right = 150; box.offset_top = 4
+	box.offset_left = -160; box.offset_right = 160; box.offset_top = 0
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(box)
 	dial = DayDial.new()
-	dial.custom_minimum_size = Vector2(300, 74)
+	dial.custom_minimum_size = Vector2(320, 80)
 	dial.c = c
 	box.add_child(dial)
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", UI.round_box(Color(0.12, 0.1, 0.08, 0.9), Color(0.04, 0.03, 0.03, 0.88), Color(UI.BRASS, 0.45), 26, 1))
+	bar.add_theme_stylebox_override("panel", Ornate.rail(4))
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(bar)
 	var th := UI.hbox(4)
@@ -160,14 +161,14 @@ func _time() -> void:
 	time_btns = []
 	for k in [["pause", "Pausa"], ["play", "Avanti"], ["fast", "Veloce"]]:
 		var key: String = k[0]
-		var b := UI.icon_button(key, func(): ws._time(key), 46, L.t(k[1]))
+		var b := UI.icon_button(key, func(): ws._time(key), 50, L.t(k[1]))
 		th.add_child(b)
 		time_btns.append(b)
 	camp_btn = UI.icon_button("camp", func():
 		ws.camping = not ws.camping
 		if ws.camping:
 			ws.paused = false
-		marks(), 46, L.t("Aspetta qui"))
+		marks(), 50, L.t("Aspetta qui"))
 	th.add_child(camp_btn)
 	UI.slide_in(box, Vector2(0, -50), 0.1)
 	blockers.append(box)
@@ -207,19 +208,19 @@ func _map() -> void:
 # ---------------------------------------------------------------- bottom: the dock
 func _dock() -> void:
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", UI.grad_box(Color(0.14, 0.11, 0.08, 0.92), Color(0.04, 0.035, 0.03, 0.92), Color(UI.BRASS, 0.5), 22, 1, 8))
+	plate.add_theme_stylebox_override("panel", Ornate.rail(4))
 	plate.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	plate.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	plate.offset_bottom = -6
+	plate.offset_bottom = -2
 	add_child(plate)
-	dock = UI.hbox(2)
+	dock = UI.hbox(4)
 	plate.add_child(dock)
 	for it in DOCK:
 		var key: String = it[2]
 		var b := Button.new()
 		b.flat = true
-		b.custom_minimum_size = Vector2(84, 80)
+		b.custom_minimum_size = Vector2(86, 84)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
 			Sfx.play("click")
@@ -230,7 +231,8 @@ func _dock() -> void:
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(v)
-		var md := UI.medal(it[0], 54, UI.BRASS, Color(0.16, 0.12, 0.09)) as Medal
+		var md := UI.medal(it[0], 58, UI.BRASS, Color(0.2, 0.15, 0.1)) as Medal
+		md.icon_scale = 0.72
 		md.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(md)
 		var l := UI.label(L.t(it[1]), 13, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
@@ -263,7 +265,7 @@ func dock_badges() -> void:
 # ---------------------------------------------------------------- left: notifications
 func _feed() -> void:
 	feed = UI.vbox(6)
-	feed.position = Vector2(12, 150)
+	feed.position = Vector2(8, 128)
 	feed.custom_minimum_size = Vector2(420, 0)
 	feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(feed)
@@ -289,14 +291,25 @@ func notify(text: String) -> void:
 			break
 	var accent := UI.GREEN if tone == "g" else (UI.RED if tone == "r" else UI.BRASS)
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.grad_box(Color(0.12, 0.1, 0.08, 0.93), Color(0.05, 0.04, 0.035, 0.93), Color(accent, 0.7), 12, 1, 10))
+	card.add_theme_stylebox_override("panel", Ornate.scroll(14))
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var h := UI.hbox(10)
 	card.add_child(h)
-	var md := UI.medal(glyph, 40, accent.lerp(UI.BRASS, 0.4), Color(0.14, 0.11, 0.08))
-	h.add_child(md)
-	var l := UI.wrap(text, 16, UI.PARCH)
-	l.custom_minimum_size = Vector2(340, 0)
+	var seal := Control.new()
+	seal.custom_minimum_size = Vector2(44, 44)
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sg := glyph
+	var sc := accent
+	seal.draw.connect(func():
+		# a wax seal pressed with the sign of the news
+		seal.draw_circle(Vector2(22, 24), 20, Color(0, 0, 0, 0.25))
+		Glyph.paint(seal, "seal", Vector2(0, 0), 44, UI.PARCH)
+		seal.draw_circle(Vector2(22, 19.5), 10.5, sc.darkened(0.55) if sc != UI.BRASS else Color(0.45, 0.08, 0.06))
+		Glyph.paint(seal, sg, Vector2(13, 10.5), 18, Color(1, 0.85, 0.75)))
+	h.add_child(seal)
+	var l := UI.wrap(text, 17, UI.INK)
+	l.add_theme_constant_override("outline_size", 0)
+	l.custom_minimum_size = Vector2(360, 0)
 	h.add_child(l)
 	feed.add_child(card)
 	feed.move_child(card, 0)
@@ -329,11 +342,11 @@ func _dismiss(card: Control) -> void:
 # ---------------------------------------------------------------- bottom: where we are going
 func _dest() -> void:
 	dest_card = PanelContainer.new()
-	dest_card.add_theme_stylebox_override("panel", UI.round_box(Color(0.13, 0.1, 0.08, 0.92), Color(0.05, 0.04, 0.035, 0.92), Color(UI.BRASS, 0.55), 24, 1))
+	dest_card.add_theme_stylebox_override("panel", Ornate.rail(2))
 	dest_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	dest_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	dest_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	dest_card.offset_bottom = -104
+	dest_card.offset_bottom = -100
 	add_child(dest_card)
 	var h := UI.hbox(8)
 	dest_card.add_child(h)

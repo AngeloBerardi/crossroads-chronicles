@@ -36,7 +36,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Commercio: specialità, dazi, libro dei prezzi, gilda e commesse, banco, navi, fondaci, luoghi di lavoro, contrabbando; eventi del mondo | `scripts/sim/commercio.gd` (`Commercio`), `scripts/sim/eventi.gd` (`Eventi`) |
 | Mappa grande: rilievo e riquadri caricati a pezzi (WorkerThreadPool), atlante | `scripts/world/relief.gd`, `world_tiles.gd`, `atlas.gd`; pagine di commercio `trade_ui.gd`, libro `libro_mercante.gd` |
 | Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
-| Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` icone vettoriali SVG scritte nel codice, `Glyph` le disegna; `Medal` medaglione), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
+| Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` icone vettoriali SVG scritte nel codice, `Glyph` le disegna; `Medal` medaglione; `Ornate` cornici in ottone, pergamene, barre; `Pager` pagine al posto dello scorrimento: nei menu non si usa `ScrollContainer`), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
 | HUD della mappa | `scripts/world/hud.gd` (`Hud`: stemma e risorse, tempo, minimappa, barra, avvisi, destinazione), `day_dial.gd`, `minimap.gd`, `world_life.gd` (uccelli, fumo, marcia, nuvole); targhe dei nomi in `world_screen.gd` (`_plate`) |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |

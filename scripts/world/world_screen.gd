@@ -999,9 +999,10 @@ func _modal(title: String, w := 640.0) -> VBoxContainer:
 	add_child(modal)
 	modal.add_child(UI.dim())
 	var p := UI.panel(Vector2(w, 0))
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(w - 30, minf(560.0, get_viewport_rect().size.y - 120))
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_theme_stylebox_override("panel", Ornate.panel(26))
+	var sc := Pager.new()
+	sc.custom_minimum_size = Vector2(w - 52, 0)
+	sc.max_h = minf(600.0, get_viewport_rect().size.y - 110)
 	p.add_child(sc)
 	var v := UI.vbox(10)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1120,6 +1121,9 @@ const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odor
 	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
 	"Sulla piazza si gioca a dadi e si arruolano gli uomini: qui si trova sempre chi cerca paga."]
 
+const SIDE_W := 800.0
+const ENTRY_COLS := 3
+
 func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS) -> VBoxContainer:
 	_close()
 	modal = Control.new()
@@ -1129,19 +1133,21 @@ func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS)
 	shade.color = Color(0, 0, 0, 0.35)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	modal.add_child(shade)
-	var p := UI.card(18, Color(0.06, 0.05, 0.045, 0.95))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ornate.panel(24))
 	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	p.offset_left = 14; p.offset_top = 14; p.offset_bottom = -14; p.offset_right = 560
+	p.offset_left = 10; p.offset_top = 8; p.offset_bottom = -8; p.offset_right = SIDE_W
 	modal.add_child(p)
 	UI.slide_in(p, Vector2(-120, 0), 0.0, 0.3)
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	p.add_child(sc)
+	var outer := UI.vbox(8)
+	p.add_child(outer)
+	var head := UI.hbox(12)
+	outer.add_child(head)
+	var sc := Pager.new()
+	outer.add_child(sc)
 	var v := UI.vbox(8)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
-	var head := UI.hbox(12)
-	v.add_child(head)
 	if crest != "":
 		head.add_child(UI.medal(crest, 64, crest_col, crest_col.darkened(0.7)))
 	var hv := UI.vbox(0)
@@ -1165,21 +1171,19 @@ func _entry(v: VBoxContainer, glyph: String, text: String, detail: String, cb: C
 		grid = v.get_child(v.get_child_count() - 1)
 	else:
 		grid = GridContainer.new()
-		grid.columns = 2
+		grid.columns = ENTRY_COLS
 		grid.set_meta("entries", true)
 		grid.add_theme_constant_override("h_separation", 8)
 		grid.add_theme_constant_override("v_separation", 8)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(grid)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 104 if detail != "" else 88)
+	b.custom_minimum_size = Vector2(0, 100 if detail != "" else 86)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.disabled = not enabled
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_stylebox_override("normal", UI.grad_box(Color(0.17, 0.14, 0.11, 0.95), Color(0.08, 0.065, 0.05, 0.95), UI.LINE, 12, 1, 0))
-	b.add_theme_stylebox_override("hover", UI.grad_box(Color(0.25, 0.2, 0.14, 0.95), Color(0.1, 0.08, 0.06, 0.95), UI.BRASS, 12, 1, 0))
-	b.add_theme_stylebox_override("pressed", UI.grad_box(Color(UI.BRASS_D, 0.95), Color(0.14, 0.1, 0.05, 0.95), UI.BRASS, 12, 1, 0))
-	b.add_theme_stylebox_override("disabled", UI.grad_box(Color(0.09, 0.08, 0.07, 0.85), Color(0.05, 0.045, 0.04, 0.85), Color(UI.LINE, 0.15), 12, 1, 0))
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, Ornate.card(st, 0))
 	b.pressed.connect(func():
 		Sfx.play("click")
 		cb.call())

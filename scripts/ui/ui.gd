@@ -142,26 +142,27 @@ static func primary(text: String, cb: Callable, min_w := 220.0, h := 64.0) -> Bu
 	b.add_theme_font_size_override("font_size", 26)
 	return b
 
-## a round medallion button: dark glass, brass rim, a painted icon
+## a round medallion button: brass bevelled rim, dark enamel, a painted icon
 static func icon_button(glyph: String, cb: Callable, size := 56.0, tip := "") -> Button:
 	var b := button("", cb, size, size)
 	b.tooltip_text = tip
-	var r := int(size * 0.5)
-	b.add_theme_stylebox_override("normal", round_box(Color(0.16, 0.13, 0.1, 0.92), Color(0.05, 0.04, 0.03, 0.92), Color(BRASS, 0.75), r))
-	b.add_theme_stylebox_override("hover", round_box(Color(0.24, 0.19, 0.13, 0.95), Color(0.08, 0.06, 0.05, 0.95), BRASS, r))
-	b.add_theme_stylebox_override("pressed", round_box(BRASS_D, Color(0.2, 0.14, 0.06), BRASS, r))
-	var g := Glyph.new()
-	g.kind = glyph
-	g.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var m := size * 0.2
-	g.offset_left = m; g.offset_top = m; g.offset_right = -m; g.offset_bottom = -m
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(g)
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+		b.add_theme_stylebox_override(st, empty)
+	var m := Medal.new()
+	m.kind = glyph
+	m.icon_scale = 0.56
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(m)
+	b.mouse_entered.connect(func(): m.ring = BRASS.lightened(0.2))
+	b.mouse_exited.connect(func(): m.ring = BRASS)
 	return b
 
 static func panel(min_size := Vector2.ZERO) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size = min_size
+	p.add_theme_stylebox_override("panel", Ornate.panel(26))
 	return p
 
 static func vbox(sep := 10) -> VBoxContainer:
@@ -190,7 +191,10 @@ static func dim() -> ColorRect:
 ## a soft card for grouping content
 static func card(pad := 12, col := CARD, border := LINE) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", sb(col, border, 1, 10, pad))
+	if col == CARD and border == LINE:
+		p.add_theme_stylebox_override("panel", Ornate.card("normal", pad))
+	else:
+		p.add_theme_stylebox_override("panel", sb(col, border, 1, 10, pad))
 	return p
 
 ## small coloured tag
@@ -489,7 +493,7 @@ static func ichip(glyph: String, text: String, col := PARCH, tip := "", size := 
 	return p
 
 ## put a painted icon in front of a button's text
-static func with_icon(b: Button, glyph: String, size := 30) -> Button:
+static func with_icon(b: Button, glyph: String, size := 34) -> Button:
 	var tx := Icons.tex(glyph, size, PARCH)
 	if tx:
 		b.icon = tx

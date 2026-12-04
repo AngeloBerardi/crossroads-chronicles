@@ -36,14 +36,14 @@ func _ready() -> void:
 func _refresh() -> void:
 	for ch in get_children():
 		ch.queue_free()
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.045, 0.04, 0.97)
+	var bg := Panel.new()
+	bg.add_theme_stylebox_override("panel", Ornate.panel(0))
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var root := UI.vbox(10)
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 18; root.offset_right = -18; root.offset_top = 12; root.offset_bottom = -12
+	root.offset_left = 30; root.offset_right = -30; root.offset_top = 22; root.offset_bottom = -20
 	# --- top bar: tabs, purse, close
 	var top := UI.hbox(6)
 	root.add_child(top)
@@ -121,14 +121,14 @@ func _columns(body: Control, widths: Array) -> Array:
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var out: Array = []
 	for w in widths:
-		var card := UI.card(12)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", Ornate.inset(16))
 		if float(w) > 0.0:
 			card.custom_minimum_size = Vector2(w, 0)
 		else:
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(card)
-		var sc := ScrollContainer.new()
-		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var sc := Pager.new()
 		card.add_child(sc)
 		var v := UI.vbox(8)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL

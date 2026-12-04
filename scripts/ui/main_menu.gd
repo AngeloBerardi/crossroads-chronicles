@@ -140,7 +140,7 @@ func _help() -> void:
 	add_child(box)
 	box.add_child(UI.dim())
 	var p := UI.panel(Vector2(760, 0))
-	var sc := ScrollContainer.new()
+	var sc := Pager.new()
 	sc.custom_minimum_size = Vector2(730, minf(560.0, get_viewport_rect().size.y - 100))
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p.add_child(sc)

@@ -31,12 +31,17 @@ func _draw() -> void:
 	var s := minf(size.x, size.y)
 	var c := size * 0.5
 	var r := s * 0.5
-	draw_circle(c + Vector2(0, s * 0.05), r, Color(0, 0, 0, 0.35))
-	draw_circle(c, r, ring.darkened(0.45))
-	draw_circle(c, r - maxf(1.5, s * 0.035), ring)
-	draw_arc(c, r - s * 0.06, PI * 1.1, PI * 1.9, 18, ring.lightened(0.45), maxf(1.0, s * 0.03), true)
-	draw_circle(c, r - s * 0.085, fill.darkened(0.2))
-	draw_circle(c - Vector2(0, s * 0.03), r - s * 0.11, fill)
+	draw_circle(c + Vector2(0, s * 0.05), r, Color(0, 0, 0, 0.4))
+	draw_circle(c, r, Color(0.08, 0.05, 0.02))
+	draw_circle(c, r - maxf(1.2, s * 0.025), ring.darkened(0.35))
+	draw_circle(c - Vector2(0, s * 0.02), r - s * 0.05, ring)
+	# the lit top edge and the shaded bottom of the brass rim
+	draw_arc(c, r - s * 0.065, PI * 1.08, PI * 1.92, 24, ring.lightened(0.55), maxf(1.2, s * 0.035), true)
+	draw_arc(c, r - s * 0.065, PI * 0.15, PI * 0.85, 24, ring.darkened(0.45), maxf(1.2, s * 0.03), true)
+	draw_circle(c, r - s * 0.11, Color(0.06, 0.04, 0.02))
+	draw_circle(c, r - s * 0.125, fill.darkened(0.25))
+	draw_circle(c - Vector2(0, s * 0.03), r - s * 0.15, fill)
+	draw_arc(c, r - s * 0.2, PI * 1.15, PI * 1.6, 16, Color(1, 1, 1, 0.08), maxf(1.0, s * 0.05), true)
 	if progress >= 0.0:
 		draw_arc(c, r - s * 0.04, -PI * 0.5, -PI * 0.5 + TAU, 40, Color(0, 0, 0, 0.55), maxf(2.0, s * 0.07), true)
 		if progress > 0.0:
