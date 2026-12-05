@@ -3,9 +3,10 @@ extends RefCounted
 ## The pixel-art finish of the 3D views (menu backdrop, campaign map, battle):
 ## - a fixed palette of our own: hue-shifted ramps (shadows cooler, lights warmer), as pixel artists
 ##   paint them, so every scene shares the same colours;
-## - the post shader (shaders/pixel_post.gdshader): crisp silhouettes, lit top edges, ordered
-##   dithering, palette through a 16x16x16 lookup table built once at start;
-## - stepped sunlight (shaders/toon.gdshaderinc, global `toon`);
+## - the post shader (shaders/pixel_post.gdshader): crisp silhouettes, lit top edges, richer colour
+##   (ordered dithering and the fixed palette below stay available, off by default);
+## - painted sunlight in three tones with cool, coloured shade (shaders/toon.gdshaderinc, global
+##   `toon`; ambient and sun colours in Look), leafy crown edges (foliage.gdshader);
 ## - a camera that moves by whole pixels of the small image, with the leftover fraction slid on
 ##   screen, so the field does not shimmer while panning.
 
@@ -106,17 +107,18 @@ static func lut() -> ImageTexture:
 ## put the finish on a SubViewportContainer (call once, after it is added and its shrink is set)
 static func apply(svc: SubViewportContainer) -> void:
 	RenderingServer.global_shader_parameter_set("toon", 1.0 if Settings.pixel_art else 0.0)
+	RenderingServer.global_shader_parameter_set("focus", Vector4.ZERO)   # the map sets it again
 	if not Settings.pixel_art:
 		svc.material = null
 		return
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/pixel_post.gdshader")
-	m.set_shader_parameter("lut", lut())
-	# at full resolution the weave and the edges are finer than a pixel art pixel: soften them
+	# flat painted colour: no weave and no fixed palette (both still available: `strength`, `dither`)
+	m.set_shader_parameter("strength", 0.0)
+	m.set_shader_parameter("dither", 0.0)
 	var sharp := svc.stretch_shrink <= 1
-	m.set_shader_parameter("strength", 0.75 if sharp else 1.0)
-	m.set_shader_parameter("dither", 0.6 if sharp else 1.0)
-	m.set_shader_parameter("edge", 0.2 if sharp else 0.32)
+	m.set_shader_parameter("edge", 0.14 if sharp else 0.26)
+	m.set_shader_parameter("shine", 0.1 if sharp else 0.2)
 	svc.material = m
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	# one big pixel of margin on every side, so the sub-pixel slide never shows an empty edge
