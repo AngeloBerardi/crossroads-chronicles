@@ -58,7 +58,7 @@ func _build_world() -> void:
 	svc = SubViewportContainer.new()
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
-	svc.stretch_shrink = clampi(Settings.pixel_scale, 1, 6)
+	svc.stretch_shrink = clampi(Settings.pixel_scale + (1 if Settings.pixel_art else 0), 1, 6)
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if Settings.pixel_scale > 1 else CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
@@ -480,6 +480,22 @@ func _party_node(p: Dictionary) -> Node3D:
 		fl.scale = Vector3.ONE * 1.4
 		n.add_child(fl)
 	if p["kind"] == "player":
+		fig.scale = Vector3.ONE * 3.0
+		# a brass pin floating over the company, drawn over everything: you always see where you are
+		var pin := MeshInstance3D.new()
+		pin.name = "pin"
+		var pm := PrismMesh.new()
+		pm.size = Vector3(3.6, 4.0, 1.0)
+		pin.mesh = pm
+		pin.rotation_degrees.z = 180.0
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = UI.BRASS.lightened(0.15)
+		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pmat.no_depth_test = true
+		pmat.render_priority = 10
+		pin.material_override = pmat
+		pin.position.y = 11.0
+		n.add_child(pin)
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
 		tm.inner_radius = 2.4
@@ -489,7 +505,10 @@ func _party_node(p: Dictionary) -> Node3D:
 		var rm := StandardMaterial3D.new()
 		rm.albedo_color = UI.BRASS
 		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.no_depth_test = true
+		rm.render_priority = 9
 		ring.material_override = rm
+		ring.position.y = 0.3
 		n.add_child(ring)
 	world3d.add_child(n)
 	party_nodes[id] = n
@@ -536,6 +555,13 @@ func _process(delta: float) -> void:
 		if dir.length() > 0.3:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.y), 0.2)
 		seen[int(p["id"])] = true
+		if p["kind"] == "player":
+			# trees open up around the company, wide enough for its marker (see foliage.gdshader)
+			RenderingServer.global_shader_parameter_set("focus", Vector4(n.position.x, n.position.y, n.position.z, 6.5))
+			var pin: Node3D = n.get_node_or_null("pin")
+			if pin:
+				pin.position.y = 11.0 + 0.8 * sin(_anim_t * 3.0)
+				pin.rotation.y = _anim_t * 1.5 - n.rotation.y
 	for id in party_nodes.keys():
 		if not seen.has(id):
 			party_nodes[id].queue_free()
@@ -547,7 +573,7 @@ func _process(delta: float) -> void:
 			_town_meshes(tn, t)
 	_weather_update()
 	if world_env:
-		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0)
+		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0) * (0.3 if Settings.pixel_art else 1.0)
 	if overlay:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if tiles:

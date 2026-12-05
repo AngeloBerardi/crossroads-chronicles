@@ -91,6 +91,8 @@ void fragment() {
 	}
 	// weathering: darker low on every wall, lighter at the top
 	c *= 0.9 + 0.1 * clamp(lpos.y * 0.15, 0.0, 1.0);
-	ALBEDO = c;
+	c = mix(c, toon_solid(c), toon);
+	toon_base = c;
+	ALBEDO = mix(c, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }

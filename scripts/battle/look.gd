@@ -53,6 +53,22 @@ static func environment(weather := "Sereno", haze := false) -> WorldEnvironment:
 		env.ambient_light_energy = 0.75
 		sm.sky_top_color = Color(0.5, 0.55, 0.6)
 		sm.sky_horizon_color = Color(0.7, 0.72, 0.72)
+	if Settings.pixel_art:
+		# painted look: the shade is a cool blue-teal colour, the sun warm; flat, rich colours
+		var dull := weather == "Pioggia" or weather == "Nuvoloso" or weather == "Neve"
+		# faint: painted surfaces make their own shade colour and take this off again (TOON_AMB in
+		# toon.gdshaderinc); the few plain materials (markers) keep a little fill
+		env.ambient_light_color = Color(0.5, 0.64, 0.92)
+		env.ambient_light_energy = 0.06
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED   # no milky sky sheen
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		env.tonemap_exposure = 1.0
+		env.adjustment_saturation = 1.1 if not dull else 0.95
+		env.adjustment_contrast = 1.0
+		env.fog_density *= 0.3
+		env.fog_light_color = Color(0.7, 0.78, 0.9)
+		sm.sky_top_color = Color(0.36, 0.6, 0.9) if not dull else sm.sky_top_color
+		sm.sky_horizon_color = Color(0.72, 0.84, 0.9) if not dull else sm.sky_horizon_color
 	var we := WorldEnvironment.new()
 	we.environment = env
 	return we
@@ -66,6 +82,13 @@ static func sun(max_dist: float, weather := "Sereno") -> DirectionalLight3D:
 	s.shadow_blur = 1.5
 	s.shadow_opacity = 0.8
 	s.directional_shadow_max_distance = max_dist
+	if Settings.pixel_art:
+		# painted look: warm sun, firm shadow edges (the cool ambient fills the shade)
+		s.light_color = Color(1.0, 0.86, 0.5)
+		s.rotation_degrees = Vector3(-38, -38, 0)   # lower sun: longer, bolder shadows
+		s.light_energy = 0.9 if weather == "Sereno" else 0.4
+		s.shadow_blur = 0.0
+		s.shadow_opacity = 1.0
 	return s
 
 ## rain or snow falling around a point (battle and map). CPU particles: steadier on phones.

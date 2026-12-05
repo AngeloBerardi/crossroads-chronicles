@@ -71,7 +71,7 @@ func _backdrop() -> void:
 	var svc := SubViewportContainer.new()
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
-	svc.stretch_shrink = clampi(Settings.pixel_scale, 1, 6)
+	svc.stretch_shrink = clampi(Settings.pixel_scale + (1 if Settings.pixel_art else 0), 1, 6)
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)

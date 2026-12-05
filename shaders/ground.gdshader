@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
+#define TOON_JIT
 #include "res://shaders/toon.gdshaderinc"
 // Battlefield ground in layers: two greens in wide patches, dry meadow, clover, bare earth with
 // pebbles, wild flowers, leaf litter under the woods, rock on the steep banks, snow; plus the
@@ -110,6 +111,10 @@ void fragment() {
 		float border = step(min(min(wpos.x - zone.x, zone.z - wpos.x), min(wpos.z - zone.y, zone.w - wpos.z)), 1.0);
 		c = mix(c, zone_col, 0.10 + border * 0.6);
 	}
-	ALBEDO = c;
+	// ragged, grassy borders for the painted light and the cast shadows
+	toon_jit = ((1.0 - cells(wpos.xz * 2.2).x) * 0.55 + vnoise(wpos.xz * 9.0) * 0.45 - 0.5) * 0.5;
+	c = mix(c, toon_vivid(c), toon);
+	toon_base = c;
+	ALBEDO = mix(c, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }
