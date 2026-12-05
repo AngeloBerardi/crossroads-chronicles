@@ -40,6 +40,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` icone vettoriali SVG scritte nel codice, `Glyph` le disegna; `Medal` medaglione; `Ornate` cornici in ottone, pergamene, barre; `Pager` pagine al posto dello scorrimento: nei menu non si usa `ScrollContainer`), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
 | HUD della mappa | `scripts/world/hud.gd` (`Hud`: stemma e risorse, tempo, minimappa, barra, avvisi, destinazione), `day_dial.gd`, `minimap.gd`, `world_life.gd` (uccelli, fumo, marcia, nuvole); targhe dei nomi in `world_screen.gd` (`_plate`) |
+| Finitura pixel art (tavolozza fissa a rampe, retino, bordi netti, luce a gradini, camera ferma sui pixel; interruttore `Settings.pixel_art`) | `scripts/battle/pixel_art.gd` (`PixelArt.apply/snap/to_view/to_screen`), `shaders/pixel_post.gdshader`, `shaders/toon.gdshaderinc` (globale `toon`). Da schermo a vista 3D sempre con `PixelArt.to_view/to_screen` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
 

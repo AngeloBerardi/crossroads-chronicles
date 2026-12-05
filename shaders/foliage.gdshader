@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled, cull_disabled;
+#include "res://shaders/toon.gdshaderinc"
 // Trees, bushes and grass tufts drawn with MultiMesh. Vertex colour = base colour, UV.y = how much the
 // vertex sways (0 at the root, 1 at the top). INSTANCE_CUSTOM: r = hue shift, g = brightness, b = phase.
 #include "res://shaders/noise.gdshaderinc"

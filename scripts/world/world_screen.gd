@@ -62,8 +62,9 @@ func _build_world() -> void:
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if Settings.pixel_scale > 1 else CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
+	PixelArt.apply(svc)
 	var vp := SubViewport.new()
-	vp.msaa_3d = Viewport.MSAA_2X
+	vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.pixel_art else Viewport.MSAA_2X
 	svc.add_child(vp)
 	world3d = Node3D.new()
 	vp.add_child(world3d)
@@ -575,6 +576,7 @@ func _process(delta: float) -> void:
 	var pitch := deg_to_rad(lerpf(30.0, 60.0, clampf((dist - 30.0) / 260.0, 0, 1)))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.look_at(pivot, Vector3.UP)
+	PixelArt.snap(cam, svc, dist)
 	_hud_update(delta)
 
 # ---------------------------------------------------------------- hud
@@ -663,7 +665,7 @@ func go_to_site(sid: int) -> void:
 func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	if cam.is_position_behind(w):
 		return
-	var p := cam.unproject_position(w) * float(svc.stretch_shrink)
+	var p := PixelArt.to_screen(svc, cam.unproject_position(w))
 	var f := UI.TITLE if UI.TITLE else get_theme_default_font()
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(tw * 0.5, 0)
@@ -679,7 +681,7 @@ var life := {}                   # birds, smoke, walking: see WorldLife
 var _anim_t := 0.0
 
 func _screen(w: Vector3) -> Vector2:
-	return cam.unproject_position(w) * float(svc.stretch_shrink)
+	return PixelArt.to_screen(svc, cam.unproject_position(w))
 
 ## a name plate over the map: dark enamel, a medallion in the faction colour, small icons for
 ## what is going on there; skipped if it would cover a plate already drawn
@@ -865,7 +867,7 @@ func _toast(t: String) -> void:
 
 # ---------------------------------------------------------------- input
 func _ground(screen: Vector2) -> Vector2:
-	var vp := screen / float(svc.stretch_shrink)
+	var vp := PixelArt.to_view(svc, screen)
 	var o := cam.project_ray_origin(vp)
 	var d := cam.project_ray_normal(vp)
 	var t := 0.0

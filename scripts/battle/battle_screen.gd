@@ -102,6 +102,7 @@ func _build_world() -> void:
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
+	PixelArt.apply(svc)
 	svp = SubViewport.new()
 	svp.msaa_3d = Viewport.MSAA_DISABLED
 	svp.handle_input_locally = false
@@ -137,6 +138,7 @@ func _cam_update() -> void:
 	if cam.position.y < gh + 3.0:
 		cam.position.y = gh + 3.0
 	cam.look_at(pivot + Vector3(0, 1.5, 0), Vector3.UP)
+	PixelArt.snap(cam, svc, cam.position.distance_to(pivot + Vector3(0, 1.5, 0)))
 
 # ---------------------------------------------------------------- loop
 var trace_t := 0.0
@@ -563,7 +565,7 @@ func _draw_tags() -> void:
 		var w := view.world(c.x, c.y) + Vector3(0, 6.5 if not r.captain else 4.5, 0)
 		if cam.is_position_behind(w):
 			continue
-		var p := cam.unproject_position(w) * float(svc.stretch_shrink)
+		var p := PixelArt.to_screen(svc, cam.unproject_position(w))
 		tag_pos[r.id] = p
 		var big := sel.has(r.id)
 		var s := 34.0 if dist < 140.0 else 26.0
@@ -761,7 +763,7 @@ func _on_joy(e: InputEvent) -> void:
 
 # ---------------------------------------------------------------- field input
 func _field_point(screen: Vector2) -> Vector2:
-	var vp := screen / float(svc.stretch_shrink)
+	var vp := PixelArt.to_view(svc, screen)
 	var o := cam.project_ray_origin(vp)
 	var d := cam.project_ray_normal(vp)
 	# march along the ray to meet the terrain

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
+#include "res://shaders/toon.gdshaderinc"
 // Battlefield ground in layers: two greens in wide patches, dry meadow, clover, bare earth with
 // pebbles, wild flowers, leaf litter under the woods, rock on the steep banks, snow; plus the
 // deployment zone. Vertex colour: r = woods, g = height (0..1), b = skirt outside the field.

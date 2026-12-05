@@ -75,6 +75,7 @@ func _backdrop() -> void:
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
+	PixelArt.apply(svc)
 	var vp := SubViewport.new()
 	svc.add_child(vp)
 	sim = BattleSim.new()

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+#include "res://shaders/toon.gdshaderinc"
 // Soldiers drawn with MultiMesh (instance colour must be white). Vertex colour magenta = team colour,
 // cyan = team accent, both already shaded per face (the shade is kept). Skin, cloth and height vary
 // from man to man (from the instance phase), so a platoon is not a row of clones.

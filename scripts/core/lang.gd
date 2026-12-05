@@ -32,7 +32,7 @@ const EN := {
 	"Completa i ranghi": "Fill the ranks", "Condotta": "Contract",
 	"Condotta firmata con %s per %d giorni.": "Contract signed with %s for %d days.",
 	"Condotta: %s fino al giorno %d": "Contract: %s until day %d", "Congeda": "Dismiss", "Continua": "Continue",
-	"Continua la campagna": "Continue campaign", "Contorni": "Outlines", "Corsa": "Run", "Cronaca": "Chronicle",
+	"Continua la campagna": "Continue campaign", "Contorni": "Outlines", "Stile pixel art": "Pixel-art style", "Corsa": "Run", "Cronaca": "Chronicle",
 	"Dimensione dei pixel": "Pixel size", "Effetti sonori": "Sound effects", "Esci": "Quit", "Esci dalla città": "Leave town",
 	"Fama: %d": "Renown: %d", "Firma la condotta": "Sign the contract", "Formazione larga": "Loose formation",
 	"Formazione serrata": "Tight formation", "Forze pari": "Evenly matched", "Generale: ": "General: ", "Giorno": "Day",

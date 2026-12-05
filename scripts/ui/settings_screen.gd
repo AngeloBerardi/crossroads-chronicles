@@ -51,6 +51,7 @@ func _ready() -> void:
 	_slider(L.t("Soldati per schieramento"), 100, 1500, 50, Settings.max_per_side, func(x): Settings.max_per_side = int(x), L.t("Oltre questo numero ogni figura vale più uomini. Più basso = più fluido."))
 	_slider(L.t("Dimensione dei pixel"), 1, 5, 1, Settings.pixel_scale, func(x): Settings.pixel_scale = int(x), L.t("1 = nitido, 5 = pixel grandi."))
 	_toggle(L.t("Contorni"), Settings.outline, func(x): Settings.outline = x)
+	_toggle(L.t("Stile pixel art"), Settings.pixel_art, func(x): Settings.pixel_art = x)
 	_toggle(L.t("Ombre"), Settings.shadows, func(x): Settings.shadows = x)
 	_slider(L.t("Effetti sonori"), 0, 1, 0.1, Settings.sfx_volume, func(x): Settings.sfx_volume = x)
 	_slider(L.t("Musica"), 0, 1, 0.1, Settings.music_volume, func(x): Settings.music_volume = x)

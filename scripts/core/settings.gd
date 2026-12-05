@@ -5,8 +5,9 @@ signal changed
 
 const PATH := "user://settings.cfg"
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
-var pixel_scale := 1         # 1 = sharp, 4 = chunky pixels
+var pixel_scale := 2         # 1 = sharp, 4 = chunky pixels
 var outline := false
+var pixel_art := true       # palette, weave, crisp edges, stepped light, pixel-steady camera (PixelArt)
 var shadows := true
 var lang := "it"
 var sfx_volume := 0.8
@@ -219,9 +220,14 @@ func load_cfg() -> void:
 		c.set_value("video", "shadows", false)
 		c.set_value("game", "max_per_side", 300)
 		quality = 1
+	if ver < 4:
+		# pixel-art finish: start with slightly larger pixels (the soldiers stay readable)
+		c.set_value("video", "pixel_scale", 2)
+		c.set_value("video", "pixel_art", true)
 	max_per_side = int(c.get_value("game", "max_per_side", max_per_side))
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
+	pixel_art = bool(c.get_value("video", "pixel_art", pixel_art))
 	shadows = bool(c.get_value("video", "shadows", shadows))
 	lang = str(c.get_value("game", "lang", lang))
 	sfx_volume = float(c.get_value("audio", "sfx", sfx_volume))
@@ -232,12 +238,13 @@ func load_cfg() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
-	c.set_value("game", "version", 3)
+	c.set_value("game", "version", 4)
 	c.set_value("video", "quality", quality)
 	c.set_value("run", "in_battle", in_battle)
 	c.set_value("game", "max_per_side", max_per_side)
 	c.set_value("video", "pixel_scale", pixel_scale)
 	c.set_value("video", "outline", outline)
+	c.set_value("video", "pixel_art", pixel_art)
 	c.set_value("video", "shadows", shadows)
 	c.set_value("game", "lang", lang)
 	c.set_value("audio", "sfx", sfx_volume)

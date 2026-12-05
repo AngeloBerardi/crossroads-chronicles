@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
+#include "res://shaders/toon.gdshaderinc"
 // Campaign land. Vertex colour: r = farmland, g = woods, b = road verge; UV.x = height (-..1).
 // Layers: sea bed, beach and wet sand, two greens and dry Mediterranean meadow, a patchwork of
 // fields (wheat, young green, ploughed earth with furrows, fallow, vineyards) with hedges, the

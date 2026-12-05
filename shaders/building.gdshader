@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled, cull_disabled;
+#include "res://shaders/toon.gdshaderinc"
 // Buildings made by Arch: the detail is drawn here, not modelled. Vertex colour = base colour,
 // UV.x = surface kind, CUSTOM0 = (u, v, width, height) in units on the face (v up, from the bottom).
 // Kinds: 0 plain, 1 dressed stone, 2 roof tiles, 3 plaster with windows, 4 wooden planks, 5 brick,
