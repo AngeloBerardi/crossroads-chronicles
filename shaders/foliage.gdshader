@@ -1,10 +1,14 @@
 shader_type spatial;
 render_mode specular_disabled, cull_disabled;
+#define TOON_JIT
 #include "res://shaders/toon.gdshaderinc"
 // Trees, bushes and grass tufts drawn with MultiMesh. Vertex colour = base colour, UV.y = how much the
 // vertex sways (0 at the root, 1 at the top). INSTANCE_CUSTOM: r = hue shift, g = brightness, b = phase.
 #include "res://shaders/noise.gdshaderinc"
 uniform float wind = 1.0;
+// campaign map: leaves and trunks open up in a circle around the company, so it never hides
+// (xyz = company position, w = radius; w = 0 everywhere else)
+global uniform vec4 focus;
 uniform vec3 dry : source_color = vec3(0.62, 0.55, 0.26);
 uniform float dryness = 0.0;
 varying vec3 col;
@@ -38,7 +42,24 @@ void fragment() {
 		c = mix(c, c * vec3(0.85, 0.95, 1.1), smoothstep(0.45, 0.2, ao) * 0.5);
 		// leaf clusters: a fine dappled pattern on the crown
 		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		c *= 0.9 + 0.2 * vnoise(wp.xz * 3.0 + wp.y * 2.0);
+		c *= mix(0.9 + 0.2 * vnoise(wp.xz * 3.0 + wp.y * 2.0), 1.0, toon);
+		// painted look: leaf clumps bend the light tones, and the crown edge breaks into leaves
+		float leaf = vnoise(wp.xz * 1.7 + wp.y * 1.3) * 0.65 + vnoise(wp.xz * 4.1 - wp.y * 3.3) * 0.35;
+		toon_jit = (leaf - 0.5) * 1.1;
+		float rim = 1.0 - abs(dot(NORMAL, VIEW));
+		if (toon > 0.5 && rim > 0.48 + leaf * 0.5) {
+			discard;
+		}
+	} else {
+		toon_jit = 0.0;
+	}
+	if (focus.w > 0.0) {
+		vec3 fw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float fd = length(fw.xz - focus.xz) / focus.w;
+		float door = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+		if (fw.y > focus.y + 0.4 && fd < 0.7 + 0.3 * door) {
+			discard;
+		}
 	}
 	ALBEDO = c;
 	ROUGHNESS = 1.0;

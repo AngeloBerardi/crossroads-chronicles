@@ -25,6 +25,7 @@ var tiles: Array = []           # {ix, iy, far, near, state, task, out, centre}
 var places: Array = []          # {node, build: Callable, state, task, out, near_mi, far_mi}
 var extra: Array = []           # other work: {build: Callable, done: Callable, state, task, out}
 var jobs := 0
+var tree_r := {}   # crown radius of each species (from its model), for Flora.space_out
 var near_meshes := {}
 var far_meshes := {}
 var vine_mesh: ArrayMesh
@@ -50,6 +51,9 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1)}
 	far_meshes = {"broad": Flora.far("broad"), "fir": Flora.far("fir"), "column": Flora.far("column"), "umbrella": Flora.far("umbrella")}
 	vine_mesh = Flora.vine_row(c.seed)
+	for k in near_meshes:
+		var a: AABB = (near_meshes[k] as Mesh).get_aabb()
+		tree_r[k] = maxf(a.size.x, a.size.z) * 0.5 * 1.05
 	life_meshes = {"men": MeshKit.tint(Figures.soldier("peasant"), Color(0.55, 0.45, 0.3)), "sheep": Figures.sheep(), "cow": Figures.cow()}
 	n_tiles = int(ceil(Campaign.SIZE / TILE))
 	for iy in n_tiles:
@@ -377,6 +381,12 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 			var q2 := a3 + side
 			if relief.smooth(q2.x, q2.y) > 0.03:
 				lists["poplar" if rng.randf() < 0.6 else "willow"].append(Vector3(q2.x, relief.h(q2.x, q2.y) - 0.15, q2.y))
+	# crowns touch, they do not grow into each other: orchard rows first, then the woods
+	var groups: Array = []
+	for k in ["olive", "fruit", "cypress", "poplar", "birch", "fir", "pine", "chestnut", "oak", "willow"]:
+		if lists.has(k):
+			groups.append([lists[k], float(tree_r.get(k, 2.0))])
+	Flora.space_out(groups, 0.6)
 	# the buffers for the MultiMeshes: near (each species) and far (a sparse subset per group)
 	var near := {}
 	var far := {}

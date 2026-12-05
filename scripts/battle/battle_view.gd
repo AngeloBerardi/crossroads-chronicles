@@ -436,6 +436,8 @@ func _vegetation() -> void:
 		var kept := _keep_out(lst)
 		lst.clear()
 		lst.append_array(kept)
+	# crowns touch, they do not grow into each other (radii of the models, at their mean size)
+	Flora.space_out([[cypresses, 1.0], [pines, 3.7], [oaks, 2.8], [chestnuts, 3.1], [olives, 2.3], [firs, 2.2], [birches, 1.4], [bushes, 1.3]])
 	Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat, sh)
 	Flora.scatter(self, Flora.chestnut(t.seed + 9, lod), chestnuts, rng, 0.8, 1.2, mat, sh)
 	Flora.scatter(self, Flora.fir(t.seed + 1, lod), firs, rng, 0.85, 1.3, mat, sh)

@@ -6,6 +6,7 @@ render_mode specular_schlick_ggx, cull_disabled;
 #include "res://shaders/noise.gdshaderinc"
 uniform vec3 deep : source_color = vec3(0.08, 0.26, 0.42);
 uniform vec3 mid : source_color = vec3(0.14, 0.42, 0.55);
+global uniform float toon;   // painted look: a thinner line of surf
 uniform vec3 shallow : source_color = vec3(0.32, 0.64, 0.66);
 uniform sampler2D hmap : filter_linear, repeat_disable;
 uniform float map_size = 720.0;
@@ -51,6 +52,7 @@ void fragment() {
 	float nz = vnoise((p + vec2(0.0, e)) * 0.5 + vec2(TIME * 0.4, TIME * 0.25));
 	vec3 wn = normalize(vec3((n0 - nx) * 0.6, 1.0, (n0 - nz) * 0.6));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	foam *= mix(1.0, 0.45, toon);
 	ALBEDO = mix(c, vec3(0.93, 0.95, 0.95), clamp(foam, 0.0, 1.0));
 	ROUGHNESS = mix(0.18, 0.6, foam);
 	METALLIC = 0.0;

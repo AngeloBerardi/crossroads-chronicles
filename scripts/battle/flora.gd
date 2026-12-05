@@ -507,6 +507,45 @@ static func far(kind: String) -> ArrayMesh:
 
 # ---------------------------------------------------------------- scattering
 
+## keep trees from growing into each other: `groups` = [[points, crown radius], ...]; a point is
+## dropped when its crown would overlap a kept one by more than (1 - k) of the two radii.
+## Groups earlier in the list win (put planted rows first). Points are Vector3 (x, height, z).
+static func space_out(groups: Array, k := 0.62) -> void:
+	var cell := 4.0
+	var grid := {}
+	var rmax := 0.0
+	for g in groups:
+		rmax = maxf(rmax, float(g[1]))
+	for g in groups:
+		var lst: Array = g[0]
+		var r: float = g[1]
+		var reach := ceili((r + rmax) * k / cell)
+		var kept: Array = []
+		for p in lst:
+			var cx := floori(p.x / cell)
+			var cz := floori(p.z / cell)
+			var ok := true
+			for dz in range(-reach, reach + 1):
+				for dx in range(-reach, reach + 1):
+					for q in grid.get(Vector2i(cx + dx, cz + dz), []):
+						var qp: Vector3 = q[0]
+						var lim := (r + float(q[1])) * k
+						if (p.x - qp.x) * (p.x - qp.x) + (p.z - qp.z) * (p.z - qp.z) < lim * lim:
+							ok = false
+							break
+					if not ok:
+						break
+				if not ok:
+					break
+			if ok:
+				kept.append(p)
+				var key := Vector2i(cx, cz)
+				if not grid.has(key):
+					grid[key] = []
+				grid[key].append([p, r])
+		lst.clear()
+		lst.append_array(kept)
+
 static func material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/foliage.gdshader")

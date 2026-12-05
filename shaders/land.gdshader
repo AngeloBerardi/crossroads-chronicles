@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
+#define TOON_JIT
 #include "res://shaders/toon.gdshaderinc"
 // Campaign land. Vertex colour: r = farmland, g = woods, b = road verge; UV.x = height (-..1).
 // Layers: sea bed, beach and wet sand, two greens and dry Mediterranean meadow, a patchwork of
@@ -91,6 +92,8 @@ void fragment() {
 	sd = mix(sd, sd * 0.78, smoothstep(0.012, 0.0, h));
 	c = mix(c, sd, beach * (1.0 - smoothstep(0.35, 0.55, slope)));
 	c = mix(c, vec3(0.55, 0.52, 0.4), smoothstep(0.0, -0.02, h));
+	// ragged, grassy borders for the painted light and the cast shadows
+	toon_jit = (vnoise(wpos.xz * 5.0) * 0.6 + vnoise(wpos.xz * 13.0) * 0.4 - 0.5) * 0.45;
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

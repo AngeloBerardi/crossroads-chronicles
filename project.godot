@@ -33,6 +33,11 @@ window/handheld/orientation=4
 
 [shader_globals]
 
+focus={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 toon={
 "type": "float",
 "value": 1.0
