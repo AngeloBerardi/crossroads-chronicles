@@ -36,7 +36,8 @@ void fragment() {
 	float lr = luma(tap(TEXTURE, p + ivec2(1, 0), sz));
 	// darker than a neighbour by a clear step: the dark side of a silhouette
 	float dark = max(max(lu, ld), max(ll, lr)) - l;
-	c *= 1.0 - edge * smoothstep(threshold, threshold * 2.0, dark);
+	// the dark side of a silhouette takes a deep blue line, as in hand-drawn pixel art
+	c = mix(c, c * vec3(0.42, 0.5, 0.78), edge * 2.2 * smoothstep(threshold, threshold * 2.0, dark));
 	// brighter than the pixel above: a lit upper edge (roofs, helmets, shoulders)
 	float lit = l - lu;
 	c *= 1.0 + shine * smoothstep(threshold, threshold * 2.0, lit) * step(dark, threshold);

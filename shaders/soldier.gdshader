@@ -54,6 +54,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = col;
+	toon_base = col;
+	ALBEDO = mix(col, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }

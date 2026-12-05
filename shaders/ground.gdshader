@@ -112,7 +112,9 @@ void fragment() {
 		c = mix(c, zone_col, 0.10 + border * 0.6);
 	}
 	// ragged, grassy borders for the painted light and the cast shadows
-	toon_jit = (vnoise(wpos.xz * 5.0) * 0.6 + vnoise(wpos.xz * 13.0) * 0.4 - 0.5) * 0.45;
-	ALBEDO = c;
+	toon_jit = ((1.0 - cells(wpos.xz * 2.2).x) * 0.55 + vnoise(wpos.xz * 9.0) * 0.45 - 0.5) * 0.5;
+	c = mix(c, toon_vivid(c), toon);
+	toon_base = c;
+	ALBEDO = mix(c, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }

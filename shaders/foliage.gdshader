@@ -44,10 +44,13 @@ void fragment() {
 		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		c *= mix(0.9 + 0.2 * vnoise(wp.xz * 3.0 + wp.y * 2.0), 1.0, toon);
 		// painted look: leaf clumps bend the light tones, and the crown edge breaks into leaves
-		float leaf = vnoise(wp.xz * 1.7 + wp.y * 1.3) * 0.65 + vnoise(wp.xz * 4.1 - wp.y * 3.3) * 0.35;
-		toon_jit = (leaf - 0.5) * 1.1;
+		// leaf clumps: rounded cells at two sizes, so tone borders run along scalloped leaf clusters
+		vec2 q1 = wp.xz * 1.5 + vec2(wp.y * 1.1, -wp.y * 0.8);
+		vec2 q2 = wp.xz * 3.4 + vec2(-wp.y * 2.3, wp.y * 1.9);
+		float leaf = (1.0 - cells(q1).x) * 0.6 + (1.0 - cells(q2).x) * 0.4;
+		toon_jit = (leaf - 0.45) * 1.25;
 		float rim = 1.0 - abs(dot(NORMAL, VIEW));
-		if (toon > 0.5 && rim > 0.48 + leaf * 0.5) {
+		if (toon > 0.5 && rim > 0.42 + leaf * 0.55) {
 			discard;
 		}
 	} else {
@@ -61,6 +64,8 @@ void fragment() {
 			discard;
 		}
 	}
-	ALBEDO = c;
+	c = mix(c, toon_vivid(c), toon);
+	toon_base = c;
+	ALBEDO = mix(c, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }

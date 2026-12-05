@@ -93,7 +93,9 @@ void fragment() {
 	c = mix(c, sd, beach * (1.0 - smoothstep(0.35, 0.55, slope)));
 	c = mix(c, vec3(0.55, 0.52, 0.4), smoothstep(0.0, -0.02, h));
 	// ragged, grassy borders for the painted light and the cast shadows
-	toon_jit = (vnoise(wpos.xz * 5.0) * 0.6 + vnoise(wpos.xz * 13.0) * 0.4 - 0.5) * 0.45;
-	ALBEDO = c;
+	toon_jit = ((1.0 - cells(wpos.xz * 2.2).x) * 0.55 + vnoise(wpos.xz * 9.0) * 0.45 - 0.5) * 0.5;
+	c = mix(c, toon_vivid(c), toon);
+	toon_base = c;
+	ALBEDO = mix(c, vec3(1.0), toon);
 	ROUGHNESS = 1.0;
 }

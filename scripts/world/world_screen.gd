@@ -573,7 +573,7 @@ func _process(delta: float) -> void:
 			_town_meshes(tn, t)
 	_weather_update()
 	if world_env:
-		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0) * (0.6 if Settings.pixel_art else 1.0)
+		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0) * (0.3 if Settings.pixel_art else 1.0)
 	if overlay:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if tiles:
