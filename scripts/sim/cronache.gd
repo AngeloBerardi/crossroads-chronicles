@@ -501,10 +501,52 @@ static func apply_fx(c: Campaign, fx: Dictionary) -> void:
 	if fx.has("note"):
 		c._note(fx["note"])
 
-## tournament champions and duellists: a lone captain, stronger each round
-static func arena_cfg(c: Campaign, rnd: int, seed: int) -> Dictionary:
-	var champ := {"hp": 10.0 * rnd, "atk": 1.5 * rnd, "def": 1.5 * rnd, "dmg": 1.5 * rnd, "armor": 1.0 * rnd}
-	return {"seed": seed, "max_per_side": 50, "arena": true, "biome": "green",
-		"armies": [{"regs": [], "captain": true, "guard": false, "faction": "player", "ai": -1},
-			{"regs": [], "captain": true, "guard": false, "faction": DB.REALMS[rnd % DB.REALMS.size()], "ai": 1}],
-		"mods": [battle_mods(c), {"cap": champ}]}
+## the champions who take on a captain: name, how they like to fight, what they carry and wear
+const CHAMPIONS := [
+	{"name": "Ruggero il Rosso", "style": "irruento", "weapon": "ascia", "helm": "bandana", "armour": "cloth"},
+	{"name": "Bastiano Cuordiferro", "style": "paziente", "weapon": "spada", "helm": "kettle", "armour": "mail"},
+	{"name": "Gisa la Lupa", "style": "volpe", "weapon": "spada", "helm": "", "armour": "cloth", "female": true},
+	{"name": "Corrado Mezzaspada", "style": "volpe", "weapon": "spada", "helm": "plumedhat", "armour": "cloth"},
+	{"name": "Fosco il Guercio", "style": "irruento", "weapon": "mazza", "helm": "cap", "armour": "mail"},
+	{"name": "Orlando della Torre", "style": "paziente", "weapon": "lancia", "helm": "sallet", "armour": "mail"},
+	{"name": "Ugo Mastrofabbro", "style": "colosso", "weapon": "mazza", "helm": "great", "armour": "plate"},
+	{"name": "Ettore di Valfonda", "style": "colosso", "weapon": "spadone", "helm": "barbute", "armour": "plate"},
+	{"name": "Messer Tancredi", "style": "maestro", "weapon": "spada", "helm": "armet", "armour": "plate"},
+	{"name": "Madonna Isotta", "style": "maestro", "weapon": "lancia", "helm": "", "armour": "mail", "female": true},
+]
+const WEAPON_BASE := {"spada": 8.0, "ascia": 9.0, "mazza": 9.0, "spadone": 16.0, "lancia": 9.0}
+
+## the captain as he enters the lists: his own weapon, shield, armour and practice
+static func duel_self(c: Campaign) -> Dictionary:
+	var lo := Armeria.loadout(c)
+	var mel: Dictionary = lo["melee"]
+	var weapon := str(mel.get("k", "spada"))
+	if not DuelSim.WEAPONS.has(weapon):
+		weapon = "spada"
+	var m := captain_mods(c)
+	var worn := 0
+	for v in Armeria.armour(c).values():
+		worn += int(v)
+	var skill := clampf(Eroe.sk(c, str(Armeria.SKILL_OF.get(weapon, "una_mano"))) / 200.0, 0.0, 1.0)
+	var power := clampf(1.0 + (float(mel.get("dmg", 6)) - float(WEAPON_BASE[weapon])) * 0.05 + float(m["atk"]) * 0.012, 0.75, 1.5)
+	var helms := ["", "cap", "kettle", "sallet", "armet", "armet"]
+	var helm: String = helms[clampi(int(Armeria.item(str(c.gear.get("testa", ""))).get("t", 0)), 0, 5)]
+	return {"name": str(c.hero["name"]), "weapon": weapon, "shield": not (lo["shield"] as Dictionary).is_empty(),
+		"hp": clampf(100.0 + float(m["hp"]) * 0.5, 90.0, 190.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
+		"skill": skill, "power": power, "helm": helm,
+		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate")}
+
+## a duel in person. `level` 0..3 is how good the other is; `style` picks the kind of champion
+static func duel_cfg(c: Campaign, level: int, seed: int, style := "") -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var pool := CHAMPIONS.filter(func(x): return style == "" or x["style"] == style)
+	var who: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+	level = clampi(level - (1 if c.diff == 0 else 0), 0, 3)
+	var big: bool = who["style"] == "colosso"
+	var him := {"name": who["name"], "weapon": who["weapon"], "shield": who["weapon"] in ["spada", "ascia", "mazza"],
+		"hp": 90.0 + level * 12.0 + (28.0 if big else 0.0), "armor": 2.0 + level * 1.4 + (2.0 if big else 0.0),
+		"skill": level * 0.2, "power": 1.0 + 0.04 * level, "helm": who["helm"], "armour": who["armour"],
+		"female": who.get("female", false), "size": 1.1 if big else 1.0}
+	return {"duel": true, "seed": seed, "style": who["style"], "level": level, "weather": c.weather,
+		"biome": weather_cfg(c)["biome"], "fighters": [duel_self(c), him]}

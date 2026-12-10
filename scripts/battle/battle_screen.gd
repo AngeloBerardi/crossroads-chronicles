@@ -93,11 +93,6 @@ func _ready() -> void:
 	_cam_update()
 	if not Settings.lean_battle:
 		Sfx.music("battle")
-	if sim.arena:
-		sim.start()
-		_set_direct(true)
-		cap_btn.visible = false
-		start_btn.visible = false
 		_toast(L.t("In guardia!"))
 
 func _exit_tree() -> void:
@@ -612,7 +607,7 @@ func _build_direct() -> void:
 ## who commands the other side, and how he likes to fight
 func _build_foe() -> void:
 	var g: AiGeneral = sim.ai[1]
-	if g == null or sim.arena:
+	if g == null:
 		return
 	foe_box = UI.card(8, Color(0.06, 0.05, 0.045, 0.85))
 	foe_box.position = Vector2(12, 68)
@@ -727,7 +722,7 @@ func _hud_update(delta: float) -> void:
 		if foe_desc.visible != (sim.phase == "deploy"):
 			foe_desc.visible = sim.phase == "deploy"
 			foe_box.reset_size()
-	start_btn.visible = sim.phase == "deploy" and not sim.arena
+	start_btn.visible = sim.phase == "deploy"
 	for c in cards:
 		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size())
 	if toast_t > 0.0:
@@ -849,8 +844,6 @@ func _on_card(id: int) -> void:
 func _set_direct(on: bool) -> void:
 	if on and (sim.captain_reg[0] < 0 or sim.captain_dead[0]):
 		return
-	if not on and sim.arena and not sim.captain_dead[0]:
-		return
 	sim.direct = on
 	if not on:
 		sim.direct_block(false)
@@ -858,8 +851,6 @@ func _set_direct(on: bool) -> void:
 	cards_box.get_parent().visible = not on
 	fan.visible = false
 	if not on:
-		if sim.arena:
-			return
 		dist = 100.0
 		joy_vec = Vector2.ZERO
 

@@ -28,6 +28,10 @@ func _ready() -> void:
 			var ls: Node = load("res://scripts/tools/look_siege.gd").new()
 			ls.out = a.substr(8)
 			add_child(ls)
+		if a.begins_with("--duel="):
+			var ld: Node = load("res://scripts/tools/look_duel.gd").new()
+			ld.dir = a.substr(7)
+			add_child(ld)
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)
@@ -320,15 +324,23 @@ func smoke() -> void:
 	c.raise_skill("forza")
 	Cronache.buy_equip(c, "arma", 2)
 	Cronache.trade(c, c.towns[0], "vino", 5)
-	print("smoke: arena")
+	print("smoke: duel")
 	Game.tourney_round = 1
 	Game.tourney_town = 0
-	Game.start_battle(Cronache.arena_cfg(c, 1, 5), "tourney")
+	Game.start_battle(Game.tourney_cfg(), "tourney")
 	await tree.create_timer(0.5).timeout
 	var ar = Game.screen
-	ar.speed = 4.0
-	await tree.create_timer(2.0).timeout
-	print("smoke: arena ticks ", ar.sim.tick)
+	ar._begin()
+	ar.sim.ai_on = [true, true]
+	ar._pause()
+	ar.paused = false
+	ar._close_card()
+	ar._dodge()
+	ar.sim.kick(0)
+	await tree.create_timer(0.5).timeout
+	ar.sim.step(6000)
+	await tree.create_timer(2.8).timeout
+	print("smoke: duel ticks ", ar.sim.tick, " winner ", ar.sim.winner)
 	Game.battle_from = "duel"
 	Game.battle_finished(ar.sim.results())
 	await tree.create_timer(0.5).timeout

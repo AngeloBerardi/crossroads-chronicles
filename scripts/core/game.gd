@@ -18,6 +18,7 @@ const SCREENS := {
 	"battle": "res://scripts/battle/battle_screen.gd",
 	"world": "res://scripts/world/world_screen.gd",
 	"newgame": "res://scripts/ui/new_campaign.gd",
+	"duel": "res://scripts/battle/duel_screen.gd",
 }
 
 ## the few facts of the saved campaign shown on the title screen ({} if there is none)
@@ -36,7 +37,7 @@ func save_summary() -> Dictionary:
 	return {"name": str(hero.get("name", "")), "lvl": int(hero.get("lvl", 1)), "men": men, "gold": int(d.get("gold", 0)), "day": int(float(d.get("hours", 0.0)) / 24.0) + 1}
 
 func goto(name: String) -> void:
-	if name != "battle" and Settings.in_battle:
+	if not name in ["battle", "duel"] and Settings.in_battle:
 		Settings.mark_battle(false)
 	if screen:
 		screen.queue_free()
@@ -54,7 +55,13 @@ func start_battle(cfg: Dictionary, from: String) -> void:
 	pending_battle = cfg
 	battle_from = from
 	Settings.mark_battle(true)
-	goto("battle")
+	goto("duel" if cfg.get("duel", false) else "battle")
+
+## the three bouts of a tournament: each champion better than the last, a master in the final
+func tourney_cfg() -> Dictionary:
+	var cfg := Cronache.duel_cfg(campaign, tourney_round, randi() % 99999, "maestro" if tourney_round >= 3 else "")
+	cfg["title"] = L.t("Torneo di %s · turno %d di 3") % [campaign.towns[tourney_town]["name"], tourney_round]
+	return cfg
 
 func battle_finished(res: Dictionary) -> void:
 	Settings.mark_battle(false)
@@ -78,7 +85,7 @@ func battle_finished(res: Dictionary) -> void:
 		if res["winner"] == 0 and tourney_round < 3:
 			tourney_round += 1
 			c.gain_xp(25)
-			start_battle(Cronache.arena_cfg(c, tourney_round, randi() % 99999), "tourney")
+			start_battle(tourney_cfg(), "tourney")
 			return
 		if res["winner"] == 0:
 			var prize := 350 + 50 * c.diff

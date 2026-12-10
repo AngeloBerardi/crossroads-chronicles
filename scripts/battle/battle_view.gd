@@ -193,7 +193,7 @@ func _town_inside() -> void:
 
 ## farmhouses, barns and haystacks on the hills around the field (never on the field itself)
 func _countryside() -> void:
-	if sim.siege or sim.arena:
+	if sim.siege:
 		return
 	var t := sim.terrain
 	var rng := RandomNumberGenerator.new()
@@ -784,7 +784,7 @@ func _field_at(x: float, z: float) -> int:
 
 func _fields(gmat: Material, mat: Material, rng: RandomNumberGenerator) -> void:
 	var t := sim.terrain
-	if sim.siege or sim.arena:
+	if sim.siege:
 		return
 	var tries := 0
 	while plots.size() < 3 and tries < 40:

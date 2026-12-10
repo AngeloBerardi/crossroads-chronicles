@@ -30,7 +30,6 @@ var captain_reg := [-1, -1]
 var captain_dead := [false, false]
 var power0 := [0.0, 0.0]
 var last_blood := 0
-var arena := false
 var weather := "Sereno"
 var mods: Array = [{}, {}]
 var cry_cd := 0
@@ -117,7 +116,6 @@ func setup(cfg: Dictionary) -> void:
 	grows = int(ceil(H / CELL)) + 2
 	ghead.resize(gcols * grows)
 	var maxps := int(cfg.get("max_per_side", 400))
-	arena = bool(cfg.get("arena", false))
 	weather = str(cfg.get("weather", "Sereno"))
 	mods = (cfg.get("mods", [{}, {}]) as Array).duplicate(true)
 	while mods.size() < 2:
@@ -480,10 +478,6 @@ func deploy_zone(side: int) -> Rect2:
 	return Rect2(12, 13, W - 24, 62)
 
 func auto_deploy(side: int) -> void:
-	if arena:
-		var cap := regs[captain_reg[side]]
-		_place(cap, Vector2(W * 0.5, H * 0.5 + (9.0 if side == 0 else -9.0)), Vector2(0, -1) if side == 0 else Vector2(0, 1))
-		return
 	var z := deploy_zone(side)
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
 	var front_y := z.position.y + z.size.y - 22.0 if side == 0 else z.position.y + 22.0
@@ -584,7 +578,7 @@ func _deploy_defenders(inf: Array, arc: Array, cav: Array, eng: Array, fwd: Vect
 		_place(regs[captain_reg[def_side]], Vector2(W * 0.5, wall_y - out * 30.0), fwd)
 
 func _place(r: Regiment, p: Vector2, f: Vector2) -> void:
-	var z := deploy_zone(r.side) if not arena else Rect2(0, 0, W, H)
+	var z := deploy_zone(r.side)
 	var hw := minf(r.front_width() * 0.5, z.size.x * 0.5)
 	p.x = clampf(p.x, z.position.x + hw, z.end.x - hw)
 	p.y = clampf(p.y, z.position.y, z.end.y)
@@ -618,8 +612,6 @@ func start() -> void:
 				ai[side].on_start()
 		if ally_ai != null:
 			ally_ai.on_start()
-		if arena and captain_reg[1] >= 0 and captain_reg[0] >= 0:
-			order_attack(captain_reg[1], captain_reg[0], true)
 		event.emit("start", {})
 
 # ---------------------------------------------------------------- orders (player)
@@ -1832,7 +1824,7 @@ func side_power(side: int) -> float:
 func _check_end() -> void:
 	var act := [0, 0]
 	for r in regs:
-		if r.is_active() and (not r.captain or arena) and r.machine == "":
+		if r.is_active() and not r.captain and r.machine == "":
 			act[r.side] += 1
 	var limit := SIEGE_LIMIT if siege else TIME_LIMIT
 	var stall := tick > (3500 if siege else 2400) and tick - last_blood > (1500 if siege else 1100)

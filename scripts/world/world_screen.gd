@@ -1622,7 +1622,9 @@ func _open_town(tid: int, tab := "menu") -> void:
 				c.gold -= 20
 				_close()
 				Game.save_campaign()
-				Game.start_battle(Cronache.arena_cfg(c, 1, randi() % 99999), "practice")))
+				var cfg := Cronache.duel_cfg(c, clampi(int(c.hero["lvl"]) / 6, 0, 3), randi() % 99999)
+				cfg["title"] = L.t("Allenamento")
+				Game.start_battle(cfg, "practice")))
 		"torneo":
 			v.add_child(UI.label(L.t("Tre sfide contro campioni sempre più forti, in persona. Il vincitore prende il premio e la fama."), 20))
 			v.add_child(UI.label(L.t("Iscrizione: 50 fiorini  ·  premio: %d") % (350 + 50 * c.diff), 20, UI.BRASS))
@@ -1635,7 +1637,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 				Game.save_campaign()
 				Game.tourney_round = 1
 				Game.tourney_town = tid
-				Game.start_battle(Cronache.arena_cfg(c, 1, randi() % 99999), "tourney")))
+				Game.start_battle(Game.tourney_cfg(), "tourney")))
 		"condotta":
 			if c.contract.is_empty():
 				if t["f"] == "player":
@@ -1816,7 +1818,9 @@ func _on_road_event(ev: int) -> void:
 			_close()
 			if out.get("duel", false):
 				Game.save_campaign()
-				Game.start_battle(Cronache.arena_cfg(c, 1 + c.day() / 20, randi() % 99999), "duel")
+				var cfg := Cronache.duel_cfg(c, clampi(1 + c.day() / 25, 1, 3), randi() % 99999)
+				cfg["title"] = L.t("Sfida sulla strada")
+				Game.start_battle(cfg, "duel")
 				return
 			if out.has("ok"):
 				var good: bool = out["ok"]

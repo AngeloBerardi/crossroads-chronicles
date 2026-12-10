@@ -116,11 +116,7 @@ func _initialize() -> void:
 	var c2 := Campaign.new()
 	c2.from_dict(d)
 	check(c2.gold == c.gold and c2.towns.size() == c.towns.size() and c2.parties.size() == c.parties.size(), "campaign: save and load")
-	# arena duel ends with one captain down
-	var ar := BattleSim.new()
-	ar.setup(Cronache.arena_cfg(c, 1, 3))
-	ar.run_to_end()
-	check(ar.phase == "over" and (ar.captain_dead[0] or ar.captain_dead[1]), "arena: a duel ends with a fallen captain (%d ticks)" % ar.tick)
+	_duel(c)
 	# a siege won gives a fief that pays rent
 	var tid := 0
 	var cfg := c.siege_cfg(tid, 150)
@@ -634,6 +630,90 @@ func _hosts() -> void:
 
 ## the siege camp on the map: engines cost timber and iron, walls break day by day, towns give in,
 ## lords lay real sieges and a town of yours can be held in person
+# ---------------------------------------------------------------- the duel
+func _pair(seed: int, style := "irruento", level := 1) -> DuelSim:
+	var d := DuelSim.new()
+	d.setup({"seed": seed, "style": style, "level": level, "fighters": [{"name": "A"}, {"name": "B"}]})
+	d.ai_on = [false, false]
+	d.f[0].pos = Vector2(0, 0.7)
+	d.f[1].pos = Vector2(0, -0.7)
+	return d
+
+func _duel(c: Campaign) -> void:
+	var cfg := Cronache.duel_cfg(c, 1, 3)
+	var d := DuelSim.new()
+	d.setup(cfg)
+	d.ai_on = [true, true]
+	d.step(20000)
+	check(d.over and d.winner >= 0, "duel: a fight ends with a man down (%d ticks)" % d.tick)
+	var again := DuelSim.new()
+	again.setup(cfg)
+	again.ai_on = [true, true]
+	again.step(20000)
+	check(again.tick == d.tick and again.winner == d.winner and again.f[0].hp == d.f[0].hp, "duel: same fighters, same fight")
+	# a guard on the right side stops the blow, on the wrong side it does not
+	d = _pair(1)
+	d.guard(1, DuelSim.LEFT)
+	d.step(20)
+	d.attack(0, DuelSim.LEFT)
+	d.step(d.f[0].t)
+	check(d.f[1].hp == d.f[1].hp_max and d.f[1].wind < 100.0, "duel: a guard on the right side stops the blow and costs breath")
+	d = _pair(1)
+	d.guard(1, DuelSim.RIGHT)
+	d.step(20)
+	d.attack(0, DuelSim.HIGH)
+	d.step(60)
+	check(d.f[1].hp < d.f[1].hp_max, "duel: a guard on the wrong side lets it through")
+	# raised at the last instant it is a parry, and the attacker is thrown off balance
+	d = _pair(2)
+	d.attack(0, DuelSim.HIGH)
+	d.step(d.f[0].t - 4)
+	d.guard(1, DuelSim.HIGH)
+	d.step(4)
+	check(d.f[0].state == DuelSim.S.STAGGER and d.f[1].riposte > 0 and d.f[1].parries == 1, "duel: a guard raised at the last instant is a parry")
+	# a change of side before the blow falls is a feint
+	d = _pair(3)
+	d.attack(0, DuelSim.LEFT)
+	d.step(6)
+	check(d.attack(0, DuelSim.RIGHT) and d.f[0].dir == DuelSim.RIGHT, "duel: a feint changes the side of the blow")
+	d.step(d.f[0].t - 2)
+	check(not d.attack(0, DuelSim.HIGH) and d.f[0].dir == DuelSim.RIGHT, "duel: too late to feint")
+	# the kick opens a guard, the step aside avoids the blow
+	d = _pair(4)
+	d.guard(1, DuelSim.HIGH)
+	d.step(20)
+	d.kick(0)
+	d.step(10)
+	check(d.f[1].state == DuelSim.S.STAGGER, "duel: a kick breaks a guard")
+	d = _pair(5)
+	d.attack(0, DuelSim.HIGH, true)
+	d.step(d.f[0].t - 5)
+	d.dodge(1, Vector2(1, 0))
+	d.step(6)
+	check(d.f[1].hp == d.f[1].hp_max, "duel: a dodge avoids a heavy blow")
+	# out of breath the arm is slow and a held guard gives way
+	d = _pair(6)
+	d.f[1].wind = 3.0
+	d.guard(1, DuelSim.LEFT)
+	d.step(10)
+	d.f[1].wind = 3.0
+	d.attack(0, DuelSim.LEFT)
+	d.step(40)
+	check(d.f[1].hp < d.f[1].hp_max, "duel: without breath the guard breaks")
+	var long := _pair(7)
+	long.f[0].weapon = "lancia"
+	long.f[0].w = DuelSim.WEAPONS["lancia"]
+	long.f[0].pos = Vector2(0, 1.4)
+	long.f[1].pos = Vector2(0, -1.4)
+	long.attack(0, DuelSim.THRUST)
+	long.step(60)
+	check(long.f[1].hp < long.f[1].hp_max, "duel: the spear reaches where the sword does not")
+	for style in DuelSim.STYLES:
+		var easy := _pair(8, style, 3)
+		easy.ai_on = [false, true]
+		easy.step(900)
+		check(easy.f[0].hp < easy.f[0].hp_max, "duel: %s lands blows on a man who stands still" % style)
+
 func _camp() -> void:
 	var c := Campaign.new()
 	c.new_game(77)
