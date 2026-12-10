@@ -30,6 +30,9 @@ Misurato dai test: a truppe pari il Veterano batte la Recluta in 5 casi su 6 o p
 - Soldati: `MultiMesh` per tipo di modello, modelli a blocchi (`MeshKit`), animazione nello shader (passo, affondo, corsa), colore della squadra al posto del magenta. Caduti a terra. Niente file di modelli: tutto in codice.
 - Bandiere per plotone, anelli di selezione, frecce in arco, anteprima della linea (quadratini dove staranno gli uomini).
 
+## Menu
+Legno scuro e ottone. Dove un disegno metterebbe un'illustrazione c'è il gioco vero: il luogo in 3D dietro il menu, i soldati e i volti dai modelli di battaglia (fotografati una volta in un piccolo studio). Un solo bottone d'ottone per schermata, pagine al posto dello scorrimento.
+
 ## Comandi (telefono)
 Tocco su un plotone = selezione; tocco sul campo = marcia; trascinare con selezione = **disegnare la linea** (lunghezza = fronte, verso = avanti); tocco su un nemico = attacco. Due dita: spostare, avvicinare, ruotare. Medaglione sinistro = ordini a ventaglio (Carica, Tieni, Corsa, Larga, Tiro libero, Ripiega); medaglione destro = capitano in persona.
 

@@ -24,6 +24,8 @@ var dragging := false
 var pinch0 := 0.0
 var goal_town := -1
 var modal: Control
+var view: Vista                 # the 3D view of the place you are visiting, under its menus
+var view_key := ""
 var flag_cache := {}
 var world3d: Node3D
 var names: Control
@@ -573,10 +575,12 @@ func _process(delta: float) -> void:
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
-	# the light of the hour and the weather of the day
-	if Engine.get_process_frames() % 6 == 0:
+	# the light of the hour and the weather of the day (unless a place's view has the stage)
+	var free := Vista.holding == 0
+	svc.visible = free
+	if free and Engine.get_process_frames() % 6 == 0:
 		Look.apply(fmod(c.hours, 24.0), c.weather, true, sun, world_env.environment)
-	if c.weather != "Nebbia":
+	if free and c.weather != "Nebbia":
 		# the higher the eye, the farther off the haze begins: the realm never washes out
 		RenderingServer.global_shader_parameter_set("fog_par", Vector4(maxf(150.0, dist * 1.25), 0.0011 * clampf(180.0 / dist, 0.2, 1.0), 0.8, 0.004))
 	if sun:
@@ -887,6 +891,25 @@ func _hud_update(delta: float) -> void:
 func _toast(t: String) -> void:
 	if hud_ui:
 		hud_ui.notify(t)
+	if modal == null and view == null:
+		return
+	# a menu hides the notices of the map: say it again on top
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ornate.card("active", 10))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UI.label(t, 16, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(520, 0)
+	p.add_child(l)
+	add_child(p)
+	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_left = 0; p.offset_right = 0; p.offset_top = -14; p.offset_bottom = -14
+	var tw := p.create_tween()
+	tw.tween_interval(2.8)
+	tw.tween_property(p, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(p.queue_free)
 
 # ---------------------------------------------------------------- input
 func _ground(screen: Vector2) -> Vector2:
@@ -1017,12 +1040,16 @@ func _tap(screen: Vector2) -> void:
 		_toast(L.t("Non si passa di lì."))
 
 # ---------------------------------------------------------------- panels
-func _modal(title: String, w := 640.0) -> VBoxContainer:
-	_close()
+func _modal(title: String, w := 640.0, keep_view := false, aside := false) -> VBoxContainer:
+	if keep_view:
+		_drop()
+	else:
+		_close()
 	modal = Control.new()
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(modal)
-	modal.add_child(UI.dim())
+	if not aside:
+		modal.add_child(UI.dim())
 	var p := UI.panel(Vector2(w, 0))
 	p.add_theme_stylebox_override("panel", Ornate.panel(26))
 	var sc := Pager.new()
@@ -1032,15 +1059,51 @@ func _modal(title: String, w := 640.0) -> VBoxContainer:
 	var v := UI.vbox(10)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
-	v.add_child(UI.label(title, 32, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
-	modal.add_child(UI.center(p))
+	var head := UI.label(title, 30, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(head)
+	if aside:
+		# down the left side, so that the place stays in sight
+		var box := UI.center(p)
+		box.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		box.offset_right = w + 20
+		modal.add_child(box)
+	else:
+		modal.add_child(UI.center(p))
 	UI.pop_in(p)
 	return v
 
-func _close() -> void:
+func _drop() -> void:
 	if modal:
 		modal.queue_free()
 		modal = null
+
+## leave whatever is open, the view of the place with it
+func _close() -> void:
+	_drop()
+	if view:
+		view.queue_free()
+		view = null
+		view_key = ""
+
+## the 3D view of a place, kept while you move between its pages
+func _show_view(key: String, spec: Dictionary) -> void:
+	if view and view_key == key:
+		return
+	if view:
+		view.queue_free()
+	view = Vista.new()
+	view.setup(spec)
+	view_key = key
+	add_child(view)
+
+func _town_view(tid: int) -> void:
+	var t: Dictionary = c.towns[tid]
+	var own: bool = t["f"] == "player"
+	_show_view("t%d%s" % [tid, t["f"]], {"kind": "castle" if t.get("kind", "town") == "castle" else "town", "seed": tid * 13 + 7,
+		"banner": UI.BLUE if own else DB.faction_color(t["f"]), "capital": t.has("capital") and t["f"] == t["capital"],
+		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "panel": SIDE_W / maxf(1.0, get_viewport_rect().size.x),
+		"season": Cronache.season(c)})
 
 func back() -> void:
 	if modal:
@@ -1058,7 +1121,10 @@ func _on_encounter(pid: int) -> void:
 	var head := UI.hbox(12)
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(head)
-	head.add_child(UI.medal("skull" if e["f"] == "bandits" else ("crown" if e.get("king", false) else "helm"), 64, UI.RED if hostile else DB.faction_color(e["f"]), Color(0.12, 0.1, 0.08)))
+	if e["kind"] == "lord" and e.has("hero"):
+		head.add_child(_face(int(e["hero"]), 76))
+	else:
+		head.add_child(UI.medal("skull" if e["f"] == "bandits" else ("crown" if e.get("king", false) else "helm"), 64, UI.RED if hostile else DB.faction_color(e["f"]), Color(0.12, 0.1, 0.08)))
 	var hv := UI.vbox(0)
 	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(hv)
@@ -1115,9 +1181,16 @@ func _tabs(v: VBoxContainer, tabs: Array, cur: String, cb: Callable) -> void:
 		h.add_child(b)
 	v.add_child(h)
 
-func _row(v: VBoxContainer, glyph: String, text: String, btn: String, cb: Callable, enabled := true, bw := 190.0) -> void:
+func _row(v: VBoxContainer, glyph: String, text: String, btn: String, cb: Callable, enabled := true, bw := 190.0, pic: Texture2D = null) -> void:
 	var h := UI.hbox(10)
-	if glyph != "":
+	if pic:
+		# a face or a soldier in the round, from our own figures
+		var tr := TextureRect.new()
+		tr.texture = pic
+		tr.custom_minimum_size = pic.get_size()
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		h.add_child(tr)
+	elif glyph != "":
 		var g := Glyph.new()
 		g.kind = glyph
 		g.custom_minimum_size = Vector2(34, 34)
@@ -1141,109 +1214,92 @@ func _say(t: String) -> void:
 const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Notabili", "condotta": "Condotta",
 	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti",
 	"gilda": "Gilda dei mercanti", "banco": "Banco", "porto": "Porto", "magazzino": "Magazzino"}
-const TOWN_LINES := ["Le campane chiamano al mercato; dalle botteghe arriva odore di cuoio e di ferro battuto.",
-	"Bandiere sulle torri, carri alle porte, e la guardia che vi squadra dall'alto.",
-	"Vicoli stretti, osterie piene e un viavai di mercanti venuti da lontano.",
-	"Sulla piazza si gioca a dadi e si arruolano gli uomini: qui si trova sempre chi cerca paga."]
+const SIDE_W := 500.0
 
-const SIDE_W := 800.0
-const ENTRY_COLS := 3
-
-func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS) -> VBoxContainer:
-	_close()
+## the screen of a place: its 3D view, your strip on top, the menu down the left side
+func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS, tid := -1) -> VBoxContainer:
+	_drop()
+	if tid >= 0:
+		_town_view(tid)
 	modal = Control.new()
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(modal)
-	var shade := ColorRect.new()
-	shade.color = Color(0, 0, 0, 0.35)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	modal.add_child(shade)
+	# --- the strip across the top
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", Ornate.bar(6))
+	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	bar.offset_bottom = TopBar.H
+	modal.add_child(bar)
+	var top := UI.hbox(8)
+	bar.add_child(top)
+	top.add_child(TopBar.captain(c))
+	var food := c.food / maxi(1, Cronache.food_per_day(c))
+	for chip in [UI.ichip("men", "%d / %d" % [Truppe.men(c), Truppe.cap(c)], UI.PARCH), UI.ichip("food", L.t("%d giorni") % food, UI.PARCH if food > 3 else UI.RED)]:
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_child(chip)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	for t in [["personaggio", "Capitano"], ["inventario", "Inventario"], ["truppe", "Truppe"], ["clan", "Clan"], ["missioni", "Missioni"]]:
+		var key: String = t[0]
+		top.add_child(UI.tab_button(L.t(t[1]), func(): open_book(key, "", tid if key == "inventario" else -1), false, "", 0, 50, 13))
+	top.add_child(TopBar.close_button(func():
+		Game.save_campaign()
+		_close()))
+	# --- the menu
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Ornate.panel(24))
+	p.add_theme_stylebox_override("panel", Ornate.side(14))
 	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	p.offset_left = 10; p.offset_top = 8; p.offset_bottom = -8; p.offset_right = SIDE_W
+	p.offset_top = TopBar.H
+	p.offset_right = SIDE_W
 	modal.add_child(p)
-	UI.slide_in(p, Vector2(-120, 0), 0.0, 0.3)
+	UI.slide_in(p, Vector2(-100, 0), 0.0, 0.25)
 	var outer := UI.vbox(8)
 	p.add_child(outer)
 	var head := UI.hbox(12)
 	outer.add_child(head)
+	if crest != "":
+		head.add_child(UI.medal(crest, 58, crest_col, crest_col.darkened(0.7)))
+	var hv := UI.vbox(0)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(hv)
+	var nm := UI.title(title, 28 if title.length() < 20 else 22, UI.BRASS)
+	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	hv.add_child(nm)
+	if sub != "":
+		hv.add_child(UI.wrap(sub, 14, UI.MUTED))
 	var sc := Pager.new()
 	outer.add_child(sc)
 	var v := UI.vbox(8)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
-	if crest != "":
-		head.add_child(UI.medal(crest, 64, crest_col, crest_col.darkened(0.7)))
-	var hv := UI.vbox(0)
-	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(hv)
-	hv.add_child(UI.label(title, 34, UI.BRASS))
-	if sub != "":
-		var sl := UI.wrap(sub, 16, UI.MUTED)
-		hv.add_child(sl)
-	var xb := UI.icon_button("x", _close, 48, L.t("Chiudi"))
-	xb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	head.add_child(xb)
+	v.set_meta("outer", outer)
 	return v
 
-## one menu entry as an icon card, two per row, like the town screens of the big map games on
-## phones: a painted medallion, a short title, one muted line of detail
+## the one way out, pinned under the menu
+func _way_out(v: VBoxContainer, text: String, cb: Callable) -> void:
+	var outer: VBoxContainer = v.get_meta("outer")
+	outer.add_child(UI.leave(text, cb))
+
+## one line of the place's menu; two abreast (one, if `cols` is set to 1 on the box)
 func _entry(v: VBoxContainer, glyph: String, text: String, detail: String, cb: Callable, enabled := true) -> void:
+	var cols: int = v.get_meta("cols", 2)
 	var grid: GridContainer = null
 	if v.get_child_count() > 0 and v.get_child(v.get_child_count() - 1) is GridContainer and v.get_child(v.get_child_count() - 1).has_meta("entries"):
 		grid = v.get_child(v.get_child_count() - 1)
 	else:
 		grid = GridContainer.new()
-		grid.columns = ENTRY_COLS
+		grid.columns = cols
 		grid.set_meta("entries", true)
 		grid.add_theme_constant_override("h_separation", 8)
-		grid.add_theme_constant_override("v_separation", 8)
+		grid.add_theme_constant_override("v_separation", 6)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(grid)
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 100 if detail != "" else 86)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.disabled = not enabled
-	b.focus_mode = Control.FOCUS_NONE
-	for st in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, Ornate.card(st, 0))
-	b.pressed.connect(func():
-		Sfx.play("click")
-		cb.call())
-	UI.juice(b)
-	var col := UI.vbox(2)
-	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	col.offset_left = 8; col.offset_right = -8; col.offset_top = 8; col.offset_bottom = -6
-	col.alignment = BoxContainer.ALIGNMENT_BEGIN
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(col)
-	var md := UI.medal(glyph, 44, UI.BRASS if enabled else Color(0.4, 0.36, 0.3), Color(0.12, 0.1, 0.08))
-	md.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	if not enabled:
-		md.modulate = Color(1, 1, 1, 0.5)
-	col.add_child(md)
-	var tl := UI.label(text, 17, UI.PARCH if enabled else UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tl.max_lines_visible = 2
-	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if UI.BOLD:
-		tl.add_theme_font_override("font", UI.BOLD)
-	col.add_child(tl)
-	if detail != "":
-		var dl := UI.label(detail, 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		dl.clip_text = true
-		dl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		dl.custom_minimum_size = Vector2(10, 0)
-		dl.tooltip_text = detail
-		dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(dl)
+	var b := UI.entry(glyph, text, detail, cb, enabled, 56)
 	grid.add_child(b)
-	b.modulate.a = 0.0
-	var tw := b.create_tween()
-	tw.tween_interval(0.03 * grid.get_child_count())
-	tw.tween_property(b, "modulate:a", 1.0, 0.18)
 
 func _town_menu(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
@@ -1254,19 +1310,21 @@ func _town_menu(tid: int) -> void:
 		who += "  ·  " + L.t("signore: ") + str(t["owner"])
 	if t.has("capital") and t["f"] == t["capital"]:
 		who += "  ·  " + L.t("capitale")
-	var v := _side_modal(t["name"], (L.t("Castello") if castle else L.t("Città")) + "  ·  " + who, "tower" if castle else "castle", UI.BRASS if own else DB.faction_color(t["f"]))
+	var v := _side_modal(t["name"], (L.t("Castello") if castle else L.t("Città")) + "  ·  " + who, "tower" if castle else "castle", UI.BRASS if own else DB.faction_color(t["f"]), tid)
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 6)
 	chips.add_theme_constant_override("v_separation", 6)
-	chips.add_child(UI.ichip("helm", str(int(t["garrison"])), UI.PARCH, L.t("Guarnigione")))
+	var stat := func(glyph: String, name: String, value: String, col: Color) -> Control:
+		return UI.ichip(glyph, name + "  " + value, col, name)
 	Borghi.ensure_town(c, t)
-	chips.add_child(UI.ichip("star", L.t(Borghi.pro_label(t)), UI.BRASS, L.t("Prosperità")))
-	chips.add_child(UI.ichip("food", str(int(t["foodst"])), UI.GREEN if float(t["foodst"]) > 10 else UI.RED, L.t("Cibo")))
-	chips.add_child(UI.ichip("spear", str(int(t["mil"])), UI.PARCH, L.t("Milizia")))
+	chips.add_child(stat.call("growth", L.t("Prosperità"), L.t(Borghi.pro_label(t)), UI.BRASS))
+	chips.add_child(stat.call("helm", L.t("Guarnigione"), str(int(t["garrison"])), UI.PARCH))
+	chips.add_child(stat.call("food", L.t("Cibo"), str(int(t["foodst"])), UI.GREEN if float(t["foodst"]) > 10 else UI.RED))
+	chips.add_child(stat.call("spear", L.t("Milizia"), str(int(t["mil"])), UI.PARCH))
 	if own:
 		Regno.fief(t)
-		chips.add_child(UI.ichip("heart", str(int(t["loyal"])), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED, L.t("Lealtà")))
-		chips.add_child(UI.ichip("coin", str(Regno.rent(c, t)), UI.BRASS, L.t("Rendita")))
+		chips.add_child(stat.call("heart", L.t("Lealtà"), str(int(t["loyal"])), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED))
+		chips.add_child(stat.call("coin", L.t("Rendita"), str(Regno.rent(c, t)), UI.BRASS))
 	if int(t.get("tourney", 0)) >= c.day():
 		chips.add_child(UI.ichip("shield", L.t("Torneo"), UI.BRASS))
 	if Regno.feast_here(c, tid):
@@ -1277,7 +1335,7 @@ func _town_menu(tid: int) -> void:
 		chips.add_child(UI.ichip("plague", L.t("Peste"), UI.RED))
 	var rel := int(c.rep.get(t["f"], 0))
 	if not own and t["f"] != "bandits":
-		chips.add_child(UI.ichip("seal", ("+" if rel > 0 else "") + str(rel), UI.GREEN if rel >= 0 else UI.RED, L.t("Stima")))
+		chips.add_child(stat.call("seal", L.t("Stima"), ("+" if rel > 0 else "") + str(rel), UI.GREEN if rel >= 0 else UI.RED))
 	v.add_child(chips)
 	# wanted man
 	if not c.hostile_to_player(t["f"]) and Regno.wanted(c, t["f"]):
@@ -1286,7 +1344,7 @@ func _town_menu(tid: int) -> void:
 		_entry(v, "skull", L.t("Paga la taglia") + " (%d)" % bt, "", func():
 			_say(Regno.pay_bounty(c, t["f"]))
 			_open_town(tid), c.gold >= bt)
-		v.add_child(UI.primary(L.t("Vai via"), _close))
+		_way_out(v, L.t("Vai via"), _close)
 		return
 	# enemy walls: the siege camp
 	if not c.can_enter(t):
@@ -1303,6 +1361,7 @@ func _town_menu(tid: int) -> void:
 					have.append(L.t(Campaign.ENGINES[k]["name"]) + (" x%d" % int(camp[k]) if int(camp[k]) > 1 else ""))
 			v.add_child(UI.label(L.t("Campo d'assedio: giorno %d  ·  ") % int(camp.get("days", 0)) + (", ".join(have) if not have.is_empty() else L.t("nessuna macchina")), 16, UI.BRASS))
 		v.add_child(UI.section(L.t("Campo d'assedio")))
+		v.set_meta("cols", 1)
 		for k in Campaign.ENGINES:
 			var kk: String = k
 			var cost := c.engine_cost(k)
@@ -1319,42 +1378,55 @@ func _town_menu(tid: int) -> void:
 		_entry(v, "retreat", L.t("Togli l'assedio"), "", func():
 			c.siege_camp = {}
 			_close())
+		_way_out(v, L.t("Vai via"), _close)
 		return
 	Mondo.progress(c, "town", tid)
 	if Eventi.plague_at(c, t) and int(t.get("pl_day", -1)) != c.day():
 		t["pl_day"] = c.day()
 		_toast(L.t(Eventi.on_enter(c, t)))
-	v.add_child(UI.wrap(L.t(TOWN_LINES[(tid + c.day() / 5) % TOWN_LINES.size()]), 17, UI.PARCH))
 	if Regno.feast_here(c, tid):
-		_entry(v, "cup", L.t("Vai alla festa"), L.t("Signori, musici, e forse un matrimonio."), func(): _open_town(tid, "festa"))
+		_entry(v, "cup", L.t("La festa"), L.t("Signori e musici"), func(): _open_town(tid, "festa"))
 	if castle:
-		_entry(v, "people", L.t("Recluta truppe"), L.t("Uomini %d / %d  ·  volontari: %d tipi") % [Truppe.men(c), Truppe.cap(c), t["pool"].size()], func(): _open_town(tid, "reclute"))
+		_entry(v, "people", L.t("Recluta"), L.t("Volontari: %d tipi") % t["pool"].size(), func(): _open_town(tid, "reclute"))
 	else:
 		var nots := Borghi.notables_at(c, "t%d" % tid)
 		var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
-		_entry(v, "people", L.t("Notabili: reclute e favori"), L.t("%d notabili  ·  %d chiedono un favore  ·  uomini %d / %d") % [nots.size(), favs, Truppe.men(c), Truppe.cap(c)], func(): _open_town(tid, "notabili"))
+		_entry(v, "people", L.t("Notabili"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_town(tid, "notabili"))
 	var present := _lords_here(tid)
 	if not present.is_empty():
-		_entry(v, "crown", L.t("Signori presenti"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
+		_entry(v, "crown", L.t("Signori"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
 	if own:
-		_entry(v, "seal", L.t("Gestisci il feudo"), L.t("Prosperità, lealtà, cibo, cantieri, tasse, governatore"), func(): _open_town(tid, "feudo"))
+		_entry(v, "seal", L.t("Il feudo"), L.t("Tasse e cantieri"), func(): _open_town(tid, "feudo"))
 	if not castle:
-		_entry(v, "fair", L.t("Mercato"), L.t("Viveri, merci da commerciare, carovane"), func(): _open_town(tid, "mercato"))
-	_entry(v, "anvil", L.t("Armaiolo e fucina"), L.t("Armi, armature, cavalli. Vendi il bottino, forgia"), func(): open_book("inventario", "", tid))
+		_entry(v, "stall", L.t("Mercato"), L.t("Viveri e merci"), func(): _open_town(tid, "mercato"))
+	_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
 	if not castle:
-		_entry(v, "cup", L.t("Taverna"), L.t("Mercenari, compagni, voci, riscatti dei prigionieri"), func(): _open_town(tid, "taverna"))
-	_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo del signore"), L.t("Condotte, incarichi dei notabili") + (", " + L.t("governo del feudo") if own else ""), func(): _open_town(tid, "rocca"))
+		_entry(v, "cup", L.t("Taverna"), L.t("Mercenari e voci"), func(): _open_town(tid, "taverna"))
+	_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo"), L.t("Condotte e incarichi"), func(): _open_town(tid, "rocca"))
 	if not castle:
-		_entry(v, "shield", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Allenamento con i campioni del posto"), func(): _open_town(tid, "torneo"))
-		_entry(v, "hammer", L.t("Botteghe"), L.t("Comprane una: rende ogni giorno"), func(): _open_town(tid, "bottega"))
+		_entry(v, "swords", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Duelli di prova"), func(): _open_town(tid, "torneo"))
+		_entry(v, "tools", L.t("Botteghe"), L.t("Rendono ogni giorno"), func(): _open_town(tid, "bottega"))
 	TradeUI.town_entries(self, v, tid)
-	_entry(v, "camp", L.t("Aspetta qui un giorno"), L.t("Riposo per gli uomini; arrivano nuovi volontari e nuove merci"), func():
+	_entry(v, "hourglass", L.t("Aspetta"), L.t("Un giorno di riposo"), func():
 		c.advance(24.0)
 		c.morale = minf(100.0, c.morale + 3.0)
 		_open_town(tid))
-	v.add_child(UI.primary(L.t("Esci"), func():
+	_way_out(v, L.t("Esci dall'insediamento"), func():
 		Game.save_campaign()
-		_close()))
+		_close())
+	_camp_note()
+
+## a word under the tents in the view
+func _camp_note() -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ornate.card("normal", 10))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(UI.label(L.t("Compagnia accampata: %d / %d uomini") % [Truppe.men(c), Truppe.cap(c)], 15, UI.PARCH))
+	modal.add_child(p)
+	p.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_left = -16; p.offset_right = -16; p.offset_top = -14; p.offset_bottom = -14
 
 func _open_town(tid: int, tab := "menu") -> void:
 	var t: Dictionary = c.towns[tid]
@@ -1362,10 +1434,11 @@ func _open_town(tid: int, tab := "menu") -> void:
 		_town_menu(tid)
 		return
 	var own: bool = t["f"] == "player"
-	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 780)
+	_town_view(tid)
+	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 780, true)
 	if TradeUI.handles(tab):
 		TradeUI.page(self, v, tid, tab)
-		v.add_child(UI.primary(L.t("Indietro"), func(): _open_town(tid, "menu")))
+		v.add_child(UI.button(L.t("Indietro"), func(): _open_town(tid, "menu"), 0, 50))
 		return
 	match tab:
 		"rocca":
@@ -1400,7 +1473,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 					_toast(L.t("I mercenari si uniscono alla compagnia."))
 				else:
 					_toast(L.t("Non è possibile adesso."))
-				_open_town(tid, "taverna"), c.gold >= mc, 120)
+				_open_town(tid, "taverna"), c.gold >= mc, 120, Portraits.unit(mt, 60, 68))
 			# a companion looking for work
 			var free: Array = []
 			for k in Cronache.COMPANIONS:
@@ -1413,7 +1486,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 						c.gold -= int(k["cost"])
 						c.companions.append(k["id"])
 						c._note("%s si unisce alla compagnia.", [k["name"]])
-					_open_town(tid, "taverna"), c.gold >= int(k["cost"]), 150)
+					_open_town(tid, "taverna"), c.gold >= int(k["cost"]), 150, Portraits.companion(str(k["id"]), 68))
 			if not c.prisoners.is_empty():
 				_row(v, "chain", L.t("Il mercante di riscatti compra i prigionieri"), L.t("Apri"), func(): _open_town(tid, "prigionieri"))
 			_row(v, "scroll", L.t("Offri da bere ai mercanti: raccontano i prezzi delle città vicine"), "15", func():
@@ -1460,7 +1533,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 				var uu: String = u
 				_row(v, Glyph.for_unit(u), "%s  ·  %d %s" % [L.unit_name(u), int(t["pool"][u]), L.t("uomini")], L.t("Arruola") + " %d" % cost, func():
 					_say(c.recruit(tid, uu))
-					_open_town(tid, "reclute"), c.gold >= cost)
+					_open_town(tid, "reclute"), c.gold >= cost, 190, Portraits.unit(uu, 60, 68))
 			var rc := c.refit_cost()
 			if rc > 0:
 				_row(v, "people", L.t("Completa i ranghi dei reparti"), "%d" % rc, func():
@@ -1603,11 +1676,14 @@ func _open_town(tid: int, tab := "menu") -> void:
 					_row(v, "person", str(h["name"]) + "\n" + _hero_line(h), L.t("Corteggia"), func(): _persuade(hid, "sposa", func(): _open_town(tid, "festa")), true, 130)
 			if c.spouse != "":
 				v.add_child(UI.label(L.t("Siete sposato con %s.") % L.t(c.spouse), 19, Color(UI.PARCH, 0.85)))
-	v.add_child(UI.primary(L.t("Indietro"), func(): _open_town(tid, "menu")))
+	v.add_child(UI.button(L.t("Indietro"), func(): _open_town(tid, "menu"), 0, 50))
 
 func _open_site(sid: int) -> void:
 	var st: Dictionary = c.sites[sid]
-	var v := _modal(L.t(st["name"]), 680)
+	var kinds := {"villaggio": "village", "monastero": "abbey", "locanda": "inn", "rovina": "lair" if st.get("lair", false) else "ruin"}
+	_show_view("s%d%s" % [sid, kinds.get(st["kind"], "work")], {"kind": kinds.get(st["kind"], "work"), "work": st["kind"], "seed": sid * 17 + 3,
+		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "panel": 660.0 / maxf(1.0, get_viewport_rect().size.x), "season": Cronache.season(c)})
+	var v := _modal(L.t(st["name"]), 640, true, true)
 	if Commercio.is_work(st):
 		TradeUI.site(self, v, sid)
 		v.add_child(UI.button(L.t("Riparti"), _close))
@@ -1785,6 +1861,10 @@ func _talk(pid: int, say := "") -> void:
 	if p["kind"] == "lord":
 		var lk := Mondo.meet(c, p)
 		v.add_child(UI.label(L.t(Mondo.TRAIT_TXT[lk["trait"]]) + "  ·  " + L.t("rapporto") + " %d" % int(lk["rel"]), 18, Color(UI.PARCH, 0.8), HORIZONTAL_ALIGNMENT_CENTER))
+	if p["kind"] == "lord" and p.has("hero"):
+		var face := _face(int(p["hero"]), 92)
+		face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(face)
 	var line := say if say != "" else Mondo.greeting(c, p)
 	var q := UI.label("«" + L.t(line) + "»", 22, UI.PARCH)
 	q.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -2007,17 +2087,30 @@ func _fief_page(v: VBoxContainer, tid: int) -> void:
 			t["garrison"] = mini(int(t["garrison"]) + 40, Borghi.garrison_cap(t))
 		_open_town(tid, "feudo"), c.gold >= 200, 110)
 
+## a lord or lady's face, from our own figures, in the colour of their realm
+func _face(hid: int, side: float) -> Control:
+	var h: Dictionary = c.heroes[hid]
+	var col: Color = DB.faction_color(Nobili.realm_of(c, h)) if DB.FACTIONS.has(Nobili.realm_of(c, h)) else Portraits.TEAM
+	return Portraits.round_of(Portraits.bust("noble", str(h["name"]), bool(h["female"]), 160, col), side)
+
 ## talking to a lord or lady: what you can ask depends on who they are and who you are
 func _hero_talk(hid: int, back: Callable) -> void:
 	var h: Dictionary = c.heroes[hid]
 	h["met"] = true
 	var v := _modal(str(h["name"]), 760)
-	v.add_child(UI.label(_hero_line(h), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var face := _face(hid, 92)
+	face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(face)
+	var who := UI.wrap(_hero_line(h), 16, UI.MUTED)
+	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(who)
 	var f := Nobili.realm_of(c, h)
 	var greet := "Capitano." if int(h["rel"]) >= 0 else "Che volete?"
 	if int(h["rel"]) >= 20:
 		greet = "Che piacere vedervi, amico mio."
-	v.add_child(UI.label("«" + L.t(greet) + "»", 22, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var hello := UI.wrap("«" + L.t(greet) + "»", 22, UI.PARCH)
+	hello.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hello)
 	var mine := Politica.my_realm(c)
 	var cl: Dictionary = c.clans[int(h["clan"])]
 	var is_leader := int(cl["leader"]) == hid
@@ -2039,7 +2132,9 @@ func _persuade(hid: int, goal: String, back: Callable, st: Dictionary = {}) -> v
 	v.add_child(UI.label(L.t("Convinzione %d / %d  ·  tentativi rimasti %d") % [int(st["got"]), int(st["need"]), int(st["left"])], 19, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(UI.bar(int(st["got"]), int(st["need"]), UI.GREEN, 14))
 	for line in (st["log"] as Array).slice(-3):
-		v.add_child(UI.label(L.t(line), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		var said := UI.wrap(L.t(line), 16, UI.MUTED)
+		said.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(said)
 	if st["over"]:
 		if st["won"]:
 			var need := Nobili.barter_need(c, goal, hid) if goal in ["sposa", "clan"] else 0

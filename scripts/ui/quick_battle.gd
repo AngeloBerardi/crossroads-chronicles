@@ -20,10 +20,7 @@ func _ready() -> void:
 			{"spears": 2, "pikes": 1, "halberds": 1, "xbows": 2, "lightcav": 1, "knights": 1}]
 	else:
 		counts = saved
-	var bg := ColorRect.new()
-	bg.color = UI.WOOD.darkened(0.35)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	Vista.behind(self, 23, 0.5)
 	var root := UI.vbox(10)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.offset_left = 20; root.offset_right = -20; root.offset_top = 14; root.offset_bottom = -14
@@ -57,9 +54,9 @@ func _ready() -> void:
 		v.add_child(total_lbl[side])
 		for t in TYPES:
 			var h := UI.hbox(8)
-			var g := Glyph.new()
-			g.kind = Glyph.for_unit(t)
-			g.custom_minimum_size = Vector2(36, 36)
+			var g := TextureRect.new()
+			g.texture = Portraits.unit(t, 44, 50, Portraits.TEAM if side == 0 else Color(0.72, 0.2, 0.16))
+			g.custom_minimum_size = Vector2(44, 50)
 			h.add_child(g)
 			var l := UI.label(L.unit_name(t), 21)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL

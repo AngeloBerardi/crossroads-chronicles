@@ -99,3 +99,10 @@ Pagamenti, server, servizi a pagamento, iOS.
 - Prati d'erba nel vento, chiome di foglie, rocce, guglie, colline boscose oltre il campo, mare e fiumi nuovi, polline, lucciole, stormi.
 - Soldati più leggibili, stendardi che sventolano, mura di pietra calda, carrellata d'apertura.
 - Da provare sul telefono: fluidità con qualità Media e Alta.
+
+## Patch «Legno e ottone» (menu e bottoni)
+- Cornici, bottoni, schede e icone incise ridisegnati; barra a capitoli in alto.
+- Dietro menu principale, città e luoghi c'è il posto vero in 3D (`Vista`).
+- Albero delle truppe a cinque gradi con i nostri soldati in 3D; talenti a costellazione; pagina del clan con ritratti, feudi, squadre e bilancio.
+- Busti 3D per capitano, compagni, famiglia e signori.
+- Restano: traduzioni EN delle scritte più vecchie (la maggior parte), aiuto «Come si gioca» in inglese.

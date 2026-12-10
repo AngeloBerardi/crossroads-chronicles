@@ -14,6 +14,16 @@ func _ready() -> void:
 			var bt: Node = load("res://scripts/tools/beauty.gd").new()
 			bt.out = a.substr(9)
 			add_child(bt)
+		if a.begins_with("--portraits="):
+			var pt: Control = load("res://scripts/tools/look_portraits.gd").new()
+			pt.out = a.substr(12)
+			for ch in get_children():
+				ch.queue_free()
+			add_child(pt)
+		if a.begins_with("--ui="):
+			var lu: Node = load("res://scripts/tools/look_ui.gd").new()
+			lu.out = a.substr(5)
+			add_child(lu)
 		if a.begins_with("--units="):
 			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
 			u.out = a.substr(8)

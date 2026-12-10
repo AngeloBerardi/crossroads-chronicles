@@ -20,6 +20,21 @@ const SCREENS := {
 	"newgame": "res://scripts/ui/new_campaign.gd",
 }
 
+## the few facts of the saved campaign shown on the title screen ({} if there is none)
+func save_summary() -> Dictionary:
+	if not has_save():
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if not (d is Dictionary):
+		return {}
+	var men := 0
+	var parties: Array = d.get("parties", [])
+	if not parties.is_empty():
+		for r in parties[0].get("regs", []):
+			men += int(r.get("men", 0))
+	var hero: Dictionary = d.get("hero", {})
+	return {"name": str(hero.get("name", "")), "lvl": int(hero.get("lvl", 1)), "men": men, "gold": int(d.get("gold", 0)), "day": int(float(d.get("hours", 0.0)) / 24.0) + 1}
+
 func goto(name: String) -> void:
 	if name != "battle" and Settings.in_battle:
 		Settings.mark_battle(false)

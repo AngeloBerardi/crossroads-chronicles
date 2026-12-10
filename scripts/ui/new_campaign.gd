@@ -21,10 +21,7 @@ var diff_box: HBoxContainer
 func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = UI.WOOD.darkened(0.35)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	Vista.behind(self, 22)
 	var sc := Pager.new()
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -66,9 +63,9 @@ func _card(title: String, desc: String, on: bool, cb: Callable) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(280, 120)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_stylebox_override("normal", UI.sb(UI.WOOD_L if not on else UI.BRASS_D, UI.BRASS if on else UI.BRASS_D, 3 if on else 2))
-	b.add_theme_stylebox_override("hover", UI.sb(UI.WOOD_L.lightened(0.06), UI.BRASS, 2))
-	b.add_theme_stylebox_override("pressed", UI.sb(UI.BRASS_D, UI.BRASS, 3))
+	b.add_theme_stylebox_override("normal", Ornate.card("active" if on else "normal", 10))
+	b.add_theme_stylebox_override("hover", Ornate.card("active" if on else "hover", 10))
+	b.add_theme_stylebox_override("pressed", Ornate.card("active", 10))
 	b.pressed.connect(func():
 		Sfx.play("click")
 		cb.call())
@@ -76,7 +73,7 @@ func _card(title: String, desc: String, on: bool, cb: Callable) -> Button:
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 12; v.offset_top = 10; v.offset_right = -12; v.offset_bottom = -8
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var t := UI.label(L.t(title), 22, UI.BRASS if not on else UI.PARCH)
+	var t := UI.title(L.t(title), 19, UI.PARCH if on else UI.BRASS)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(t)
 	var d := UI.label(L.t(desc), 16)
