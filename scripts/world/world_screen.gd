@@ -497,7 +497,29 @@ func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 	return m
 
 # ---------------------------------------------------------------- loop
+## word comes that a town of yours is surrounded
+func _on_alarm(tid: int) -> void:
+	var t: Dictionary = c.towns[tid]
+	if not t.has("siege"):
+		return
+	var p := c.party_by_id(int(t["siege"]["by"]))
+	if p.is_empty():
+		return
+	var v := _modal(L.t("La vostra %s è sotto assedio!") % t["name"], 620.0)
+	Sfx.play("drum", 1.0)
+	v.add_child(UI.wrap(L.t("%s, con %d uomini, assedia %s. Tra %d giorni darà l'assalto.") % [L.t(p["name"]), c.men(p), t["name"], int(t["siege"]["need"])], 19))
+	v.add_child(UI.primary(L.t("Marcia in soccorso"), func():
+		_close()
+		goal_town = tid
+		c.move_to(t["x"], t["y"])
+		follow = true))
+	v.add_child(UI.button(L.t("Lascia che si difendano"), _close))
+
 func _process(delta: float) -> void:
+	if c.alarm >= 0 and modal == null:
+		var at := c.alarm
+		c.alarm = -1
+		_on_alarm(at)
 	var m := c.me()
 	var moving := Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) > 0.6
 	running = (moving or camping) and modal == null and not paused
@@ -599,6 +621,8 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- hud
 var paused := false
+var siege_report: Array = []     # what the last day of siege brought
+var siege_report_tid := -1
 
 var hud_ui: Hud
 
@@ -789,6 +813,9 @@ func _draw_names() -> void:
 		if not castle and dist > 900.0 and not (t.has("capital") and t["f"] == t["capital"]):
 			continue
 		var icons: Array = []
+		var ringed: bool = t.has("siege") or int(c.siege_camp.get("town", -1)) == int(t["id"])
+		if ringed:
+			icons.append("siege")
 		if t.has("capital") and t["f"] == t["capital"]:
 			icons.append("crown")
 		if int(t.get("tourney", 0)) >= c.day():
@@ -799,7 +826,11 @@ func _draw_names() -> void:
 			icons.append("anchor")
 		var ring := UI.BRASS if t["f"] == "player" else DB.faction_color(t["f"])
 		var hostile := c.hostile_to_player(t["f"])
-		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + (9.0 if not castle else 7.0), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, UI.RED.lightened(0.2) if hostile else Color(0, 0, 0, 0), not castle)
+		# a town under siege pulses in red
+		var edge := UI.RED.lightened(0.2) if hostile else Color(0, 0, 0, 0)
+		if ringed:
+			edge = UI.RED.lerp(UI.BRASS, 0.5 + 0.5 * sin(_anim_t * 4.0))
+		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + (9.0 if not castle else 7.0), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, edge, not castle)
 	var my: Node3D = party_nodes.get(int(m["id"]))
 	if my:
 		_plate(my.position + Vector3(0, 12.0, 0), "%d" % c.men(m), "captain", UI.BRASS, 15, [], UI.BRASS)
@@ -1156,6 +1187,14 @@ func _on_encounter(pid: int) -> void:
 		flow.add_child(UI.ichip(Glyph.for_unit(k), "%s %d" % [L.unit_name(k), units[k]], UI.PARCH, "", 15))
 	v.add_child(flow)
 	v.add_child(UI.with_icon(UI.button(L.t("Parla"), func(): _talk(pid)), "scroll"))
+	for t in c.towns:
+		if t["f"] == "player" and t.has("siege") and int(t["siege"]["by"]) == pid:
+			var tid := int(t["id"])
+			v.add_child(UI.with_icon(UI.button(L.t("Entra in %s e difendi le mura") % t["name"], func():
+				_close()
+				c.pending = -1
+				Game.save_campaign()
+				Game.start_battle(c.defence_cfg(tid, Settings.max_per_side), "campaign")), "tower"))
 	v.add_child(UI.with_icon(UI.primary(L.t("Schierati e combatti"), func():
 		_close()
 		Game.save_campaign()
@@ -1317,10 +1356,12 @@ func _town_menu(tid: int) -> void:
 	var stat := func(glyph: String, name: String, value: String, col: Color) -> Control:
 		return UI.ichip(glyph, name + "  " + value, col, name)
 	Borghi.ensure_town(c, t)
-	chips.add_child(stat.call("growth", L.t("Prosperità"), L.t(Borghi.pro_label(t)), UI.BRASS))
-	chips.add_child(stat.call("helm", L.t("Guarnigione"), str(int(t["garrison"])), UI.PARCH))
-	chips.add_child(stat.call("food", L.t("Cibo"), str(int(t["foodst"])), UI.GREEN if float(t["foodst"]) > 10 else UI.RED))
-	chips.add_child(stat.call("spear", L.t("Milizia"), str(int(t["mil"])), UI.PARCH))
+	# from outside a closed gate you only see what the siege page counts
+	if c.can_enter(t):
+		chips.add_child(stat.call("growth", L.t("Prosperità"), L.t(Borghi.pro_label(t)), UI.BRASS))
+		chips.add_child(stat.call("helm", L.t("Guarnigione"), str(int(t["garrison"])), UI.PARCH))
+		chips.add_child(stat.call("food", L.t("Cibo"), str(int(t["foodst"])), UI.GREEN if float(t["foodst"]) > 10 else UI.RED))
+		chips.add_child(stat.call("spear", L.t("Milizia"), str(int(t["mil"])), UI.PARCH))
 	if own:
 		Regno.fief(t)
 		chips.add_child(stat.call("heart", L.t("Lealtà"), str(int(t["loyal"])), UI.GREEN if float(t["loyal"]) >= 40 else UI.RED))
@@ -1348,38 +1389,17 @@ func _town_menu(tid: int) -> void:
 		return
 	# enemy walls: the siege camp
 	if not c.can_enter(t):
-		var est := Cronache.garrison_army(c, t)
-		var gm := 0
-		for r in est:
-			gm += int(r["men"])
-		v.add_child(UI.wrap(L.t("Le porte restano chiuse: qui sei un nemico. Difensori: circa %d uomini dietro le mura.") % gm, 18, UI.PARCH))
-		var camp: Dictionary = c.siege_camp if int(c.siege_camp.get("town", -1)) == tid else {}
-		if not camp.is_empty():
-			var have: Array = []
-			for k in Campaign.ENGINES:
-				if int(camp.get(k, 0)) > 0:
-					have.append(L.t(Campaign.ENGINES[k]["name"]) + (" x%d" % int(camp[k]) if int(camp[k]) > 1 else ""))
-			v.add_child(UI.label(L.t("Campo d'assedio: giorno %d  ·  ") % int(camp.get("days", 0)) + (", ".join(have) if not have.is_empty() else L.t("nessuna macchina")), 16, UI.BRASS))
-		v.add_child(UI.section(L.t("Campo d'assedio")))
 		v.set_meta("cols", 1)
-		for k in Campaign.ENGINES:
-			var kk: String = k
-			var cost := c.engine_cost(k)
-			_entry(v, "siege", L.t("Costruisci: %s") % L.t(Campaign.ENGINES[k]["name"]) + "  (%d)" % cost, L.t(Campaign.ENGINES[k]["desc"]) + "  " + L.t("Tempo: %d ore") % int(c.engine_hours(k)), func():
-				_say(c.build_engine(tid, kk))
-				_open_town(tid), c.gold >= cost)
-		_entry(v, "hourglass", L.t("Stringi l'assedio per un giorno"), L.t("La guarnigione patisce la fame; ma servono viveri anche a voi."), func():
-			_toast(L.t(c.starve(tid)))
-			_open_town(tid))
-		v.add_child(UI.primary(L.t("Assalta le mura"), func():
-			_close()
-			Game.save_campaign()
-			Game.start_battle(c.siege_cfg(tid, Settings.max_per_side), "campaign")))
-		_entry(v, "retreat", L.t("Togli l'assedio"), "", func():
-			c.siege_camp = {}
-			_close())
+		SiegePage.build(self, v, tid)
 		_way_out(v, L.t("Vai via"), _close)
 		return
+	if own and t.has("siege"):
+		SiegePage.defence(self, v, tid)
+	if own and int(t.get("fresh", -1)) == c.day():
+		v.add_child(UI.with_icon(UI.button(L.t("Lascia saccheggiare (+%d fiorini, odio e rovine)") % Assedi.sack_value(t), func():
+			_say(Assedi.sack(c, tid))
+			Game.save_campaign()
+			_open_town(tid)), "fire"))
 	Mondo.progress(c, "town", tid)
 	if Eventi.plague_at(c, t) and int(t.get("pl_day", -1)) != c.day():
 		t["pl_day"] = c.day()

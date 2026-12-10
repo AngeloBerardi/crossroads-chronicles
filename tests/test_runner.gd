@@ -302,6 +302,7 @@ func _initialize() -> void:
 	_war()
 	_sieges()
 	_hosts()
+	_camp()
 	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
@@ -630,3 +631,105 @@ func _hosts() -> void:
 	for r in g:
 		kinds[r["type"]] = true
 	check(kinds.size() >= 4 and kinds.has("foresters"), "a capital's garrison is varied (%d kinds)" % kinds.size())
+
+## the siege camp on the map: engines cost timber and iron, walls break day by day, towns give in,
+## lords lay real sieges and a town of yours can be held in person
+func _camp() -> void:
+	var c := Campaign.new()
+	c.new_game(77)
+	var t: Dictionary = {}
+	for x in c.towns:
+		if x["f"] != "player" and x.get("kind", "town") == "town" and t.is_empty():
+			t = x
+	var tid := int(t["id"])
+	var foe: String = t["f"]
+	c.rep[foe] = -80
+	c.gold = 20000
+	c.food = 5000
+	c.me()["x"] = float(t["x"])
+	c.me()["y"] = float(t["y"]) + 3.0
+	c.me()["tx"] = c.me()["x"]
+	c.me()["ty"] = c.me()["y"]
+	c.me()["regs"] = [{"type": "swords", "men": 120, "xp": 3, "px": 0}, {"type": "archers", "men": 60, "xp": 2, "px": 0}]
+	c.cargo = {"legno": 40, "ferro": 8}
+	var bare := Assedi.cost(c, "trebuchet")
+	check(int(bare["extra"]) == 0 and int(bare["total"]) == int(bare["gold"]), "camp: timber and iron from your wagons cost nothing extra")
+	check(Assedi.order(c, tid, "trebuchet") == "" and int(c.cargo["legno"]) == 10, "camp: the engineers use your timber")
+	check(int(Assedi.cost(c, "catapult")["extra"]) > 0, "camp: missing materials are paid at a markup")
+	check(Assedi.order(c, tid, "catapult") == "" and Assedi.order(c, tid, "ladders") == "", "camp: engines are queued")
+	var days := 0
+	while days < 40 and (Assedi.breaches(c) == 0 or Assedi.built(c, "ladders") == 0):
+		Assedi.day(c, tid)
+		c.pending = -1
+		c.me()["x"] = float(t["x"])
+		c.me()["y"] = float(t["y"]) + 3.0
+		days += 1
+		if c.siege_camp.is_empty():
+			break
+	check(Assedi.built(c, "trebuchet") + Assedi.built(c, "catapult") >= 1, "camp: engines get built (%d days)" % days)
+	check(Assedi.breaches(c) >= 1, "camp: the bombardment opens a breach (%d days)" % days)
+	var cfg := c.siege_cfg(tid, 200)
+	check(int(cfg["engines"].get("ladders", 0)) == 1 and not (cfg["wall_damage"] as Dictionary).is_empty(), "camp: the assault brings engines and finds the breaches")
+	var sim := BattleSim.new()
+	sim.setup(cfg)
+	check(sim.openings().size() >= 1, "camp: a breach on the map is a hole in the wall on the field")
+	c.parties = c.parties.filter(func(p): return p["kind"] != "garrison")
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Assedi.breaches(saved) == Assedi.breaches(c) and Assedi.built(saved, "ladders") == 1, "camp: survives save and load")
+	t["garrison"] = 12
+	t["foodst"] = 0.0
+	c.siege_camp["hunger"] = 6
+	check(Assedi.terms_chance(c, tid) > 0.8, "camp: a starved, breached town is ready to give in")
+	var tries := 0
+	while t["f"] != "player" and tries < 12:
+		c.siege_camp["asked"] = -1
+		Assedi.offer_terms(c, tid)
+		tries += 1
+	check(t["f"] == "player" and c.siege_camp.is_empty(), "camp: terms hand you the town")
+	var coin := c.gold
+	check(Assedi.sack(c, tid) == "" and c.gold > coin, "camp: a town just taken can be sacked, once")
+	check(Assedi.sack(c, tid) != "", "camp: not twice")
+	# a lord comes for it
+	var lord: Dictionary = {}
+	for p in c.parties:
+		if p["kind"] == "lord" and p["f"] == foe and lord.is_empty():
+			lord = p
+	check(not lord.is_empty(), "camp: the old owner still has lords")
+	if lord.is_empty():
+		return
+	lord["x"] = float(t["x"]) + 4.0
+	lord["y"] = float(t["y"])
+	lord["goal"] = "siege"
+	lord["goal_id"] = tid
+	c.alarm = -1
+	Assedi.ai_day(c)
+	check(t.has("siege") and c.alarm == tid, "camp: your town under siege raises the alarm")
+	var stay := Vector2(lord["x"], lord["y"])
+	c._think(lord)
+	check(lord["goal"] == "siege" and Vector2(lord["tx"], lord["ty"]).distance_to(stay) < 0.1, "camp: besiegers hold their camp")
+	var d := c.defence_cfg(tid, 200)
+	check(int(d["def_side"]) == 0 and (d["armies"][0]["regs"] as Array).size() > int(d["own_regs"]), "camp: the garrison fights at your orders")
+	var before := int(t["garrison"])
+	var lost := {}
+	lost[int(d["own_regs"])] = 5
+	c.apply_battle(int(lord["id"]), {"winner": 0, "lost": [lost, {}], "kills": [20, 0], "captain_dead": [false, false], "defence": tid, "own_regs": d["own_regs"], "siege": true})
+	check(not t.has("siege") and int(t["garrison"]) < before and t["f"] == "player", "camp: a held wall ends the siege and costs the garrison")
+	# left alone, a weak town falls
+	var any: Dictionary = {}
+	for p in c.parties:
+		if p["kind"] == "lord" and p["f"] == foe and not p.get("gone", false):
+			any = p
+	if any.is_empty():
+		return
+	t["garrison"] = 8
+	any["x"] = float(t["x"]) + 4.0
+	any["y"] = float(t["y"])
+	any["goal"] = "siege"
+	any["goal_id"] = tid
+	any["regs"] = [{"type": "swords", "men": 200, "xp": 3}]
+	for i in 30:
+		Assedi.ai_day(c)
+		if t["f"] == foe:
+			break
+	check(t["f"] == foe and not t.has("siege"), "camp: a town nobody relieves falls")

@@ -136,12 +136,15 @@ static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 	t["prosper"] = maxf(0.5, float(t.get("prosper", 1.0)) - 0.05)
 
 static func new_day(c: Campaign) -> void:
+	# a trip lasts a day or two: each morning many set out again, or the roads fall empty
 	var cv := c.parties.filter(func(p): return p["kind"] == "caravan").size()
-	if cv < 22 and c.rng.randf() < 0.8:
-		spawn_caravan(c)
+	for k in mini(10, 22 - cv):
+		if c.rng.randf() < 0.85:
+			spawn_caravan(c)
 	var vl := c.parties.filter(func(p): return p["kind"] == "villagers").size()
-	if vl < 18 and c.rng.randf() < 0.7:
-		spawn_villagers(c)
+	for k in mini(8, 18 - vl):
+		if c.rng.randf() < 0.8:
+			spawn_villagers(c)
 	# workshops pay out
 	Borghi.workshop_day(c)
 	# quests run out

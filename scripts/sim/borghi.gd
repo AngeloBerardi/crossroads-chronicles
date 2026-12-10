@@ -226,6 +226,8 @@ static func new_day(c: Campaign) -> void:
 			var tt: Dictionary = c.towns[int(p["goal_id"])]
 			if Vector2(p["x"], p["y"]).distance_to(Vector2(tt["x"], tt["y"])) < 9.0:
 				besieged[int(tt["id"])] = true
+	if not c.siege_camp.is_empty():
+		besieged[int(c.siege_camp["town"])] = true
 	var near_bandits := {}
 	for p in c.parties:
 		if p["kind"] == "bandit" and not p.get("gone", false):

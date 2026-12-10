@@ -1865,6 +1865,11 @@ func results() -> Dictionary:
 			if share > 0.01:
 				hurt[k] = share
 		out_["wall_damage"] = hurt
+		var burnt := {}
+		for r in regs:
+			if r.side == 0 and r.machine != "" and r.mhp <= 0.0:
+				burnt[r.machine] = int(burnt.get(r.machine, 0)) + 1
+		out_["engines_lost"] = burnt
 	for r in regs:
 		if r.side == 0 and not r.captain and r.machine == "":
 			out_["per_reg"].append([r.type, int(round(r.n0 * r.ratio)), int(round(r.alive * r.ratio)), int(round(r.kills * r.ratio)), r.ally])

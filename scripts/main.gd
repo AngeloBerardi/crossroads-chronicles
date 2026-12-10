@@ -302,8 +302,14 @@ func smoke() -> void:
 			foe = int(t["id"])
 	if foe >= 0:
 		w._open_town(foe)
-		c.build_engine(foe, "ariete")
-		c.starve(foe)
+		w._open_town(foe)
+		Assedi.open(c, foe)
+		c.gold += 3000
+		for k in Assedi.ENGINES:
+			Assedi.order(c, foe, k)
+		Assedi.day(c, foe)
+		w._open_town(foe)
+		Assedi.offer_terms(c, foe)
 		w._open_town(foe)
 		c.event = -1
 		c.pending = -1

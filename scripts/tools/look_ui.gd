@@ -61,6 +61,41 @@ func run() -> void:
 		ws._open_town(0)
 		await _snap("town", 2.0)
 		ws._close()
+	if _want("assedio") or _want("assedio_macchine") or _want("difesa"):
+		var foe := 5
+		cc.rep[cc.towns[foe]["f"]] = -80
+		cc.gold += 4000
+		cc.cargo["legno"] = 26
+		cc.cargo["ferro"] = 5
+		cc.me()["x"] = float(cc.towns[foe]["x"])
+		cc.me()["y"] = float(cc.towns[foe]["y"]) + 3.0
+		cc.me()["tx"] = cc.me()["x"]
+		cc.me()["ty"] = cc.me()["y"]
+		Assedi.open(cc, foe)
+		for k in ["ladders", "trebuchet", "catapult", "ram"]:
+			Assedi.order(cc, foe, k)
+		cc.siege_camp["eng"] = {"catapult": 1, "ladders": 1}
+		cc.siege_camp["queue"] = [{"k": "trebuchet", "work": 90}, {"k": "ram", "work": 50}]
+		cc.siege_camp["wall"] = {"7": 0.45, "6": 1.0, "5": 0.6}
+		cc.siege_camp["days"] = 6
+		cc.siege_camp["aim"] = "sinistra"
+		ws.siege_report = [["Un tratto di mura crolla: c'è una breccia!", []], ["Gli ingegneri finiscono: %s.", ["Catapulta"]]]
+		ws.siege_report_tid = foe
+		ws._open_town(foe)
+		await _snap("assedio", 2.5)
+		if _want("assedio_macchine"):
+			var pg: Pager = ws.modal.find_children("*", "Pager", true, false)[0]
+			pg.turn(1)
+			await _snap("assedio_macchine", 1.0)
+		Assedi.lift(cc)
+		ws._close()
+		if _want("difesa"):
+			var lord: Dictionary = cc.parties.filter(func(p): return p["kind"] == "lord")[0]
+			cc.towns[3]["siege"] = {"by": int(lord["id"]), "day": 2, "need": 7}
+			ws._open_town(3)
+			await _snap("difesa", 2.5)
+			ws._close()
+			cc.towns[3].erase("siege")
 	if _want("village"):
 		for st in cc.sites:
 			if st["kind"] == "villaggio":

@@ -113,6 +113,9 @@ func battle_finished(res: Dictionary) -> void:
 		goto("world")
 		return
 	if battle_from == "campaign" and campaign:
+		for k in ["defence", "own_regs", "sortie"]:
+			if pending_battle.has(k):
+				res[k] = pending_battle[k]
 		last_report = campaign.apply_battle(int(pending_battle.get("enemy_id", -1)), res)
 		save_campaign()
 		goto("world")
