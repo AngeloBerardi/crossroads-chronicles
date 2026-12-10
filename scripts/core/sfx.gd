@@ -100,6 +100,26 @@ func _make(name: String) -> AudioStreamWAV:
 				var t := float(i) / RATE
 				var tt := fmod(t, 0.4)
 				d[i] = sin(tt * TAU * (90.0 - tt * 60.0)) * exp(-tt * 9.0) * 0.8
+		"boom":
+			# a stone against a wall: a low blow and the rubble after it
+			d.resize(int(RATE * 0.9))
+			var low := 0.0
+			for i in d.size():
+				var t := float(i) / RATE
+				low = lerpf(low, rng.randf_range(-1, 1), 0.06)
+				d[i] = sin(t * TAU * (62.0 - t * 30.0)) * exp(-t * 5.0) * 0.8 + low * exp(-t * 3.5) * 1.1
+		"whoosh":
+			d.resize(int(RATE * 0.22))
+			var air := 0.0
+			for i in d.size():
+				var t := float(i) / RATE
+				air = lerpf(air, rng.randf_range(-1, 1), 0.12 + 1.6 * t)
+				d[i] = air * sin(PI * t / 0.22) * 0.9
+		"clang":
+			d.resize(int(RATE * 0.5))
+			for i in d.size():
+				var t := float(i) / RATE
+				d[i] = (sin(t * TAU * 1480.0) * 0.4 + sin(t * TAU * 2230.0) * 0.3 + sin(t * TAU * 3550.0) * 0.2) * exp(-t * 9.0)
 		"order":
 			d.resize(int(RATE * 0.12))
 			for i in d.size():

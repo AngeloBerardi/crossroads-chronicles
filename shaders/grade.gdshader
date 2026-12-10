@@ -4,8 +4,8 @@ shader_type canvas_item;
 uniform float bloom = 0.36;
 uniform float vignette = 0.2;
 
-vec3 bright(sampler2D tex, vec2 uv) {
-	vec3 c = textureLod(tex, uv, 0.0).rgb;
+// takes the colour already sampled: handing TEXTURE itself to a function is an engine error
+vec3 bright(vec3 c) {
 	float l = dot(c, vec3(0.3, 0.55, 0.15));
 	return c * smoothstep(0.8, 1.05, l);
 }
@@ -18,8 +18,8 @@ void fragment() {
 		for (int i = 0; i < 6; i++) {
 			float a = float(i) * 1.0472;
 			vec2 d = vec2(cos(a), sin(a)) * px;
-			b += bright(TEXTURE, UV + d * 3.5) * 0.65;
-			b += bright(TEXTURE, UV + vec2(d.x * 0.866 - d.y * 0.5, d.x * 0.5 + d.y * 0.866) * 9.0) * 0.35;
+			b += bright(textureLod(TEXTURE, UV + d * 3.5, 0.0).rgb) * 0.65;
+			b += bright(textureLod(TEXTURE, UV + vec2(d.x * 0.866 - d.y * 0.5, d.x * 0.5 + d.y * 0.866) * 9.0, 0.0).rgb) * 0.35;
 		}
 		b /= 6.0;
 		c = 1.0 - (1.0 - c) * (1.0 - b * bloom);

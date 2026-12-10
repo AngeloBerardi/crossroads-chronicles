@@ -59,6 +59,11 @@ var toast_t := 0.0
 var clash_t := 0.0
 var tags: Control
 var tag_pos := {}        # reg id -> screen position of its tag
+var cmd_bar: CommandBar
+var pad: CaptainPad
+var foe_box: Control
+var foe_desc: Label
+var said := {}           # event kind -> tick of the last notice, so sieges do not flood the screen
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -78,6 +83,10 @@ func _ready() -> void:
 	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
 	yaw = 0.0
 	dist = 105.0
+	if sim.siege and sim.def_side == 0:
+		# from inside the town, looking out over our own walls
+		pivot = Vector3(sim.W * 0.5, 0, sim.wall_y + 10.0)
+		dist = 92.0
 	# tools that take pictures start straight at the general's view
 	if OS.get_cmdline_user_args().is_empty():
 		intro = 0.0
@@ -150,6 +159,11 @@ func _cam_update() -> void:
 		cam.position.y = gh + 3.0
 	var aim := pivot + Vector3(0, 1.5 + 2.6 * (1.0 - smoothstep(0.0, 0.3, k)), 0)
 	cam.look_at(aim, Vector3.UP)
+	# stones landing and walls coming down are felt
+	var jolt := view.shake * view.shake * 0.5
+	var t := Time.get_ticks_msec() * 0.001
+	cam.h_offset = sin(t * 61.0) * jolt
+	cam.v_offset = cos(t * 47.0) * jolt
 	view.follow(pivot, d, turn)
 	PixelArt.snap(cam, svc, cam.position.distance_to(aim))
 
@@ -245,10 +259,17 @@ func _battle_sounds() -> void:
 
 var first_events := {}
 
+## a notice at most once every few seconds for the same kind of thing
+func _say(kind: String, text: String, every := 60) -> void:
+	if sim.tick - int(said.get(kind, -1000)) >= every:
+		said[kind] = sim.tick
+		_toast(text)
+
 func _on_event(kind: String, d: Dictionary) -> void:
 	if not first_events.has(kind):
 		first_events[kind] = true
 		Settings.crumb("primo evento: " + kind)
+	var ours := sim.siege and sim.def_side == 0   # the walls are ours
 	match kind:
 		"volley":
 			if sim.regs[d["reg"]].pos.distance_to(Vector2(pivot.x, pivot.z)) < dist * 1.5:
@@ -261,6 +282,10 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			_toast(L.t("In rotta: ") + L.unit_name(r.type) + (L.t(" (nemici)") if r.side == 1 else ""))
 		"rally":
 			_toast(L.t("Si riorganizzano: ") + L.unit_name(sim.regs[d["reg"]].type))
+		"ability":
+			if d["side"] == 1:
+				var r: Regiment = sim.regs[d["reg"]]
+				_say("ability", L.t("Il nemico: ") + L.t(DB.ABILITIES[d["ab"]]["name"]) + "  (" + L.unit_name(r.type) + ")", 40)
 		"captain_down":
 			_toast(L.t("Il capitano è caduto!") if d["side"] == 0 else L.t("Il condottiero nemico è caduto!"))
 			if d["side"] == 0 and sim.direct:
@@ -268,8 +293,43 @@ func _on_event(kind: String, d: Dictionary) -> void:
 		"cry":
 			Sfx.play("horn", 1.0)
 		"gate":
-			_toast(L.t("La porta è sfondata!"))
+			_toast(L.t("La nostra porta è sfondata!") if ours else L.t("La porta è sfondata!"))
 			Sfx.play("drum", 1.0)
+		"breach":
+			_toast(L.t("Le nostre mura crollano: c'è una breccia!") if ours else L.t("Le mura crollano: c'è una breccia!"))
+			Sfx.play("boom", 1.0)
+		"ladder":
+			_say("ladder", L.t("Scale alle nostre mura!") if ours else L.t("Le scale sono alle mura!"), 90)
+		"ladder_down":
+			_say("ladder_down", L.t("Una scala è stata rovesciata"), 60)
+		"tower":
+			_toast(L.t("La torre d'assedio ha calato il ponte!"))
+			Sfx.play("drum", 0.9)
+		"ram":
+			Sfx.play("boom", 0.6)
+		"engine_fire":
+			var r: Regiment = sim.regs[d["reg"]]
+			if r.pos.distance_to(Vector2(pivot.x, pivot.z)) < dist * 1.8:
+				Sfx.play("volley" if d["machine"] == "ballista" else "whoosh", 0.7)
+		"engine_lost":
+			_toast((L.t("Distrutta: ") if d["side"] == 1 else L.t("Abbiamo perso: ")) + L.unit_name(d["machine"]))
+			Sfx.play("boom", 0.9)
+		"sortie":
+			_toast(L.t("Porta aperta: fuori per la sortita!") if d["open"] else L.t("Porta richiusa"))
+			Sfx.play("drum", 0.7)
+		"oil":
+			_toast(L.t("Olio bollente sulla porta!"))
+			Sfx.play("volley", 1.0)
+		"swing":
+			Sfx.play("whoosh", 0.55 if not d["heavy"] else 0.85)
+		"swing_hit":
+			if int(d["hits"]) > 0:
+				Sfx.play("clash", 0.9)
+				if d["heavy"]:
+					view.shake = maxf(view.shake, 0.35)
+		"parry":
+			Sfx.play("clang", 1.0)
+			_say("parry", L.t("Parata!"), 15)
 		"over":
 			_show_end()
 
@@ -343,6 +403,14 @@ func _build_hud() -> void:
 		cap_btn.visible = false
 	_build_fan()
 	_build_direct()
+	cmd_bar = CommandBar.new()
+	cmd_bar.setup(self)
+	cmd_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	cmd_bar.offset_left = 128; cmd_bar.offset_right = -128
+	cmd_bar.offset_top = -184; cmd_bar.offset_bottom = -126
+	cmd_bar.visible = false
+	hud.add_child(cmd_bar)
+	_build_foe()
 	# deploy button
 	start_btn = UI.primary(L.t("Alla battaglia!"), _start)
 	start_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -537,17 +605,31 @@ func _build_direct() -> void:
 		joy.draw_circle(c + joy_vec * 70.0, 36, Color(UI.BRASS, 0.85)))
 	joy.gui_input.connect(_on_joy)
 	direct_box.add_child(joy)
-	var acts := UI.hbox(14)
-	acts.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	acts.offset_left = -400; acts.offset_top = -100; acts.offset_right = -140; acts.offset_bottom = -26
-	acts.alignment = BoxContainer.ALIGNMENT_END
-	direct_box.add_child(acts)
-	acts.add_child(UI.icon_button("charge", func():
-		sim.direct_charge = 25
-		Sfx.play("horn", 0.8), 74, L.t("Carica")))
-	acts.add_child(UI.icon_button("cry", func():
-		if not sim.captain_cry(0):
-			_toast(L.t("Il grido non è pronto")), 74, L.t("Grido")))
+	pad = CaptainPad.new()
+	pad.setup(self)
+	direct_box.add_child(pad)
+
+## who commands the other side, and how he likes to fight
+func _build_foe() -> void:
+	var g: AiGeneral = sim.ai[1]
+	if g == null or sim.arena:
+		return
+	foe_box = UI.card(8, Color(0.06, 0.05, 0.045, 0.85))
+	foe_box.position = Vector2(12, 68)
+	foe_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := UI.vbox(2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foe_box.add_child(v)
+	var h := UI.hbox(8)
+	h.add_child(UI.engraved("helm", 22))
+	var doc: Dictionary = AiGeneral.DOCTRINES[g.doctrine]
+	h.add_child(UI.label(L.t(doc["name"]) + "  ·  " + L.t(AiGeneral.SKILLS[g.level]), 17))
+	v.add_child(h)
+	foe_desc = UI.label(L.t(doc["desc"]), 14, UI.MUTED)
+	foe_desc.custom_minimum_size = Vector2(300, 0)
+	foe_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(foe_desc)
+	hud.add_child(foe_box)
 
 func _add_card(id: int) -> void:
 	var c := RegCard.new()
@@ -573,6 +655,8 @@ func _draw_tags() -> void:
 	if Settings.lean_battle:
 		return
 	Settings.stage("stendardi sopra i plotoni")
+	if sim.siege:
+		_draw_siege_marks()
 	var f := get_theme_default_font()
 	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
 	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
@@ -597,6 +681,16 @@ func _draw_tags() -> void:
 		Glyph.paint(tags, "captain" if r.captain else Glyph.for_unit(r.type), rect.position + Vector2(4, 4), s - 8, UI.PARCH)
 		# pennant point
 		tags.draw_primitive(PackedVector2Array([rect.position + Vector2(0, s), rect.position + Vector2(s, s), p + Vector2(0, 7)]), PackedColorArray([border, border, border]), PackedVector2Array())
+		# an ability at work shows its sign beside the standard
+		if r.boost_t > 0 and DB.ABILITIES.has(r.boost):
+			var at := rect.position + Vector2(-15, s * 0.4)
+			tags.draw_circle(at, 11, Color(0.08, 0.06, 0.04, 0.9))
+			tags.draw_arc(at, 11, 0, TAU, 16, UI.BRASS, 1.5)
+			Glyph.paint(tags, DB.ABILITIES[r.boost]["icon"], at - Vector2(8, 8), 16.0, UI.PARCH)
+		if r.machine != "":
+			var part := clampf(r.mhp / maxf(1.0, r.mmax), 0.0, 1.0)
+			tags.draw_rect(Rect2(rect.position + Vector2(0, -12), Vector2(s, 4)), Color(0, 0, 0, 0.6))
+			tags.draw_rect(Rect2(rect.position + Vector2(0, -12), Vector2(s * part, 4)), UI.PARCH)
 		var m := clampf(r.morale / maxf(1.0, float(r.u["morale"]) + r.xp * 4), 0.0, 1.0)
 		var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)
 		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s, 4)), Color(0, 0, 0, 0.6))
@@ -620,10 +714,19 @@ func _hud_update(delta: float) -> void:
 	top_time.text = "%d:%02d" % [secs / 60, secs % 60]
 	if sim.phase == "deploy":
 		top_msg.text = L.t("Schieramento: trascina per disegnare la linea")
+	elif sim.siege and sim.keep_t > 0:
+		top_msg.text = L.t("La piazza sta cadendo: %d%%") % mini(100, sim.keep_t * 100 / 250)
 	elif sim.direct:
 		top_msg.text = L.t("Al comando del capitano")
 	else:
 		top_msg.text = ""
+	cmd_bar.refresh()
+	if fan.visible:
+		cmd_bar.visible = false
+	if foe_box:
+		if foe_desc.visible != (sim.phase == "deploy"):
+			foe_desc.visible = sim.phase == "deploy"
+			foe_box.reset_size()
 	start_btn.visible = sim.phase == "deploy" and not sim.arena
 	for c in cards:
 		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size())
@@ -749,6 +852,8 @@ func _set_direct(on: bool) -> void:
 	if not on and sim.arena and not sim.captain_dead[0]:
 		return
 	sim.direct = on
+	if not on:
+		sim.direct_block(false)
 	direct_box.visible = on
 	cards_box.get_parent().visible = not on
 	fan.visible = false
@@ -904,6 +1009,15 @@ func _tap(screen: Vector2) -> void:
 		on = _reg_at(p)
 	if on >= 0 and sim.regs[on].captain:
 		on = -1
+	if on < 0 and sim.siege and sim.def_side == 1 and sim.phase == "battle":
+		var throwers: Array = sel.filter(func(id): return sim.regs[id].machine in ["catapult", "trebuchet", "ballista"])
+		var seg := _wall_at(screen)
+		if seg >= 0 and not throwers.is_empty():
+			for id in throwers:
+				sim.order_bombard(id, seg)
+			_toast(L.t("Le macchine battono la porta") if seg == sim.gate_i else L.t("Le macchine battono quel tratto di mura"))
+			Sfx.play("order")
+			return
 	if on >= 0:
 		var r: Regiment = sim.regs[on]
 		if r.side == 0 and r.ally:
@@ -933,6 +1047,39 @@ func _tap(screen: Vector2) -> void:
 		var r: Regiment = sim.regs[id]
 		sim.order_move(id, p + (r.pos - c), f if sel.size() > 1 or p.distance_to(r.pos) > 6.0 else r.face, run_mode)
 	Sfx.play("order")
+
+## where a stretch of wall shows on the screen (behind the camera = far off)
+func _wall_screen(k: int, up := 0.5) -> Vector2:
+	var sg: Dictionary = sim.segs[k]
+	var w := view.world((float(sg["x0"]) + float(sg["x1"])) * 0.5, sim.wall_y) + Vector3(0, SiegeView.TALL * up, 0)
+	return Vector2(-9999, -9999) if cam.is_position_behind(w) else PixelArt.to_screen(svc, cam.unproject_position(w))
+
+## the stretch of wall under the finger, or -1
+func _wall_at(screen: Vector2) -> int:
+	var best := -1
+	var bd := 52.0
+	for k in sim.segs.size():
+		var d := _wall_screen(k).distance_to(screen)
+		if d < bd:
+			bd = d
+			best = k
+	return best
+
+## wounds of the walls and where our machines are aiming
+func _draw_siege_marks() -> void:
+	for k in sim.segs.size():
+		var sg: Dictionary = sim.segs[k]
+		if float(sg["hp"]) <= 0.0 or float(sg["hp"]) >= float(sg["max"]):
+			continue
+		var p := _wall_screen(k, 1.35)
+		var part := float(sg["hp"]) / maxf(1.0, float(sg["max"]))
+		tags.draw_rect(Rect2(p - Vector2(22, 3), Vector2(44, 6)), Color(0, 0, 0, 0.65))
+		tags.draw_rect(Rect2(p - Vector2(21, 2), Vector2(42.0 * part, 4)), UI.BRASS if part > 0.4 else UI.RED)
+	for r in sim.regs:
+		if r.side == 0 and r.alive > 0 and r.aim.has("seg") and r.machine != "":
+			var seg: int = r.aim["seg"]
+			if float(sim.segs[seg]["hp"]) > 0.0:
+				Glyph.paint(tags, "target", _wall_screen(seg, 0.7) - Vector2(13, 13), 26.0, UI.BRASS)
 
 ## Battle line: the drag from A to B is the front; platoons are spread along it, facing forward.
 func _line_plan(screen: Vector2) -> Array:

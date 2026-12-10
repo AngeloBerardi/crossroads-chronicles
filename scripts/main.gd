@@ -28,6 +28,10 @@ func _ready() -> void:
 			var ls: Node = load("res://scripts/tools/look_siege.gd").new()
 			ls.out = a.substr(8)
 			add_child(ls)
+		if a.begins_with("--hud="):
+			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
+			lh.out = a.substr(6)
+			add_child(lh)
 		if a.begins_with("--units="):
 			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
 			u.out = a.substr(8)
@@ -66,14 +70,44 @@ func smoke() -> void:
 	b._o_ai(true)
 	b.speed = 4.0
 	await tree.create_timer(3.0).timeout
+	b._on_card(-1)
+	b.cmd_bar.refresh()
+	for id in b.sel:
+		b.sim.use_ability(id)
 	b._set_direct(true)
 	b.joy_vec = Vector2(0, -1)
+	b.sim.direct_attack(false)
+	b.sim.direct_block(true)
 	await tree.create_timer(1.0).timeout
+	b.sim.direct_dodge()
+	b.sim.direct_attack(true)
+	await tree.create_timer(0.6).timeout
 	b._set_direct(false)
 	print("smoke: battle ticks ", b.sim.tick)
 	b._show_end()
 	Game.battle_finished(b.sim.results())
 	await tree.create_timer(0.3).timeout
+	print("smoke: sieges")
+	for def_side in [1, 0]:
+		var mine := {"regs": [{"type": "swords", "men": 30, "xp": 1}, {"type": "archers", "men": 30, "xp": 1}], "captain": true, "faction": "player", "ai": -1}
+		var theirs := {"regs": [{"type": "spears", "men": 30, "xp": 1}], "captain": true, "faction": "valdor", "ai": 1, "doctrine": "muro"}
+		Game.start_battle({"biome": "green", "seed": 9, "siege": 1, "walls": 2, "def_side": def_side,
+			"engines": {"ladders": 1, "ram": 1, "tower": 1, "catapult": 1, "trebuchet": 1, "ballista": 1},
+			"def_engines": {"ballista": 1, "catapult": 1, "oil": 2}, "armies": [mine, theirs]}, "quick")
+		await tree.create_timer(0.3).timeout
+		var s = Game.screen
+		s._start()
+		s.sel = s.sim.regs.filter(func(r): return r.side == 0 and not r.captain).map(func(r): return r.id)
+		s.speed = 4.0
+		await tree.create_timer(1.0).timeout
+		s.cmd_bar.refresh()
+		s._tap(s._wall_screen(s.sim.gate_i + 2))
+		s.sim.open_gate(true)
+		s.sim.pour_oil()
+		await tree.create_timer(2.0).timeout
+		s._set_direct(true)
+		await tree.create_timer(0.5).timeout
+		print("smoke: siege ticks ", s.sim.tick, " gate ", int(s.sim.gate_hp))
 	print("smoke: campaign")
 	Game.new_campaign()
 	await tree.create_timer(0.5).timeout
