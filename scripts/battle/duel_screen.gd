@@ -44,7 +44,11 @@ func _ready() -> void:
 	_build_world()
 	_build_hud()
 	_place(1.0)
-	_intro()
+	if cfg.get("lesson", false):
+		_begin()
+		Lessons.duel(self)
+	else:
+		_intro()
 	if not Settings.lean_battle:
 		Sfx.music("battle")
 

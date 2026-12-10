@@ -32,6 +32,10 @@ func _ready() -> void:
 			var ld: Node = load("res://scripts/tools/look_duel.gd").new()
 			ld.dir = a.substr(7)
 			add_child(ld)
+		if a.begins_with("--lessons="):
+			var le: Node = load("res://scripts/tools/look_lessons.gd").new()
+			le.out = a.substr(10)
+			add_child(le)
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)
@@ -432,6 +436,28 @@ func smoke() -> void:
 	await tree.create_timer(0.3).timeout
 	Game.goto("menu")
 	await tree.create_timer(0.5).timeout
+	print("smoke: lessons")
+	Lessons.start("battle")
+	await tree.create_timer(0.8).timeout
+	var lb = Game.screen
+	await _play_battle_lesson(lb, _guide_of(lb))
+	Lessons.start("duel")
+	await tree.create_timer(0.8).timeout
+	var ld = Game.screen
+	await _play_duel_lesson(ld, _guide_of(ld))
+	Game.new_campaign()
+	await tree.create_timer(0.8).timeout
+	var wg := Lessons.world(Game.screen)
+	for k in 8:
+		await tree.process_frame
+		if not is_instance_valid(wg):
+			break
+		_poke(wg)
+		wg.advance()
+	Game.goto("menu")
+	await tree.create_timer(0.5).timeout
+	Game.screen._lessons()
+	await tree.create_timer(0.3).timeout
 	print("smoke: done")
 	tree.quit()
 
@@ -575,3 +601,95 @@ func shots(dir: String) -> void:
 	await tree.create_timer(12.0).timeout
 	await snap.call("siege")
 	tree.quit()
+
+## every question a lesson asks of the screen, asked once
+func _poke(g: Guide) -> void:
+	if g.at < 0 or g.at >= g.steps.size():
+		return
+	var s: Dictionary = g.steps[g.at]
+	if s.has("tick"):
+		s["tick"].call(0.1)
+	if s.has("target"):
+		s["target"].call()
+	if s.has("done"):
+		s["done"].call()
+
+func _guide_of(screen: Node) -> Guide:
+	for ch in screen.get_children():
+		if ch is Guide:
+			return ch
+	return null
+
+## a pupil who does what each card says: every step of the lessons must be reachable by playing
+func _play_battle_lesson(b: Control, g: Guide) -> void:
+	var sim: BattleSim = b.sim
+	var mine := func(type: String) -> int:
+		for r in sim.regs:
+			if r.side == 0 and r.type == type:
+				return r.id
+		return -1
+	var spears: int = mine.call("spears")
+	var horse: int = mine.call("lightcav")
+	var last := -1
+	var waited := 0
+	while is_instance_valid(g) and g.at < g.steps.size() - 1 and waited < 600:
+		await get_tree().create_timer(0.05).timeout
+		waited += 1
+		if not is_instance_valid(g):
+			break
+		var step := g.at
+		var first := step != last
+		last = step
+		match step:
+			0: b.pivot += Vector3(0.6, 0, 0)
+			1: b._on_card(spears) if first else null
+			2: sim.order_move(spears, sim.regs[spears].pos + Vector2(8, 0), Vector2(0, -1)) if first else null
+			3: b._start() if first else null
+			4:
+				if first:
+					b._on_card(-1)
+					for id in b.sel:
+						sim.order_move(id, sim.regs[id].pos + Vector2(0, -20), Vector2(0, -1), true)
+			5: sim.order_attack(horse, b._nearest_enemy(sim.regs[horse].pos), true) if first else null
+			6: sim.use_ability(spears)
+			7: b._set_direct(true) if first else null
+			8: sim.direct_attack(false)
+			9: b._set_direct(false) if first else null
+	print("smoke: battle lesson reached step ", g.at + 1 if is_instance_valid(g) else -1, " of 11 after ", waited, " turns")
+
+func _play_duel_lesson(screen: Control, g: Guide) -> void:
+	var sim: DuelSim = screen.sim
+	var waited := 0
+	while is_instance_valid(g) and g.at < g.steps.size() - 1 and waited < 900:
+		await get_tree().create_timer(0.05).timeout
+		waited += 1
+		if not is_instance_valid(g):
+			break
+		var me: DuelSim.Fighter = sim.f[0]
+		var him: DuelSim.Fighter = sim.f[1]
+		if me.pos.distance_to(him.pos) > 1.8:
+			me.move = (him.pos - me.pos).normalized()
+		var coming := him.state == DuelSim.S.WINDUP
+		match g.at:
+			0, 1:
+				if coming and him.t <= 5:
+					sim.guard(0, him.dir)
+				elif not coming:
+					sim.lower(0)
+			2:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.THRUST)
+			3:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.HIGH, true)
+			4:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.HIGH)
+				elif me.state == DuelSim.S.WINDUP:
+					sim.attack(0, DuelSim.LEFT)
+			5:
+				sim.kick(0)
+			6:
+				sim.dodge(0)
+		sim.step(2)
+	print("smoke: duel lesson reached step ", g.at + 1 if is_instance_valid(g) else -1, " of 8 after ", waited, " turns")

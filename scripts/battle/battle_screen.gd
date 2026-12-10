@@ -94,6 +94,8 @@ func _ready() -> void:
 	if not Settings.lean_battle:
 		Sfx.music("battle")
 		_toast(L.t("In guardia!"))
+	if cfg.get("lesson", false):
+		Lessons.battle(self)
 
 func _exit_tree() -> void:
 	Sfx.music("")

@@ -10,6 +10,7 @@ var outline := false
 var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
+var toured := false          # the guided first steps on the map have been seen (or refused)
 var sfx_volume := 0.8
 var music_volume := 0.6
 var battle_speed := 1.0
@@ -239,6 +240,7 @@ func load_cfg() -> void:
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
+	toured = bool(c.get_value("game", "toured", toured))
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
@@ -256,5 +258,6 @@ func save_cfg() -> void:
 	c.set_value("game", "battle_speed", battle_speed)
 	c.set_value("game", "camera_invert", camera_invert)
 	c.set_value("video", "lean_battle", lean_battle)
+	c.set_value("game", "toured", toured)
 	c.save(PATH)
 	changed.emit()

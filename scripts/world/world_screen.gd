@@ -58,6 +58,20 @@ func _ready() -> void:
 		_on_encounter(c.pending)
 	elif c.event >= 0:
 		_on_road_event(c.event)
+	elif Game.fresh and not Settings.toured and OS.get_cmdline_user_args().is_empty():
+		_offer_tour()
+	Game.fresh = false
+
+func _offer_tour() -> void:
+	var v := _modal(L.t("Benvenuto, capitano"), 560)
+	v.add_child(UI.wrap(L.t("Vuoi un giro guidato dei primi passi: marciare, entrare in città, pagare la truppa? Dura due minuti."), 20, UI.PARCH))
+	v.add_child(UI.primary(L.t("Mostrami"), func():
+		_close()
+		Lessons.world(self)))
+	v.add_child(UI.button(L.t("So già giocare"), func():
+		Settings.toured = true
+		Settings.save_cfg()
+		_close()))
 
 # ---------------------------------------------------------------- 3D
 func _build_world() -> void:
@@ -1967,6 +1981,9 @@ func _menu() -> void:
 	v.add_child(UI.button(L.t("Impostazioni"), func():
 		Game.save_campaign()
 		Game.goto("settings")))
+	v.add_child(UI.button(L.t("Giro guidato"), func():
+		_close()
+		Lessons.world(self)))
 	v.add_child(UI.button(L.t("Salva ed esci"), func():
 		Game.save_campaign()
 		Game.goto("menu")))

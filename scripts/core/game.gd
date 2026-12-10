@@ -66,6 +66,10 @@ func tourney_cfg() -> Dictionary:
 
 func battle_finished(res: Dictionary) -> void:
 	Settings.mark_battle(false)
+	if battle_from == "lesson":
+		lesson_done = true
+		goto("menu")
+		return
 	if campaign and battle_from in ["tourney", "duel", "practice"]:
 		# fighting in person teaches the weapon in hand
 		var lo := Armeria.loadout(campaign)
@@ -136,11 +140,14 @@ func battle_finished(res: Dictionary) -> void:
 func new_campaign(opts := {}) -> void:
 	campaign = Campaign.new()
 	campaign.new_game(randi() % 1000000, opts)
+	fresh = true
 	dress_company()
 	save_campaign()
 	goto("world")
 
 var old_save := false
+var fresh := false           # a campaign just begun: the map may offer the guided first steps
+var lesson_done := false     # back from a lesson: the title screen shows the lessons again
 
 func has_save() -> bool:
 	if not FileAccess.file_exists(SAVE):

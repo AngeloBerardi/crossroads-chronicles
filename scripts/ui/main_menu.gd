@@ -26,7 +26,7 @@ func _ready() -> void:
 	banner.texture = Ornate.banner_tex(180.0)
 	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	banner.custom_minimum_size = Vector2(0, 104)
+	banner.custom_minimum_size = Vector2(0, 104 if OS.has_feature("mobile") else 70)
 	col.add_child(banner)
 	col.add_child(UI.label(L.t("Strategia e battaglie a plotoni"), 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var gap := Control.new()
@@ -42,6 +42,7 @@ func _ready() -> void:
 	else:
 		col.add_child(_big(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 0, 58), "banner"))
 	col.add_child(_big(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 0, 52), "swords"))
+	col.add_child(_big(UI.button(L.t("Addestramento"), _lessons, 0, 52), "book"))
 	col.add_child(_big(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 0, 52), "gear"))
 	if not OS.has_feature("mobile"):
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
@@ -65,7 +66,26 @@ func _ready() -> void:
 	if Settings.crashed:
 		_crash_note()
 	Sfx.music("camp")
+	if Game.lesson_done:
+		Game.lesson_done = false
+		_lessons()
 	get_tree().create_timer(4.0).timeout.connect(Settings.renderer_ok)
+
+func _lessons() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(620, 0))
+	var v := UI.vbox(12)
+	p.add_child(v)
+	v.add_child(UI.title(L.t("Addestramento"), 28, UI.BRASS))
+	v.add_child(UI.wrap(L.t("Si impara facendo: ogni passo aspetta che tu l'abbia provato."), 17, UI.PARCH))
+	v.add_child(UI.entry("flag", L.t("La battaglia"), L.t("Visuale, ordini, cariche, il capitano in sella  ·  5 minuti"), func(): Lessons.start("battle"), true, 70))
+	v.add_child(UI.entry("swords", L.t("Il duello"), L.t("Guardia, parata, finta, calcio, schivata  ·  2 minuti"), func(): Lessons.start("duel"), true, 70))
+	v.add_child(UI.wrap(L.t("I primi passi sulla mappa si imparano con la prima campagna, o dal menu della mappa (Giro guidato)."), 15, UI.MUTED))
+	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))
 
 func _big(b: Button, glyph: String) -> Button:
 	UI.fonts()
