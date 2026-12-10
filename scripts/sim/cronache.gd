@@ -343,48 +343,96 @@ static func _prices(c: Campaign, t: Dictionary) -> void:
 	Borghi.ensure_town(c, t)
 	Borghi._prices(c, t)
 
+## what the company can carry: the men's packs, the captain's knack, mules and wagons
 static func capacity(c: Campaign) -> int:
-	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo"))
+	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo")) \
+		+ c.mules * int(Commercio.BEASTS["mulo"]["room"]) + c.wagons * int(Commercio.BEASTS["carro"]["room"])
 
+## how much room one load of a good takes
+static func weight(g: String) -> int:
+	return int((Borghi.GOODS.get(g, {}) as Dictionary).get("w", 1))
+
+## room taken by the goods carried
 static func cargo_count(c: Campaign) -> int:
 	var n := 0
 	for g in c.cargo:
-		n += int(c.cargo[g])
+		n += int(c.cargo[g]) * weight(g)
 	return n
 
+static func room_for(c: Campaign, g: String) -> int:
+	return maxi(0, (capacity(c) - cargo_count(c)) / weight(g))
+
+## what the company pays (x) and gets (y) as a share of the market price, before duty;
+## selling never beats buying in the same square
+static func factors(c: Campaign) -> Vector2:
+	var buy := (0.88 if has(c, "trade") else 1.0) * (1.0 - 0.02 * Eroe.old_level(c, "commercio")) \
+		* (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))
+	var sell := (0.9 if has(c, "trade") else 0.82) * (1.0 + 0.02 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price"))
+	return Vector2(buy, minf(sell, buy * 0.95))
+
+## the company's pace on a made road, for reckoning journeys (map units an hour)
+static func march_speed(c: Campaign) -> float:
+	var m := c.me()
+	return maxf(2.0, c.speed(m) / maxf(0.1, Strade.speed_at(c, float(m["x"]), float(m["y"]))) * 1.25)
+
+## the price of the next load bought, and of the next load sold
 static func buy_price(c: Campaign, t: Dictionary, g: String) -> int:
-	var p: int = t["prices"][g]
-	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * Eroe.old_level(c, "commercio")) * (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))))
+	return int(ceil(Borghi.price_at(t, g, float(t["stock"].get(g, 0.0))) * factors(c).x))
 
 static func sell_price(c: Campaign, t: Dictionary, g: String) -> int:
-	var p: int = t["prices"][g]
-	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price")) * (1.0 - Commercio.duty(c, t)))
+	return int(Borghi.price_at(t, g, float(t["stock"].get(g, 0.0)) + 1.0) * factors(c).y * (1.0 - Commercio.duty(c, t)))
+
+## buying (qty > 0) or selling (qty < 0) load by load: every one moves the price.
+## Returns {n, gold}: how many would change hands and for how much
+static func quote(c: Campaign, t: Dictionary, g: String, qty: int) -> Dictionary:
+	var f := factors(c)
+	var stock := float(t["stock"].get(g, 0.0))
+	var n := 0
+	var gold := 0
+	if qty > 0:
+		var want := mini(qty, room_for(c, g))
+		while n < want and stock >= 1.0:
+			var p := int(ceil(Borghi.price_at(t, g, stock) * f.x))
+			if gold + p > c.gold:
+				break
+			gold += p
+			stock -= 1.0
+			n += 1
+	else:
+		var keep := 1.0 - Commercio.duty(c, t)
+		var want2 := mini(-qty, int(c.cargo.get(g, 0)))
+		while n < want2:
+			gold += int(Borghi.price_at(t, g, stock + 1.0) * f.y * keep)
+			stock += 1.0
+			n += 1
+	return {"n": n, "gold": gold}
 
 static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
-	if qty > 0:
-		if cargo_count(c) + qty > capacity(c):
-			return "I carri sono pieni."
-		var cost := buy_price(c, t, g) * qty
-		if c.gold < cost:
-			return "Oro insufficiente."
-		c.gold -= cost
-		c.cargo[g] = int(c.cargo.get(g, 0)) + qty
-		if t.has("stock"):
-			t["stock"][g] = maxf(0.0, float(t["stock"].get(g, 0.0)) - qty)
-			t["prices"][g] = Borghi.price(t, g)
-	else:
-		var have := int(c.cargo.get(g, 0))
-		if have <= 0:
+	Borghi.ensure_town(c, t)
+	var q := quote(c, t, g, qty)
+	var n := int(q["n"])
+	if n <= 0:
+		if qty < 0:
 			return "Non ne avete."
-		var n := mini(have, -qty)
-		c.gold += sell_price(c, t, g) * n
-		c.cargo[g] = have - n
-		if t.has("stock"):
-			t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
-			t["prices"][g] = Borghi.price(t, g)
-		Eroe.practice(c, "commercio", n * 0.4)
-		if c.cargo[g] <= 0:
+		if room_for(c, g) <= 0:
+			return "I carri sono pieni."
+		if float(t["stock"].get(g, 0.0)) < 1.0:
+			return "In piazza non ce n'è."
+		return "Oro insufficiente."
+	if qty > 0:
+		c.gold -= int(q["gold"])
+		Commercio.note_cost(c, g, n, int(q["gold"]))
+		c.cargo[g] = int(c.cargo.get(g, 0)) + n
+		t["stock"][g] = maxf(0.0, float(t["stock"].get(g, 0.0)) - n)
+	else:
+		c.gold += int(q["gold"])
+		c.cargo[g] = int(c.cargo[g]) - n
+		if int(c.cargo[g]) <= 0:
 			c.cargo.erase(g)
+		t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
+		Eroe.practice(c, "commercio", n * Borghi.GOODS[g]["base"] / 60.0)
+	t["prices"][g] = Borghi.price(t, g)
+	Commercio.record(c, t)
 	return ""
 
 static func food_price(c: Campaign, t: Dictionary) -> float:

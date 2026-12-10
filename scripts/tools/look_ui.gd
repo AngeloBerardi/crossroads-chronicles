@@ -123,6 +123,27 @@ func run() -> void:
 			ws._open_town(0, tab)
 			await _snap(tab, 2.5)
 			ws._close()
+	if _want("market"):
+		cc.gold = 4200
+		cc.mules = 5
+		cc.wagons = 1
+		for t in cc.towns:
+			Borghi.ensure_town(cc, t)
+			Commercio.record(cc, t)
+		var r0: Array = Commercio.routes(cc, 1)
+		var tid := int(r0[0]["from"]) if not r0.is_empty() else 0
+		Cronache.trade(cc, cc.towns[tid], str(r0[0]["good"]), 12)
+		cc.cargo["vino"] = 14
+		cc.paid["vino"] = 19.0
+		Regno.own_caravan(cc, tid, 1500, 1)
+		for sb2 in ["compra", "vendi", "viveri", "trasporto", "carovane"]:
+			TradeUI.sub = sb2
+			ws._open_town(tid, "mercato")
+			await _snap("market_" + sb2, 2.0)
+			ws._close()
+		ws.open_book("mercante", "rotte", -1)
+		await _snap("market_book", 2.0)
+		ws.close_book()
 	for sb in ["feudi", "squadre", "condotta"]:
 		if _want("clan_" + sb):
 			ws.open_book("clan", sb, -1)

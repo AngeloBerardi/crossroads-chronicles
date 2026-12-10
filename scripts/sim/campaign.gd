@@ -43,6 +43,9 @@ var food := 60
 var weather := "Sereno"
 var equip := {}
 var cargo := {}
+var mules := 0                 # beasts of burden (Commercio)
+var wagons := 0
+var paid := {}                 # good -> what a load on the carts cost on average
 var companions: Array = []
 var allies: Array = []
 var maps := 0
@@ -143,7 +146,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 		"mercante":
 			gold += 400
 			food += 40
-			cargo["vino"] = 10
+			mules = 3
+			cargo["vino"] = 16
 		"nobile":
 			gear["cavallo"] = "corsiero"
 			gear["corpo"] = "cotta"
@@ -443,7 +447,7 @@ func speed(p: Dictionary) -> float:
 	# roads are quick, woods and mountains slow (the world is large: roads matter)
 	s *= Strade.speed_at(self, float(p["x"]), float(p["y"]))
 	if p["kind"] == "player":
-		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self)
+		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self) * (1.0 - minf(0.24, wagons * 0.03))
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
 	return s
@@ -679,6 +683,7 @@ func _new_day() -> void:
 	for r in m["regs"]:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]) * (1.0 - Eroe.fx(self, "wage")))
+	gold -= Commercio.transport_keep(self)
 	Truppe.day(self)
 	Cronache.new_day(self)
 	Mondo.new_day(self)
@@ -1107,6 +1112,7 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 		gold -= take
 		rep_txt = "Sconfitta. Persi %d fiorini nella fuga."
 		rep_a = [take]
+		Commercio.rout(self)
 		if kind == "garrison":
 			# the assault failed: the camp stands, with what the battle changed
 			Assedi.after_assault(self, -1000 - int(e["id"]), res)
@@ -1181,7 +1187,7 @@ func autoresolve(pid: int) -> Dictionary:
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
-		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
+		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
 		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
@@ -1213,6 +1219,9 @@ func from_dict(d: Dictionary) -> void:
 	cargo = d.get("cargo", {})
 	for k in cargo:
 		cargo[k] = int(cargo[k])
+	mules = int(d.get("mules", 0))
+	wagons = int(d.get("wagons", 0))
+	paid = d.get("paid", {})
 	companions = d.get("companions", [])
 	allies = d.get("allies", [])
 	maps = int(d.get("maps", 0))

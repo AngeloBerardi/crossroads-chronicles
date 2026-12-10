@@ -115,9 +115,13 @@ static func arrivals(c: Campaign) -> void:
 			if p.get("escort", false):
 				progress(c, "arrived", int(p["id"]))
 			if p.get("own", false):
+				var had := int(p.get("qty", 0))
 				var prof := Commercio.caravan_profit(c, p, t)
-				c.gold += prof
-				c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
+				c.gold = maxi(0, c.gold + prof)
+				if had > 0 and prof > 0:
+					c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
+				elif had > 0:
+					c._note("La carovana della compagnia svende %s a %s: il mercato è cambiato.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"]])
 				Regno.next_leg(c, p)
 				continue
 			p["gone"] = true
@@ -126,13 +130,16 @@ static func arrivals(c: Campaign) -> void:
 static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 	if p["kind"] != "caravan" and p["kind"] != "villagers":
 		return
+	if p.get("own", false):
+		c._note("La vostra carovana è stata assalita: carico e capitale sono perduti.")
 	var tid := int(p.get("goal_id", -1))
 	if tid < 0 or tid >= c.towns.size():
 		return
 	var t: Dictionary = c.towns[tid]
 	var g: String = p.get("good", "grano")
-	if t.has("prices") and t["prices"].has(g):
-		t["prices"][g] = int(t["prices"][g] * 1.15) + 1
+	if t.has("stock") and t["prices"].has(g):
+		t["stock"][g] = float(t["stock"].get(g, 0.0)) * 0.8
+		t["prices"][g] = Borghi.price(t, g)
 	t["prosper"] = maxf(0.5, float(t.get("prosper", 1.0)) - 0.05)
 
 static func new_day(c: Campaign) -> void:

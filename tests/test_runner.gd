@@ -357,9 +357,9 @@ func _large_world() -> void:
 	check(not (t0["spec"] as Array).is_empty() and not (t0["want"] as Array).is_empty(), "trade: towns make and lack goods")
 	var g: String = t0["spec"][0]
 	var w: String = t0["want"][0]
-	var ps := Borghi.price(t0, g)
+	var ps := Borghi.price_at(t0, g, Borghi.equilibrium(t0, g))
 	t0["spec"] = []
-	var ps2 := Borghi.price(t0, g)
+	var ps2 := Borghi.price_at(t0, g, Borghi.equilibrium(t0, g))
 	t0["spec"] = [g]
 	check(ps < ps2, "trade: a town's own goods are cheap there (%d < %d)" % [ps, ps2])
 	# the ledger finds routes
@@ -368,6 +368,65 @@ func _large_world() -> void:
 		Commercio.record(c, t)
 	var rts := Commercio.routes(c, 5)
 	check(not rts.is_empty() and int(rts[0]["unit"]) > 0, "ledger: %d profitable routes, best %d a unit" % [rts.size(), int(rts[0]["unit"]) if not rts.is_empty() else 0])
+	# deep markets: a cartload does not double the price, and there is no money to be made
+	# buying and selling in the same square, however good a merchant
+	for tw0 in c.towns:
+		if tw0["f"] != "player":
+			c.rep[tw0["f"]] = 10
+	var ms: Dictionary = {}
+	var bulk := ""
+	for t in c.towns:
+		for sg in t.get("spec", []):
+			if t["kind"] == "town" and int(Borghi.GOODS[sg]["base"]) <= 18 and Cronache.weight(sg) == 1 and ms.is_empty():
+				ms = t
+				bulk = sg
+	Borghi.restock(c, ms)
+	c.gold = 100000
+	c.mules = 6
+	var p_before := Cronache.buy_price(c, ms, bulk)
+	check(Cronache.trade(c, ms, bulk, 40) == "" and Cronache.buy_price(c, ms, bulk) <= int(p_before * 1.25) + 1, "market: 40 loads of %s move the price a little (%d -> %d)" % [bulk, p_before, Cronache.buy_price(c, ms, bulk)])
+	var sk_old: int = c.hero["sk"].get("commercio", 0)
+	c.hero["sk"]["commercio"] = 300
+	var f := Cronache.factors(c)
+	check(f.y < f.x, "market: selling never beats buying in the same square (%.2f < %.2f)" % [f.y, f.x])
+	var purse := c.gold
+	Cronache.trade(c, ms, "vino", 10)
+	Cronache.trade(c, ms, "vino", -10)
+	check(c.gold <= purse, "market: buying and selling back loses")
+	c.hero["sk"]["commercio"] = sk_old
+	var low := float(ms["stock"][bulk])
+	for k in 10:
+		Commercio._produce(c, ms)
+	check(float(ms["stock"][bulk]) > low, "market: stalls fill up again")
+	# the best known load really pays when carried out
+	c.cargo = {}
+	c.paid = {}
+	for t in c.towns:
+		Borghi.ensure_town(c, t)
+		Commercio.record(c, t)
+	var top: Dictionary = Commercio.routes(c, 1)[0]
+	var from: Dictionary = c.towns[int(top["from"])]
+	var dest0: Dictionary = c.towns[int(top["to"])]
+	var g_start := c.gold
+	var bought := Cronache.trade(c, from, top["good"], int(top["n"]))
+	Cronache.trade(c, dest0, top["good"], -int(top["n"]))
+	check(bought == "" and c.gold > g_start, "routes: %d %s from %s to %s earn %d" % [int(top["n"]), top["good"], from["name"], dest0["name"], c.gold - g_start])
+	check(int(top["profit"]) > 60 and float(top["days"]) > 0.0, "routes: the best is worth the march (%d in %.1f days)" % [int(top["profit"]), float(top["days"])])
+	# mules and wagons carry, eat and slow
+	var cap0 := Cronache.capacity(c)
+	var spd0 := c.speed(c.me())
+	check(Commercio.buy_beast(c, "carro") == "" and Cronache.capacity(c) == cap0 + 60 and c.speed(c.me()) < spd0 and Commercio.transport_keep(c) >= 10, "beasts: a wagon carries more, costs more, goes slower")
+	check(Cronache.weight("marmo") == 3 and Cronache.room_for(c, "marmo") == (Cronache.capacity(c) - Cronache.cargo_count(c)) / 3, "cargo: bulky goods take more room")
+	# a shortage pays well and is forgotten afterwards
+	var n0 := c.news.size()
+	Eventi._start(c, "penuria")
+	var sh: Dictionary = c.news[-1]
+	var st_town: Dictionary = c.towns[int(sh["town"])]
+	var short: String = sh["good"]
+	var dear := Borghi.price(st_town, short)
+	Eventi._end(c, sh)
+	c.news.erase(sh)
+	check(c.news.size() == n0 and dear > int(Borghi.price(st_town, short) * 1.4) and Commercio.known_price(c, int(st_town["id"]), short) > 0, "events: a shortage of %s at %s, heard of and then over" % [short, st_town["name"]])
 	# a commission taken and delivered
 	var o: Dictionary = c.orders[0]
 	check(Commercio.take_order(c, int(o["id"])) == "", "guild: a commission is taken")
@@ -395,8 +454,11 @@ func _large_world() -> void:
 				c.rep[t["f"]] = 10
 		c.wars = {}
 		c.gold = 5000
+		c.news = c.news.filter(func(n): return n["kind"] != "tempesta")
 		var d0 := c.day()
 		var r := Commercio.sail(c, b)
+		if r != "":
+			print("  sail: ", r)
 		check(r == "" and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 12.0 and c.day() > d0, "sea: the company sails to %s" % b["name"])
 	# a place of work bought pays every day
 	var wk: Dictionary = works[0]
@@ -449,7 +511,14 @@ func _large_world() -> void:
 	check(int(cv["goal_id"]) != int(tw["id"]) and cv.has("good") and cv.has("qty"), "caravans: your caravan plans a leg (%d %s)" % [int(cv["qty"]), cv["good"]])
 	var dest: Dictionary = c.towns[int(cv["goal_id"])]
 	Borghi.ensure_town(c, dest)
-	check(Commercio.caravan_profit(c, cv, dest) > 0, "caravans: it sells at the other end")
+	check(int(cv["qty"]) > 0 and Commercio.caravan_profit(c, cv, dest) > 0, "caravans: it sells at the other end (%d)" % int(cv["earned"]))
+	var purse2 := c.gold
+	check(Regno.dismiss_caravan(c, int(cv["id"])) == "" and c.gold >= purse2 + 600 and Regno.own_caravans(c).is_empty(), "caravans: called home with its capital")
+	c.mules = 3
+	c.paid = {"vino": 12.5}
+	var c3 := Campaign.new()
+	c3.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(c3.mules == 3 and c3.wagons == c.wagons and is_equal_approx(float(c3.paid["vino"]), 12.5), "save: beasts and costs kept")
 	# trading posts, smuggling, tavern talk
 	var tf: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player" and not Commercio.can_store(c, t))[0]
 	check(Commercio.buy_fondaco(c, tf) == "" and Commercio.can_store(c, tf), "fondaco: a trading post opens a warehouse")

@@ -1455,7 +1455,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 		return
 	var own: bool = t["f"] == "player"
 	_town_view(tid)
-	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 780, true)
+	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 1100.0 if tab == "mercato" else 780.0, true)
 	if TradeUI.handles(tab):
 		TradeUI.page(self, v, tid, tab)
 		v.add_child(UI.button(L.t("Indietro"), func(): _open_town(tid, "menu"), 0, 50))
@@ -1564,32 +1564,6 @@ func _open_town(tid: int, tab := "menu") -> void:
 					if c.refit():
 						_toast(L.t("I reparti sono di nuovo al completo."))
 					_open_town(tid, "reclute"), c.gold >= rc)
-		"mercato":
-			var fp := Cronache.food_price(c, t)
-			v.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 20))
-			for q in [20, 60]:
-				var qq: int = q
-				_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(ceil(q * fp)), func():
-					if not Cronache.buy_food(c, qq, fp):
-						_toast(L.t("Oro insufficiente."))
-					_open_town(tid, "mercato"), c.gold >= int(ceil(q * fp)), 120)
-			_row(v, "horse", L.t("Fonda una carovana della compagnia (gira le città e porta guadagni)"), "1000", func():
-				_say(Regno.own_caravan(c, tid))
-				_open_town(tid, "mercato"), c.gold >= 1000, 110)
-			v.add_child(UI.label(L.t("Merci  ·  carri %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)], 22, UI.BRASS))
-			for g in Cronache.GOODS:
-				var gg: String = g
-				var h := UI.hbox(8)
-				var l := UI.label("%s  ·  %s %d  ·  %s %d  ·  %s %d" % [L.t(g.capitalize()), L.t("compra"), Cronache.buy_price(c, t, g), L.t("vendi"), Cronache.sell_price(c, t, g), L.t("hai"), int(c.cargo.get(g, 0))], 19)
-				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				h.add_child(l)
-				h.add_child(UI.button("+5", func():
-					_say(Cronache.trade(c, t, gg, 5))
-					_open_town(tid, "mercato"), 70, 46))
-				h.add_child(UI.button("-5", func():
-					_say(Cronache.trade(c, t, gg, -5))
-					_open_town(tid, "mercato"), 70, 46))
-				v.add_child(h)
 		"bottega":
 			Borghi.ensure_town(c, t)
 			var has_ws := c.workshops.filter(func(w): return int(w["town"]) == tid)
@@ -1952,8 +1926,9 @@ func _trade_with(pid: int) -> void:
 	var price := int(Cronache.GOODS[g]["base"] * (0.8 if Cronache.has(c, "trade") else 0.95))
 	v.add_child(UI.label(L.t("Portano %s. Prezzo: %d il carico.") % [L.t(g.capitalize()), price], 20))
 	_row(v, "coin", L.t("Compra 5 carichi"), "%d" % (price * 5), func():
-		if c.gold >= price * 5 and Cronache.cargo_count(c) + 5 <= Cronache.capacity(c):
+		if c.gold >= price * 5 and Cronache.room_for(c, g) >= 5:
 			c.gold -= price * 5
+			Commercio.note_cost(c, g, 5, price * 5)
 			c.cargo[g] = int(c.cargo.get(g, 0)) + 5
 		else:
 			_toast(L.t("Non è possibile adesso."))

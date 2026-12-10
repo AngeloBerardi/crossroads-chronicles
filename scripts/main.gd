@@ -151,7 +151,18 @@ func smoke() -> void:
 	w._open_town(0, "festa")
 	Regno.attend(c)
 	Regno.woo(c)
-	w._open_town(0, "mercato")
+	c.gold += 6000
+	c.cargo["vino"] = 6
+	Commercio.buy_beast(c, "mulo")
+	Commercio.buy_beast(c, "carro")
+	Regno.own_caravan(c, 0, 1500, 2)
+	for m in TradeUI.MARKET_TABS:
+		TradeUI.sub = m[0]
+		w._open_town(0, "mercato")
+		await get_tree().process_frame
+	TradeUI.sub = "compra"
+	for p in Regno.own_caravans(c):
+		Regno.dismiss_caravan(c, int(p["id"]))
 	Regno.own_caravan(c, 0)
 	if not c.companions.is_empty():
 		Regno.send_band(c, c.companions[0])
