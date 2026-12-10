@@ -9,6 +9,12 @@ const IT := {
 	"unit_halberds": "Alabardieri", "unit_archers": "Arcieri", "unit_xbows": "Balestrieri", "unit_lightcav": "Cavalleggeri",
 	"unit_knights": "Cavalieri", "unit_guard": "Guardia del capitano", "unit_bandits": "Briganti", "unit_brigands": "Tiratori briganti",
 	"unit_captain": "Capitano",
+	"unit_javelin": "Giavellottieri", "unit_macemen": "Mazzieri", "unit_marines": "Fanti di mare", "unit_longbow": "Arco lungo",
+	"unit_handgunners": "Schioppettieri", "unit_twohanders": "Spadoni", "unit_mcrossbow": "Balestrieri a cavallo", "unit_stradiots": "Stradiotti",
+	"unit_silverguard": "Guardia d'argento", "unit_brokenlances": "Lance spezzate", "unit_arsenal": "Arsenalotti", "unit_thorns": "Mannaie dei Rovi",
+	"unit_aurati": "Schioppi d'oro", "unit_ironpikes": "Picche di ferro", "unit_brentacav": "Cavalcanti del Brenta", "unit_foresters": "Cacciatori di Selva",
+	"unit_reefmen": "Fiocinatori",
+	"unit_ram": "Ariete", "unit_tower": "Torre d'assedio", "unit_catapult": "Catapulta", "unit_trebuchet": "Trabucco", "unit_ballista": "Balista",
 }
 
 const EN := {
@@ -17,6 +23,12 @@ const EN := {
 	"unit_halberds": "Halberdiers", "unit_archers": "Archers", "unit_xbows": "Crossbowmen", "unit_lightcav": "Light horse",
 	"unit_knights": "Knights", "unit_guard": "Captain's guard", "unit_bandits": "Brigands", "unit_brigands": "Brigand shooters",
 	"unit_captain": "Captain",
+	"unit_javelin": "Javelineers", "unit_macemen": "Macemen", "unit_marines": "Sea soldiers", "unit_longbow": "Longbowmen",
+	"unit_handgunners": "Handgunners", "unit_twohanders": "Greatswords", "unit_mcrossbow": "Mounted crossbows", "unit_stradiots": "Stradiots",
+	"unit_silverguard": "Silver Guard", "unit_brokenlances": "Broken Lances", "unit_arsenal": "Arsenal crossbows", "unit_thorns": "Thorn Cleavers",
+	"unit_aurati": "Golden Guns", "unit_ironpikes": "Iron Pikes", "unit_brentacav": "Brenta Riders", "unit_foresters": "Wildwood Hunters",
+	"unit_reefmen": "Harpooners",
+	"unit_ram": "Ram", "unit_tower": "Siege tower", "unit_catapult": "Catapult", "unit_trebuchet": "Trebuchet", "unit_ballista": "Ballista",
 	"La Compagnia": "The Company", "Marca di Valdora": "March of Valdora", "Signoria di Serrata": "Lordship of Serrata",
 	"Repubblica delle Lagune": "Republic of the Lagoons", "Contea dei Rovi": "County of Thorns", "Briganti": "Brigands",
 	"Recluta": "Recruit", "Capitano": "Captain", "Veterano": "Veteran", "Maestro di guerra": "Master of war",

@@ -273,8 +273,10 @@ func _initialize() -> void:
 	check(Borghi.price(tw, "spezie") > Borghi.price(tw, "argilla"), "market: dear goods cost more than cheap ones")
 	cw.vassal_of = DB.REALMS[0]
 	var dcs := Politica._new_decision(cw, cw.vassal_of, "legge", "senato", ["approva", "lascia"], "Senato?")
-	cw.influence = 200
-	Politica.push(cw, int(dcs["id"]), "approva", 200)
+	cw.influence = 600
+	var before: float = Politica.support(cw, dcs)["approva"]
+	Politica.push(cw, int(dcs["id"]), "approva", 600)
+	check(Politica.support(cw, dcs)["approva"] > before, "politics: pushing adds weight (%.2f -> %.2f)" % [before, Politica.support(cw, dcs)["approva"]])
 	dcs["until"] = cw.day()
 	Politica.decisions_day(cw)
 	check(Politica.has(cw, cw.vassal_of, "senato"), "politics: influence carries a vote")
@@ -299,6 +301,7 @@ func _initialize() -> void:
 	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
 	_war()
 	_sieges()
+	_hosts()
 	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
@@ -583,3 +586,47 @@ func _sieges() -> void:
 	check(def.inside(def.H - 20.0) and not def.inside(20.0), "siege: the walls can be ours")
 	def.run_to_end()
 	check(def.phase == "over", "siege: the defence ends (winner %d)" % def.winner)
+
+func _hosts() -> void:
+	var c := Campaign.new()
+	c.new_game(4242)
+	var mixes := {}
+	var glories := 0
+	for p in c.parties:
+		if p["kind"] != "lord":
+			continue
+		check(Schiere.MIX.has(str(p.get("doctrine", ""))), "every lord has a character: " + str(p["name"]))
+		var types: Array = []
+		for r in p["regs"]:
+			if not (r["type"] in types):
+				types.append(r["type"])
+			if DB.UNITS[r["type"]].has("realm"):
+				glories += 1
+		types.sort()
+		mixes[",".join(PackedStringArray(types))] = true
+	check(mixes.size() >= 12, "hosts differ from one another (%d mixes)" % mixes.size())
+	check(glories >= 9, "kings march with their realm's own soldiers (%d)" % glories)
+	var reach := {}
+	for t in Truppe.branches("recruit"):
+		reach[t] = true
+	for u in DB.UNITS:
+		var d: Dictionary = DB.UNITS[u]
+		if d.has("realm") or u in ["recruit", "guard", "bandits", "brigands"]:
+			continue
+		check(reach.has(u), "the tree reaches " + u)
+	var cap: Dictionary = {}
+	for t in c.towns:
+		if t.get("capital", "") == "selva":
+			cap = t
+	check(cap["pool"].has("foresters"), "a capital raises its soldiers of glory")
+	c.rep["selva"] = 0
+	c.renown = 0
+	c.gold = 100000
+	check(c.recruit(int(cap["id"]), "foresters") == Schiere.GLORY_LOCK, "they refuse a stranger")
+	c.rep["selva"] = 25
+	check(c.recruit(int(cap["id"]), "foresters") == "", "they follow a friend of the realm")
+	var g := Schiere.garrison("selva", cap, 80)
+	var kinds := {}
+	for r in g:
+		kinds[r["type"]] = true
+	check(kinds.size() >= 4 and kinds.has("foresters"), "a capital's garrison is varied (%d kinds)" % kinds.size())

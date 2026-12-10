@@ -3,7 +3,7 @@ extends Node3D
 ## Draws a BattleSim: terrain, meadows, woods, far hills and crags, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
-const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "archer", "xbow", "pavise", "cav", "knight", "gendarme", "captain"]
+const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
 
 var sim: BattleSim

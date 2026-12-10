@@ -61,9 +61,9 @@ const ENGINE_UNITS := {
 # abilities: called by the captain's order on a platoon; dur and cd in ticks (tenths of a second)
 const ABILITIES := {
 	"rally":    {"name":"Alle armi", "icon":"cry", "dur":0, "cd":450, "desc":"Il reparto si rincuora: morale e fiato."},
-	"wall":     {"name":"Muro di scudi", "icon":"formation_tight", "dur":160, "cd":300, "desc":"Lenti, ma duri davanti e coperti dai tiri."},
+	"wall":     {"name":"Muro di scudi", "icon":"shield", "dur":160, "cd":300, "desc":"Lenti, ma duri davanti e coperti dai tiri."},
 	"brace":    {"name":"Istrice", "icon":"spear", "dur":200, "cd":260, "desc":"Piantate le picche: chi carica si infilza."},
-	"hook":     {"name":"Uncini", "icon":"halberd", "dur":140, "cd":300, "desc":"Disarcionano i cavalieri e aprono le corazze."},
+	"hook":     {"name":"Uncini", "icon":"axe", "dur":140, "cd":300, "desc":"Disarcionano i cavalieri e aprono le corazze."},
 	"stun":     {"name":"Colpi di maglio", "icon":"hammer", "dur":130, "cd":300, "desc":"Ogni colpo stordisce chi lo riceve."},
 	"whirl":    {"name":"Mulinello", "icon":"sword", "dur":110, "cd":320, "desc":"Falciano due uomini a colpo e spezzano gli scudi."},
 	"rush":     {"name":"All'arrembaggio", "icon":"run", "dur":80, "cd":280, "desc":"Scatto in avanti e urto più forte."},

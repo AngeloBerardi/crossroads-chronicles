@@ -1531,6 +1531,10 @@ func _open_town(tid: int, tab := "menu") -> void:
 			for u in t["pool"].keys():
 				var cost := c.recruit_cost(tid, u)
 				var uu: String = u
+				if DB.UNITS[uu].has("realm") and not Schiere.glory_open(c, t):
+					_row(v, Glyph.for_unit(u), "%s  ·  %d %s" % [L.unit_name(u), int(t["pool"][u]), L.t("uomini")], L.t("Bloccati"), func():
+						_say(Schiere.GLORY_LOCK))
+					continue
 				_row(v, Glyph.for_unit(u), "%s  ·  %d %s" % [L.unit_name(u), int(t["pool"][u]), L.t("uomini")], L.t("Arruola") + " %d" % cost, func():
 					_say(c.recruit(tid, uu))
 					_open_town(tid, "reclute"), c.gold >= cost, 190, Portraits.unit(uu, 60, 68))

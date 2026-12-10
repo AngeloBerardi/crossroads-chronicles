@@ -178,10 +178,7 @@ static func new_day(c: Campaign) -> void:
 	# lords grow their armies at home in peace
 	for p in c.parties:
 		if p["kind"] == "lord" and c.rng.randf() < 0.15:
-			var cul: String = DB.FACTIONS.get(p["f"], DB.FACTIONS["valdor"])["culture"]
-			var pool: Array = DB.CULTURES[cul]
-			var u: String = pool[c.rng.randi_range(0, pool.size() - 1)]
-			p["regs"].append({"type": u, "men": int(DB.UNITS[u]["men"] * 0.7), "xp": 0})
+			p["regs"].append(Schiere.squad(str(p["f"]), str(p.get("doctrine", "martello")), c.rng.randi_range(0, 5), c.rng, 0.7))
 
 # ---------------------------------------------------------------- talking
 ## options the player can say to a party (key, text)

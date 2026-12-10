@@ -416,17 +416,8 @@ static func weather_cfg(c: Campaign) -> Dictionary:
 
 # ---------------------------------------------------------------- sieges and fiefs
 static func garrison_army(c: Campaign, t: Dictionary) -> Array:
-	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
-	var pool: Array = DB.CULTURES[cul]
 	var men := int((float(t["garrison"]) * (0.75 if has(c, "siege") else 1.0) + 40.0) * 0.35)
-	var regs: Array = []
-	var k := 0
-	while men > 0:
-		var u: String = pool[k % pool.size()]
-		var n := mini(men, int(DB.UNITS[u]["men"]))
-		regs.append({"type": u, "men": n, "xp": 1})
-		men -= n
-		k += 1
+	var regs := Schiere.garrison(str(t["f"]), t, men)
 	# the town militia mans the walls too
 	var mil := int(float(t.get("mil", 0)) * 0.2)
 	if mil >= 3:

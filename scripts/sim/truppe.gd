@@ -12,13 +12,16 @@ extends RefCounted
 
 ## the tree: from each type, what it can become
 const TREE := {
-	"recruit": ["militia", "archers"],
-	"militia": ["spears", "swords", "lightcav"],
+	"recruit": ["militia", "javelin", "archers"],
+	"militia": ["lightcav", "swords", "spears", "macemen"],
+	"javelin": ["marines", "handgunners"],
+	"archers": ["longbow", "xbows"],
+	"lightcav": ["knights", "stradiots", "mcrossbow"],
+	"swords": ["rotellieri", "twohanders"],
 	"spears": ["pikes", "halberds"],
-	"swords": ["rotellieri", "halberds"],
-	"archers": ["xbows"],
-	"xbows": ["pavesari"],
-	"lightcav": ["knights"],
+	"macemen": ["halberds", "twohanders"],
+	"marines": ["rotellieri"],
+	"xbows": ["pavesari", "mcrossbow"],
 	"knights": ["gendarmi"],
 	"bandits": ["militia"],
 	"brigands": ["archers"],

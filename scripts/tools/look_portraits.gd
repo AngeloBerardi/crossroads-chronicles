@@ -12,13 +12,15 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var flow := GridContainer.new()
-	flow.columns = 7
+	flow.columns = 10
 	flow.position = Vector2(10, 10)
 	add_child(flow)
-	for t in ["recruit", "militia", "archers", "swords", "spears", "xbows", "lightcav", "pikes", "halberds", "rotellieri", "pavesari", "knights", "gendarmi", "captain"]:
-		flow.add_child(_pic(Portraits.unit(t, 170, 190)))
+	var all: Array = DB.UNITS.keys()
+	all.append("captain")
+	for t in all:
+		flow.add_child(_pic(Portraits.unit(t, 114, 132)))
 	for b in [["captain", "Il Capitano", false], ["soldier", "Berta", true], ["merchant", "Nino", false], ["scout", "Ghita", true], ["noble", "Ser Ruggero", false], ["noble", "Donna Filippa", true], ["friar", "Fra Anselmo", false]]:
-		flow.add_child(_pic(Portraits.bust(b[0], b[1], b[2], 170)))
+		flow.add_child(_pic(Portraits.bust(b[0], b[1], b[2], 114)))
 	await get_tree().create_timer(2.5).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out + "/portraits.png")

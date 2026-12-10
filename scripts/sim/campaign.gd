@@ -347,14 +347,11 @@ func _spawn_king(f: String) -> void:
 			cap = t
 	if cap.is_empty():
 		return
-	var cul: String = DB.FACTIONS[f]["culture"]
-	var pool: Array = DB.CULTURES[cul]
-	var regs: Array = []
-	for k in 9:
-		var u: String = pool[(k * 3 + 1) % pool.size()]
-		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * 1.3), "xp": 3})
+	var doctrine := Schiere.doctrine_for(DB.KINGS[f])
+	var regs := Schiere.host(f, doctrine, 8, rng, 1.3, 3, 3, 2)
 	var p := _land_near(cap["x"], cap["y"], 8.0)
 	var king := _party("lord", f, DB.KINGS[f], p.x, p.y, regs, true, 3)
+	king["doctrine"] = doctrine
 	king["king"] = true
 	king["goal"] = "patrol"
 
@@ -365,6 +362,10 @@ func _refill(t: Dictionary) -> void:
 	for u in DB.RECRUITS[cul]["castle" if castle else "town"]:
 		if rng.randf() < (0.55 if castle else 0.85):
 			pool[u] = int(pool.get(u, 0)) + int(DB.UNITS[u]["men"] * rng.randf_range(0.4, 0.8) * (0.6 if castle else 1.0)) + 1
+	# a capital also has the soldiers of glory of its old realm
+	var g := Schiere.glory_of(t)
+	if g != "":
+		pool[g] = rng.randi_range(3, int(DB.UNITS[g]["men"]))
 	t["pool"] = pool
 
 # ---------------------------------------------------------------- parties
@@ -387,16 +388,14 @@ func _spawn_lord(f: String) -> void:
 	if mine.is_empty():
 		return
 	var t: Dictionary = mine[rng.randi_range(0, mine.size() - 1)]
-	var cul: String = DB.FACTIONS[f]["culture"]
-	var pool: Array = DB.CULTURES[cul]
-	var regs: Array = []
+	var name: String = DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)]
+	var doctrine := Schiere.doctrine_for(name)
 	var nr := int(rng.randi_range(3, 5) * float(DIFF_FX[diff]["lords"])) + mini(5, day() / 20)
-	for k in nr:
-		var u: String = pool[rng.randi_range(0, pool.size() - 1)]
-		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * rng.randf_range(0.7, 1.3)), "xp": rng.randi_range(0, 2)})
-	var p := _land_near(t["x"], t["y"], 8.0)
 	var rank := clampi(rng.randi_range(1, 3) + int(DIFF_FX[diff]["ai"]) + (1 if day() > 60 and rng.randf() < 0.4 else 0), 0, 3)
-	var lord := _party("lord", f, DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)], p.x, p.y, regs, true, rank)
+	var regs := Schiere.host(f, doctrine, nr, rng, 1.0, 0, 2, 1 if rng.randf() < 0.12 * rank else 0)
+	var p := _land_near(t["x"], t["y"], 8.0)
+	var lord := _party("lord", f, name, p.x, p.y, regs, true, rank)
+	lord["doctrine"] = doctrine
 	lord["goal"] = "patrol"
 	if not clans.is_empty():
 		var h := Nobili.free_lord(self, f)
@@ -793,6 +792,8 @@ func recruit(town_id: int, type: String) -> String:
 	var t: Dictionary = towns[town_id]
 	if not t["pool"].has(type):
 		return "Nessuna recluta di questo tipo."
+	if DB.UNITS[type].has("realm") and not Schiere.glory_open(self, t):
+		return Schiere.GLORY_LOCK
 	if Truppe.room(self) <= 0:
 		return "La compagnia è al completo: servono livelli e talenti di Condotta per guidare più uomini."
 	var n: int = mini(int(t["pool"][type]), Truppe.room(self))
@@ -908,14 +909,14 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 				enemy_regs.append(r)
 	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"],
 		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
-			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
+			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"]), "doctrine": str(e.get("doctrine", ""))}],
 		"mods": [mods, {"morale": -Eroe.fx(self, "enemy_morale")}], "enemy_id": pid, "helpers": helpers}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
 	var t: Dictionary = towns[town_id]
 	var fake := {"id": -1000 - town_id, "kind": "garrison", "f": t["f"], "name": t["name"], "x": t["x"], "y": t["y"], "tx": t["x"], "ty": t["y"],
-		"regs": Cronache.garrison_army(self, t), "captain": true, "rank": clampi(2 + int(DIFF_FX[diff]["ai"]), 0, 3), "goal": "idle", "goal_id": -1, "wait": 0.0}
+		"regs": Cronache.garrison_army(self, t), "captain": true, "rank": clampi(2 + int(DIFF_FX[diff]["ai"]), 0, 3), "goal": "idle", "goal_id": -1, "wait": 0.0, "doctrine": "muro"}
 	parties.append(fake)
 	var cfg := battle_cfg(fake["id"], max_per_side)
 	cfg["mods"][1] = {"morale": 12.0 + (6.0 if Politica.has(self, t["f"], "milizie") else 0.0)}

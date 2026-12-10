@@ -74,6 +74,14 @@ func run() -> void:
 			ws.open_book(pair[1], pair[2], -1)
 			await _snap(pair[0])
 			ws.close_book()
+	for bn in [["albero_tiro", "tiro", "xbows"], ["albero_cavalli", "cavalli", "lightcav"], ["albero_glorie", "glorie", "thorns"]]:
+		if _want(bn[0]):
+			ws.open_book("truppe", "albero", -1)
+			ws.modal.tree_branch = bn[1]
+			ws.modal.sel_unit = bn[2]
+			ws.modal._refresh()
+			await _snap(bn[0], 2.5)
+			ws.close_book()
 	for tab in ["reclute", "taverna", "mercato", "rocca"]:
 		if _want(tab):
 			cc.towns[0]["pool"] = {"recruit": 12, "militia": 8, "archers": 6, "spears": 5}

@@ -1,31 +1,54 @@
 class_name TroopTree
 extends RefCounted
-## The troop tree page: five grades across, a card with our own 3D figure for every type, brass
-## lines showing what becomes what, and underneath the sheet of the chosen one with its promotions.
+## The troop tree: one page per branch (foot, shooters, horse) with five grades across, a card with
+## our own 3D figure for every type, brass lines showing what becomes what, and underneath the sheet
+## of the chosen one with its promotions. A fourth page shows the glories of the nine realms.
 
-## where each type sits: [grade 0..4, row 0..4]; chosen so that no two lines cross
-const AT := {
-	"recruit": [0, 2.25],
-	"militia": [1, 1.0], "archers": [1, 4.0],
-	"lightcav": [2, 0.0], "swords": [2, 1.0], "spears": [2, 2.5], "xbows": [2, 4.0],
-	"knights": [3, 0.0], "rotellieri": [3, 1.0], "halberds": [3, 2.0], "pikes": [3, 3.0], "pavesari": [3, 4.0],
-	"gendarmi": [4, 0.0],
+## where each type sits on its branch: [grade 0..4, row]; chosen so that no two lines cross
+const BRANCHES := {
+	"fanti": {"recruit": [0, 1.5], "javelin": [1, 0.0], "militia": [1, 2.0],
+		"marines": [2, 0.0], "swords": [2, 1.0], "macemen": [2, 2.0], "spears": [2, 3.0],
+		"rotellieri": [3, 0.0], "twohanders": [3, 1.0], "halberds": [3, 2.0], "pikes": [3, 3.0]},
+	"tiro": {"recruit": [0, 1.4], "javelin": [1, 0.0], "archers": [1, 2.4],
+		"handgunners": [2, 0.0], "longbow": [2, 1.7], "xbows": [2, 3.0],
+		"pavesari": [3, 2.4], "mcrossbow": [3, 3.6]},
+	"cavalli": {"recruit": [0, 1.0], "militia": [1, 1.0], "lightcav": [2, 1.0],
+		"knights": [3, 0.0], "stradiots": [3, 1.0], "mcrossbow": [3, 2.0],
+		"gendarmi": [4, 0.0]},
 }
+const BRANCH_NAMES := [["fanti", "Fanteria"], ["tiro", "Tiratori"], ["cavalli", "Cavalleria"], ["glorie", "Glorie"]]
 const GRADE := ["Reclute", "Milizia", "Veterani", "Specialisti", "Scelti"]
 const ABOUT := {
 	"recruit": "Contadini e garzoni appena arruolati. Un bastone, un giacco e tutto da imparare.",
 	"militia": "Uomini che hanno già tenuto la riga. Falcetto e cappello di paglia, ma non scappano al primo urlo.",
 	"archers": "Tiro rapido a lunga gittata. Nel corpo a corpo vanno protetti.",
+	"javelin": "Scattano avanti, lanciano e si ritirano: tormentano chi è lento. Pochi giavellotti, poi di corsa.",
 	"swords": "Scudo e spada in cotta di maglia: la fanteria che apre la mischia.",
 	"spears": "Muro di lance e scudi: reggono la carica dei cavalli e tengono il terreno.",
+	"macemen": "Mazze ferrate: la corazza non li ferma. Contro gli uomini di ferro non c'è di meglio.",
+	"marines": "Gente di mare, svelta e senza paura: corrono, si buttano nella mischia e non si fermano.",
 	"xbows": "Il dardo passa le armature. Ricarica lenta: vogliono tempo e una buona posizione.",
+	"longbow": "L'arco più alto di un uomo: tirano più lontano di tutti e a raffica.",
+	"handgunners": "Canne di ferro e polvere: gittata corta, ma una salva apre qualsiasi corazza e semina il terrore.",
 	"lightcav": "Cavalli veloci per inseguire, aggirare e prendere i tiratori alle spalle.",
 	"rotellieri": "Spada e rotella: entrano tra le picche e rompono le righe serrate.",
 	"halberds": "Lama, punta e uncino: tirano giù i cavalieri e aprono le armature.",
 	"pikes": "Picche lunghissime in quadrato: nessuna cavalleria li prende di fronte.",
+	"twohanders": "Spadoni a due mani: spezzano le aste e falciano i fanti. Soffrono sotto i tiri.",
 	"pavesari": "Balestrieri dietro il grande pavese: tirano al coperto anche sotto le frecce.",
+	"mcrossbow": "Balestrieri a cavallo: tirano, si spostano, tirano ancora. Non fatevi prendere.",
+	"stradiots": "Cavalleria leggera d'oltremare: giavellotti, finte fughe e ritorni improvvisi.",
 	"knights": "Cavalli bardati e lancia in resta: la carica che decide la giornata.",
 	"gendarmi": "Il fiore della compagnia: piastra intera, destrieri corazzati, la carica più dura.",
+	"silverguard": "La guardia bianca di Valdora: scudo alto, alabarda e piastra. Non arretrano di un passo.",
+	"brokenlances": "Uomini d'arme di Serrata scesi da cavallo: asce da guerra che stordiscono anche i giganti di ferro.",
+	"arsenal": "Balestrieri dell'Arsenale delle Lagune: balestre d'acciaio e corazza da fante.",
+	"thorns": "I carnefici dei Rovi: asce enormi e armature irte di spine. Dove passano resta il vuoto.",
+	"aurati": "Gli schioppettieri dorati d'Aurelia: canne lunghe sulla forcella, la salva più dura che esista.",
+	"ironpikes": "I quadrati di ferro di Monteferro: le picche più lunghe d'Italia, chiusi in nera piastra.",
+	"brentacav": "Balestrieri a cavallo di Brentavalle, su destrieri gualdrappati: colpiscono da dove vogliono.",
+	"foresters": "I cacciatori di Selvascura: archi di tasso, i più lontani e i più rapidi.",
+	"reefmen": "Fiocinatori di Scogliera: lanciano il tridente, poi si avventano con la rete.",
 }
 
 class Lines extends Control:
@@ -56,13 +79,29 @@ static func default_choice(c: Campaign) -> String:
 	var first := ""
 	for r in c.me()["regs"]:
 		var t: String = r["type"]
-		if not AT.has(t):
+		if not ABOUT.has(t):
 			continue
 		if first == "":
 			first = t
 		if Truppe.ready(c, r) > 0:
 			return t
 	return first if first != "" else "recruit"
+
+## the page a type lives on, keeping the one in view when it has it
+static func branch_of(t: String, current: String) -> String:
+	if DB.UNITS.get(t, {}).has("realm"):
+		return "glorie"
+	if BRANCHES.has(current) and BRANCHES[current].has(t):
+		return current
+	var order := ["fanti", "tiro", "cavalli"]
+	if DB.unit(t)["kind"] == "archer":
+		order = ["tiro", "fanti", "cavalli"]
+	elif DB.unit(t)["kind"] == "cav":
+		order = ["cavalli", "tiro", "fanti"]
+	for b in order:
+		if BRANCHES[b].has(t):
+			return b
+	return "fanti"
 
 static func _stack(c: Campaign, t: String) -> Dictionary:
 	for r in c.me()["regs"]:
@@ -72,12 +111,33 @@ static func _stack(c: Campaign, t: String) -> Dictionary:
 
 static func build(book: Libro, body: Control) -> void:
 	var c: Campaign = book.c
-	if not AT.has(book.sel_unit):
+	if not ABOUT.has(book.sel_unit):
 		book.sel_unit = default_choice(c)
+	if book.tree_branch == "":
+		book.tree_branch = branch_of(book.sel_unit, "")
+	var branch: String = book.tree_branch
 	var v := UI.vbox(8)
 	body.add_child(v)
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	book.troop_tabs(v, "albero", L.t("Albero delle truppe"))
+	var tabs := UI.hbox(6)
+	for bn in BRANCH_NAMES:
+		var key: String = bn[0]
+		tabs.add_child(UI.tab_button(L.t(bn[1]), func():
+			book.tree_branch = key
+			if key == "glorie":
+				book.sel_unit = DB.UNIQUE[DB.REALMS[0]]
+			elif not BRANCHES[key].has(book.sel_unit):
+				book.sel_unit = "recruit"
+			book._refresh(), key == branch, "", 0, 44, 14))
+	book.troop_tabs(v, "albero", "", tabs)
+	if branch == "glorie":
+		_glories(book, v)
+	else:
+		_tree(book, v, BRANCHES[branch])
+	_sheet(book, v)
+
+static func _tree(book: Libro, v: VBoxContainer, at: Dictionary) -> void:
+	var c: Campaign = book.c
 	# --- the five grades
 	var heads := UI.hbox(0)
 	v.add_child(heads)
@@ -111,10 +171,12 @@ static func build(book: Libro, body: Control) -> void:
 	var area := Lines.new()
 	area.chosen = book.sel_unit
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	area.custom_minimum_size = Vector2(0, 340)
+	area.custom_minimum_size = Vector2(0, 300)
 	v.add_child(area)
-	for t in AT:
+	var rows := 0.0
+	for t in at:
 		var unit: String = t
+		rows = maxf(rows, float(at[unit][1]))
 		area.open[unit] = Truppe.unlocked(c, unit)
 		var card := _card(c, unit, unit == book.sel_unit)
 		card.pressed.connect(func():
@@ -125,16 +187,82 @@ static func build(book: Libro, body: Control) -> void:
 		area.cards[unit] = card
 	var place := func():
 		var cw := area.size.x / 5.0
-		var ch := minf(74.0, (area.size.y - 4 * 4.0) / 5.0)
-		var step := (area.size.y - ch) / 4.0
+		var lines := maxf(rows, 3.0)
+		var ch := minf(76.0, (area.size.y - lines * 2.0) / (lines + 1.0))
+		var step := (area.size.y - ch) / lines
+		var shift := (lines - rows) * step * 0.5
 		for unit in area.cards:
 			var card: Control = area.cards[unit]
-			card.position = Vector2(float(AT[unit][0]) * cw + 3, float(AT[unit][1]) * step)
+			card.position = Vector2(float(at[unit][0]) * cw + 3, shift + float(at[unit][1]) * step)
 			card.size = Vector2(cw - 28, ch)
 		area.queue_redraw()
 	area.resized.connect(place)
 	place.call_deferred()
-	_sheet(book, v)
+
+## the nine realms and the soldiers only they raise
+static func _glories(book: Libro, v: VBoxContainer) -> void:
+	var c: Campaign = book.c
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(grid)
+	for f in DB.REALMS:
+		var unit: String = DB.UNIQUE[f]
+		var cap := _capital(c, f)
+		var open: bool = not cap.is_empty() and Schiere.glory_open(c, cap)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.clip_contents = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 86)
+		for st in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(st, Ornate.card("active" if unit == book.sel_unit else st, 0))
+		UI.juice(b)
+		b.pressed.connect(func():
+			Sfx.play("click")
+			book.sel_unit = unit
+			book._refresh())
+		grid.add_child(b)
+		var row := UI.hbox(6)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 6; row.offset_right = -6; row.offset_top = 3; row.offset_bottom = -3
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(row)
+		var pic := TextureRect.new()
+		pic.texture = Portraits.unit(unit, 150, 160, DB.faction_color(f))
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.custom_minimum_size = Vector2(82, 0)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pic)
+		var tv := UI.vbox(1)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(tv)
+		var nl := UI.title(L.unit_name(unit), 15, UI.BRASS if unit == book.sel_unit else UI.PARCH)
+		nl.clip_text = true
+		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tv.add_child(nl)
+		var fl := UI.label(L.faction_name(f), 12, DB.faction_color(f).lightened(0.35))
+		fl.clip_text = true
+		tv.add_child(fl)
+		var wl := UI.label(L.t("Capitale: %s") % (cap.get("name", "?")), 12, UI.MUTED)
+		wl.clip_text = true
+		tv.add_child(wl)
+		var st := _stack(c, unit)
+		var ol := UI.label((L.t("In compagnia: %d") % int(st["men"])) if not st.is_empty() else L.t("Vi seguirebbero" if open else "Serve un legame"), 12,
+			UI.GREEN.lightened(0.3) if open else UI.RED.lightened(0.35))
+		tv.add_child(ol)
+
+static func _capital(c: Campaign, f: String) -> Dictionary:
+	for t in c.towns:
+		if t.get("capital", "") == f:
+			return t
+	return {}
 
 static func _card(c: Campaign, t: String, chosen: bool) -> Button:
 	var u := DB.unit(t)
@@ -208,7 +336,7 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 	var row := UI.hbox(14)
 	panel.add_child(row)
 	var pic := TextureRect.new()
-	pic.texture = Portraits.unit(t, 280, 270)
+	pic.texture = Portraits.unit(t, 280, 270, DB.faction_color(str(u["realm"]))) if u.has("realm") else Portraits.unit(t, 280, 270)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.custom_minimum_size = Vector2(140, 134)
@@ -226,6 +354,9 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 6)
 	chips.add_theme_constant_override("v_separation", 4)
+	var ab: String = str(u.get("ab", ""))
+	if ab != "":
+		chips.add_child(UI.ichip(DB.ABILITIES[ab]["icon"], L.t(DB.ABILITIES[ab]["name"]), UI.BRASS))
 	var stats := [["heart", "Vita", int(u["hp"])], ["swords", "Attacco", int(u["atk"])], ["shield", "Difesa", int(u["def"])], ["axe", "Danno", int(u["dmg"])],
 		["helm", "Armatura", int(u["armor"])], ["coin", "Paga", int(u["upkeep"])]]
 	if u.has("mdmg"):
@@ -235,26 +366,37 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 	mid.add_child(chips)
 	# --- what it takes, and the promotions
 	var right := UI.vbox(5)
-	right.custom_minimum_size = Vector2(360, 0)
+	right.custom_minimum_size = Vector2(430, 0)
 	row.add_child(right)
 	var st := _stack(c, t)
 	var have := 0 if st.is_empty() else int(st["men"])
 	var ready := 0 if st.is_empty() else Truppe.ready(c, st)
+	if u.has("realm"):
+		var cap := _capital(c, str(u["realm"]))
+		right.add_child(UI.section(L.t("Come arruolarli"), 14))
+		right.add_child(UI.wrap(L.t("Si arruolano a %s, la loro capitale, chiunque la tenga.") % cap.get("name", "?"), 14, UI.PARCH))
+		right.add_child(UI.wrap(L.t(Schiere.GLORY_LOCK) + "  " + L.t("In compagnia: %d") % have, 13, UI.MUTED))
+		return
 	right.add_child(UI.section(L.t("Promozioni"), 14))
 	if not Truppe.TREE.has(t):
 		right.add_child(UI.wrap(L.t("È il grado più alto del suo ramo.") + "  " + L.t("In compagnia: %d") % have, 14, UI.MUTED))
 		return
 	right.add_child(UI.label(L.t("In compagnia: %d  ·  pronti: %d  ·  %d punti a uomo") % [have, ready, Truppe.need(c, t)], 13, UI.GREEN.lightened(0.3) if ready > 0 else UI.MUTED))
 	var first := true
+	var choices := GridContainer.new()
+	choices.columns = 2
+	choices.add_theme_constant_override("h_separation", 6)
+	choices.add_theme_constant_override("v_separation", 4)
+	right.add_child(choices)
 	for to in Truppe.TREE[t]:
 		var tt: String = to
 		var open := Truppe.unlocked(c, tt)
 		var each := Truppe.cost_each(c, t, tt)
 		var n := mini(ready, c.gold / maxi(1, each))
 		var can := open and n > 0
-		var text := L.t("%s  ·  bloccato") % L.unit_name(tt)
+		var text := L.t("%s\nbloccato") % L.unit_name(tt)
 		if open:
-			text = L.t("%s  ×%d  ·  %d fiorini") % [L.unit_name(tt), n, each * n] if n > 0 else L.t("%s  ·  %d fiorini a uomo") % [L.unit_name(tt), each]
+			text = L.t("%s ×%d\n%d fiorini") % [L.unit_name(tt), n, each * n] if n > 0 else L.t("%s\n%d fiorini a uomo") % [L.unit_name(tt), each]
 		var go := func():
 			book._say(Truppe.promote(c, t, tt, n))
 			book._refresh()
@@ -264,6 +406,8 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 			first = false
 		else:
 			pb = UI.button(text, go, 0, 44)
-		pb.add_theme_font_size_override("font_size", 14)
+		pb.add_theme_font_size_override("font_size", 13)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.clip_text = true
 		pb.disabled = not can
-		right.add_child(pb)
+		choices.add_child(pb)

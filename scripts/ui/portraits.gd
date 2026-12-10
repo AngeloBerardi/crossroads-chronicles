@@ -48,7 +48,7 @@ static func round_of(texture: Texture2D, side: float) -> Round:
 ## a soldier of a given type, standing at ease with his arms upright
 static func unit(type: String, w: int, h: int, team := TEAM) -> Texture2D:
 	var kind: String = "captain" if type == "captain" else String(DB.unit(type)["mesh"])
-	var mounted := kind in ["cav", "knight", "gendarme", "captain"]
+	var mounted := kind in ["cav", "knight", "gendarme", "captain", "mxbow", "stradiot", "brenta"]
 	var key := "u|%s|%d|%d|%s" % [type, w, h, team.to_html(false)]
 	var job := {"mesh": "s|" + kind, "kind": kind, "team": team, "id": float(absi(hash(type)) % 97) / 97.0,
 		"yaw": 0.95 if mounted else 0.5, "y": 1.62 if mounted else 1.44, "high": 2.65 if mounted else 1.46, "ink": 0.014 if mounted else 0.01}

@@ -14,6 +14,7 @@ var town := -1              # armourer / forge of this town when opened from a t
 var sel_skill := "comando"
 var sel_item := ""
 var sel_unit := ""
+var tree_branch := ""
 var sel_branch := ""
 var sel_talent := ""
 var sel_comp := ""
@@ -566,11 +567,15 @@ func _prigionieri(body: Control) -> void:
 		right.add_child(UI.label(L.t("I riscatti si vendono nelle taverne delle città."), 14, UI.MUTED))
 
 ## the title of the troops chapter and its pages
-func troop_tabs(v: Control, cur: String, head: String) -> void:
+func troop_tabs(v: Control, cur: String, head: String, lead: Control = null) -> void:
 	var h := UI.hbox(6)
-	var tl := UI.title(head, 22, UI.BRASS)
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(tl)
+	if lead:
+		lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(lead)
+	else:
+		var tl := UI.title(head, 22, UI.BRASS)
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(tl)
 	var jail: int = c.lord_prisoners.size()
 	for k in c.prisoners:
 		jail += int(c.prisoners[k])
