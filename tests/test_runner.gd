@@ -299,6 +299,8 @@ func _initialize() -> void:
 	_sieges()
 	_hosts()
 	_camp()
+	_fortune()
+	_ambitions()
 	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
@@ -782,6 +784,122 @@ func _duel(c: Campaign) -> void:
 		easy.ai_on = [false, true]
 		easy.step(900)
 		check(easy.f[0].hp < easy.f[0].hp_max, "duel: %s lands blows on a man who stands still" % style)
+
+## a bad day costs: wounds that weigh, captivity paid in gold, time or a night escape
+func _fortune() -> void:
+	var c := Campaign.new()
+	c.new_game(31)
+	var pace := c.speed(c.me())
+	var hp := float((c.battle_cfg(_a_foe(c), 200)["mods"][0] as Dictionary).get("cap_hurt", 1.0))
+	Sorte.wound(c, 6)
+	check(Sorte.wounded(c) and c.speed(c.me()) < pace and hp == 1.0, "fortune: a wounded captain slows the company")
+	check(float(c.battle_cfg(_a_foe(c), 200)["mods"][0].get("cap_hurt", 1.0)) < 1.0, "fortune: and takes the field weakened")
+	var days := c.wound
+	for i in days:
+		Sorte.new_day(c)
+	check(not Sorte.wounded(c), "fortune: wounds heal in %d days" % days)
+	var foe := {"name": "Conte di Prova", "f": "serrata", "kind": "lord"}
+	c.gold = 5000
+	Sorte.capture(c, foe)
+	check(not c.captive.is_empty() and int(c.captive["ransom"]) > 500, "fortune: a lord asks a real ransom (%d)" % int(c.captive.get("ransom", 0)))
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(int(saved.captive.get("ransom", 0)) == int(c.captive["ransom"]), "fortune: captivity survives save and load")
+	var sum := int(c.captive["ransom"])
+	var day := c.day()
+	var coin := c.gold
+	check(Sorte.pay(c) == "" and c.captive.is_empty() and c.day() > day and c.gold <= coin - sum + 200, "fortune: the ransom frees the captain")
+	Sorte.capture(c, foe)
+	c.gold = 10
+	check(Sorte.pay(c) != "" and not c.captive.is_empty(), "fortune: no gold, no ransom")
+	var tries := 0
+	while not c.captive.is_empty() and tries < 20:
+		Sorte.escape(c)
+		tries += 1
+	check(c.captive.is_empty(), "fortune: sooner or later the captain escapes (%d tries)" % tries)
+	Sorte.capture(c, foe)
+	c.gold = 1000
+	var men := c.men(c.me())
+	var waited := Sorte.wait_out(c)
+	check(waited >= 7 and c.captive.is_empty() and c.gold < 1000 and c.men(c.me()) <= men and c.men(c.me()) > 0, "fortune: waiting costs days, coin and men (%d days)" % waited)
+	# defeats lead there: out of many lost battles some end in chains, some in bandages
+	var chains := 0
+	var bandages := 0
+	for i in 60:
+		c.captive = {}
+		c.wound = 0
+		Sorte.after_battle(c, foe, false, {"captain_dead": [true, false]})
+		chains += int(not c.captive.is_empty())
+		bandages += int(c.wound > 0)
+	check(chains > 15 and bandages > 5, "fortune: a lost battle can mean chains (%d) or wounds (%d)" % [chains, bandages])
+	c.captive = {}
+	Sorte.after_battle(c, foe, true, {"captain_dead": [false, false]})
+	check(c.captive.is_empty(), "fortune: the winner goes home free")
+
+func _a_foe(c: Campaign) -> int:
+	for p in c.parties:
+		if p["kind"] == "bandit" and not p.get("gone", false):
+			return int(p["id"])
+	return -1
+
+## the roads to victory, the bands between bandits and lords, a world that keeps fighting
+func _ambitions() -> void:
+	var c := Campaign.new()
+	c.new_game(52)
+	var s := Ambizioni.current(c, "passi")
+	check(not s.is_empty() and c.follow == "passi", "ambitions: a new captain has a first goal (%s)" % s.get("title", ""))
+	var coin := c.gold
+	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
+	Ambizioni.check(c)
+	check(Ambizioni.step_of(c, "passi") == 1 and c.gold > coin, "ambitions: reaching it pays and opens the next")
+	for k in ["bandit_wins", "quests", "contracts"]:
+		Ambizioni.count(c, k)
+	Ambizioni.count(c, "trade", 500)
+	Ambizioni.count(c, "promoted", 12)
+	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "corona" and c.victory == "", "ambitions: after the first steps the road to the crown")
+	c.renown = 900
+	Ambizioni.count(c, "wins", 12)
+	Ambizioni.count(c, "tourneys")
+	Ambizioni.count(c, "lords_beaten", 5)
+	check(c.victory == "", "ambitions: the legend wants a beaten king first")
+	Ambizioni.count(c, "kings_beaten")
+	check(c.victory == "gloria", "ambitions: a road walked to its end is a victory")
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Ambizioni.step_of(saved, "gloria") == Ambizioni.STEPS["gloria"].size() and saved.follow == c.follow, "ambitions: survive save and load")
+	# middle enemies
+	for kind in Campaign.BANDS:
+		var b := c._spawn_band(kind)
+		check(not b.is_empty() and int(b["bounty"]) > 40 and c.men(b) >= 20, "bands: %s, %d men, bounty %d" % [kind, c.men(b), int(b.get("bounty", 0))])
+	var band: Dictionary = c.parties.filter(func(p): return p.has("band"))[0]
+	c.gold = 100
+	var lost := c.renown
+	c.apply_battle(int(band["id"]), {"winner": 0, "lost": [{}, {}], "kills": [10, 0], "captain_dead": [false, false]})
+	check(c.gold >= 100 + int(band["bounty"]) and c.renown > lost, "bands: beating one pays its bounty")
+	# the world: months pass, wars go on, nobody swallows everything
+	var w := Campaign.new()
+	w.new_game(4242)
+	var wars := 99
+	var biggest := 0.0
+	var flips := 0
+	var was := w.towns.map(func(t): return t["f"])
+	for h in 120 * 12:
+		w.advance(2.0)
+		w.pending = -1
+		w.event = -1
+		if h % 12 != 11:
+			continue
+		if h > 120:
+			wars = mini(wars, w.active_wars())
+		for i in w.towns.size():
+			if w.towns[i]["f"] != was[i]:
+				flips += 1
+				was[i] = w.towns[i]["f"]
+	for f in w._realms():
+		biggest = maxf(biggest, w.share(f))
+	check(wars >= 1 and flips >= 3, "world: after four months still at war, %d places changed hands" % flips)
+	check(biggest < 0.5, "world: no realm holds half of the world (%d%%)" % int(biggest * 100.0))
+	check(w.parties.any(func(p): return p.has("band")), "world: bands roam between bandits and lords")
 
 func _camp() -> void:
 	var c := Campaign.new()

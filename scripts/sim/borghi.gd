@@ -768,6 +768,7 @@ static func _reward(c: Campaign, n: Dictionary) -> void:
 	c.rep[f] = int(c.rep.get(f, 0)) + 2
 	c.quests = c.quests.filter(func(q): return not (q.get("kind", "") == "favore" and int(q.get("nid", -1)) == int(n["id"])))
 	c._note("Favore reso a %s: %d fiorini e la sua amicizia.", [n["name"], int(iss["reward"])])
+	Ambizioni.count(c, "quests")
 	n["issue"] = {}
 
 ## a party was beaten: favours about it are cleared

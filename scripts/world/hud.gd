@@ -31,6 +31,14 @@ var dest_eta: Label
 var float_layer: Control
 var _dock_t := 0.0
 var blockers: Array = []       # HUD pieces the map labels must not cover
+var goal_card: Button
+var goal_icon: Glyph
+var goal_title: Label
+var goal_sub: Label
+var goal_bar: ProgressBar
+var hurt_chip: PanelContainer
+var hurt_lbl: Label
+var _goal_key := ""
 
 func setup(p_ws: Node) -> void:
 	ws = p_ws
@@ -40,6 +48,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_company()
+	_goal()
 	_time()
 	_map()
 	_dock()
@@ -262,7 +271,7 @@ func dock_badges() -> void:
 # ---------------------------------------------------------------- left: notifications
 func _feed() -> void:
 	feed = UI.vbox(6)
-	feed.position = Vector2(8, 128)
+	feed.position = Vector2(8, 186)
 	feed.custom_minimum_size = Vector2(420, 0)
 	feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(feed)
@@ -422,9 +431,75 @@ static func site_icon(kind: String) -> String:
 		"mulino": return "mill"
 	return "flag"
 
+# ---------------------------------------------------------------- under the captain: the goal
+func _goal() -> void:
+	goal_card = Button.new()
+	goal_card.position = Vector2(8, 120)
+	goal_card.custom_minimum_size = Vector2(344, 58)
+	goal_card.size = Vector2(344, 58)
+	goal_card.focus_mode = Control.FOCUS_NONE
+	for st in ["normal", "hover", "pressed"]:
+		goal_card.add_theme_stylebox_override(st, UI.grad_box(Color(0.06, 0.04, 0.025, 0.86), Color(0.11, 0.08, 0.05, 0.86), Color(UI.BRASS, 0.4), 8, 1, 6))
+	goal_card.pressed.connect(func(): ws.open_book("missioni", "ambizioni"))
+	add_child(goal_card)
+	var h := UI.hbox(8)
+	h.position = Vector2(8, 5)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(h)
+	goal_icon = Glyph.new()
+	goal_icon.custom_minimum_size = Vector2(32, 32)
+	goal_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(goal_icon)
+	var v := UI.vbox(1)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(v)
+	goal_title = UI.label("", 16, UI.PARCH)
+	goal_title.custom_minimum_size = Vector2(288, 0)
+	goal_title.clip_text = true
+	v.add_child(goal_title)
+	goal_sub = UI.label("", 13, UI.MUTED)
+	v.add_child(goal_sub)
+	goal_bar = UI.bar(0, 100, UI.BRASS, 4, 288)
+	v.add_child(goal_bar)
+	blockers.append(goal_card)
+	hurt_chip = PanelContainer.new()
+	hurt_chip.add_theme_stylebox_override("panel", Ornate.chip(Color(UI.RED, 0.8)))
+	hurt_chip.position = Vector2(360, 120)
+	hurt_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hh := UI.hbox(5)
+	hurt_chip.add_child(hh)
+	var g := Glyph.new()
+	g.kind = "heart"
+	g.custom_minimum_size = Vector2(20, 20)
+	hh.add_child(g)
+	hurt_lbl = UI.label("", 14, UI.PARCH)
+	hh.add_child(hurt_lbl)
+	add_child(hurt_chip)
+
+func _goal_update() -> void:
+	hurt_chip.visible = c.wound > 0
+	if c.wound > 0:
+		hurt_lbl.text = L.t("Ferito: %d giorni") % c.wound
+	var path: String = c.follow
+	var s := Ambizioni.current(c, path) if Ambizioni.PATHS.has(path) else {}
+	goal_card.visible = not s.is_empty()
+	if s.is_empty():
+		return
+	var key := "%s|%s|%d" % [path, s["title"], int(s["value"])]
+	if key == _goal_key:
+		return
+	_goal_key = key
+	goal_icon.kind = Ambizioni.PATHS[path]["icon"]
+	goal_icon.queue_redraw()
+	goal_title.text = L.t(s["title"])
+	goal_sub.text = "%s  ·  %d / %d" % [L.t(Ambizioni.PATHS[path]["name"]), int(s["value"]), int(s["goal"])]
+	goal_bar.max_value = maxf(1.0, float(s["goal"]))
+	goal_bar.value = float(s["value"])
+
 # ---------------------------------------------------------------- every frame
 func refresh(delta: float, instant := false) -> void:
 	var m := c.me()
+	_goal_update()
 	_set_res("gold", float(c.gold), func(x: float) -> String: return _short(int(round(x))), instant)
 	_set_res("inf", float(c.influence), func(x: float) -> String: return str(int(round(x))), instant)
 	_set_res("men", float(c.men(m)), func(x: float) -> String: return str(int(round(x))), instant)

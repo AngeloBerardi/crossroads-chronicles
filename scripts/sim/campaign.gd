@@ -46,6 +46,13 @@ var cargo := {}
 var mules := 0                 # beasts of burden (Commercio)
 var wagons := 0
 var paid := {}                 # good -> what a load on the carts cost on average
+# goals and fortune (Ambizioni, Sorte)
+var deeds := {}                # what the captain has done, counted
+var ambitions := {}            # path -> steps reached
+var follow := "passi"          # the path shown on the map
+var victory := ""              # a road just walked to its end, waiting to be told
+var wound := 0                 # days before the captain is whole again
+var captive := {}              # {by, f, ransom, tries} while a prisoner
 var companions: Array = []
 var allies: Array = []
 var maps := 0
@@ -101,14 +108,18 @@ func new_game(p_seed: int, opts := {}) -> void:
 	_towns()
 	for f in _realms():
 		rep[f] = 0
-	# some wars to begin with
+	# some wars to begin with: four of them, and nobody on two fronts if it can be helped
 	var fs := _realms()
-	for k in 4:
+	var made := 0
+	for k in 80:
+		if made >= 4:
+			break
 		var a: String = fs[rng.randi_range(0, fs.size() - 1)]
 		var b: String = fs[rng.randi_range(0, fs.size() - 1)]
-		if a != b and neighbours(a, b):
+		if a != b and neighbours(a, b) and not wars.get(_wk(a, b), false) and wars_of(a) < (1 if k < 40 else 2) and wars_of(b) < (1 if k < 40 else 2):
 			wars[_wk(a, b)] = true
 			war_since[_wk(a, b)] = 1
+			made += 1
 	# your company starts near a random town
 	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
 	# a handful of men behind a banner: everything else has to be earned
@@ -430,6 +441,67 @@ func _spawn_bandits() -> void:
 		b["goal"] = "roam"
 		return
 
+## who else roams the roads, between a handful of cut-throats and a lord's host
+const BANDS := {
+	"disertori": {"day": 3, "most": 4, "rank": 1, "captain": false},
+	"predoni": {"day": 6, "most": 3, "rank": 1, "captain": false},
+	"ventura": {"day": 10, "most": 3, "rank": 2, "captain": true},
+}
+const FREE_COMPANIES := ["Compagnia del Corvo", "Compagnia della Rosa Nera", "Compagnia del Cinghiale", "Compagnia dei Senza Terra",
+	"Compagnia della Luna", "Compagnia del Cane Rosso", "Compagnia dei Fratelli del Passo"]
+
+func _spawn_band(kind: String) -> Dictionary:
+	var m := me()
+	for k in 40:
+		var x := rng.randf_range(20, SIZE - 20)
+		var y := rng.randf_range(20, SIZE - 20)
+		if not Mappa.reachable(self, x, y) or Vector2(x, y).distance_to(Vector2(m["x"], m["y"])) < 70.0:
+			continue
+		var near := false
+		for t in towns:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 25.0:
+				near = true
+		if near:
+			continue
+		# they grow as the months pass
+		var g := 1.0 + minf(0.8, day() / 150.0)
+		var regs: Array = []
+		var name := ""
+		match kind:
+			"disertori":
+				name = "Disertori"
+				regs = [{"type": "militia", "men": int(rng.randi_range(10, 18) * g), "xp": 1}, {"type": "spears", "men": int(rng.randi_range(6, 12) * g), "xp": 1},
+					{"type": "archers", "men": int(rng.randi_range(5, 10) * g), "xp": 1}]
+			"predoni":
+				name = "Predoni a cavallo"
+				regs = [{"type": "lightcav", "men": int(rng.randi_range(8, 14) * g), "xp": 1}, {"type": "stradiots", "men": int(rng.randi_range(3, 8) * g), "xp": 1},
+					{"type": "javelin", "men": int(rng.randi_range(8, 14) * g), "xp": 0}]
+			"ventura":
+				var taken := parties.map(func(p): return p["name"])
+				var free_names := FREE_COMPANIES.filter(func(n): return not taken.has(n))
+				if free_names.is_empty():
+					return {}
+				name = free_names[rng.randi_range(0, free_names.size() - 1)]
+				regs = [{"type": "swords", "men": int(rng.randi_range(12, 22) * g), "xp": 2}, {"type": "spears", "men": int(rng.randi_range(12, 20) * g), "xp": 2},
+					{"type": "xbows", "men": int(rng.randi_range(10, 16) * g), "xp": 1}, {"type": "lightcav", "men": int(rng.randi_range(5, 10) * g), "xp": 2}]
+				if day() > 40:
+					regs.append({"type": "halberds", "men": int(rng.randi_range(8, 14) * g), "xp": 2})
+		var b := _party("bandit", "bandits", name, x, y, regs, BANDS[kind]["captain"], int(BANDS[kind]["rank"]))
+		b["goal"] = "roam"
+		b["band"] = kind
+		b["bounty"] = 40 + men(b) * (6 if kind == "ventura" else 4)
+		return b
+	return {}
+
+func _bands_day() -> void:
+	for kind in BANDS:
+		var d: Dictionary = BANDS[kind]
+		if day() < int(d["day"]):
+			continue
+		var n := parties.filter(func(p): return p.get("band", "") == kind and not p.get("gone", false)).size()
+		if n < int(d["most"]) and rng.randf() < 0.35:
+			_spawn_band(kind)
+
 func men(p: Dictionary) -> int:
 	var m := 0
 	for r in p["regs"]:
@@ -448,6 +520,13 @@ func speed(p: Dictionary) -> float:
 	s *= Strade.speed_at(self, float(p["x"]), float(p["y"]))
 	if p["kind"] == "player":
 		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self) * (1.0 - minf(0.24, wagons * 0.03))
+		s *= 1.0 + minf(0.06, Eroe.sk(self, "atletica") / 3000.0)
+		if wound > 0:
+			s *= Sorte.HURT_PACE
+		# a good scout finds the way through woods and hills
+		var rough := Strade.speed_at(self, float(p["x"]), float(p["y"]))
+		if rough < 1.0:
+			s *= 1.0 + (1.0 / rough - 1.0) * minf(0.6, Eroe.sk(self, "esplorare") / 350.0)
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
 	return s
@@ -684,6 +763,7 @@ func _new_day() -> void:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]) * (1.0 - Eroe.fx(self, "wage")))
 	gold -= Commercio.transport_keep(self)
+	Sorte.new_day(self)
 	Truppe.day(self)
 	Cronache.new_day(self)
 	Mondo.new_day(self)
@@ -712,6 +792,7 @@ func _new_day() -> void:
 		m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 		_note("Paghe arretrate: alcuni uomini disertano.")
 	Assedi.ai_day(self)
+	Ambizioni.check(self)
 	# towns recover
 	for t in towns:
 		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), Borghi.garrison_cap(t) if t["f"] == "player" else int(Borghi.garrison_cap(t) * 0.75))
@@ -723,10 +804,55 @@ func _new_day() -> void:
 		var owned := towns.filter(func(t): return t["f"] == f).size()
 		if owned > 0 and n < 1 + owned / 2 and rng.randf() < 0.25:
 			_spawn_lord(f)
-	if parties.filter(func(p): return p["kind"] == "bandit").size() < 10 and rng.randf() < 0.5:
+	if parties.filter(func(p): return p["kind"] == "bandit" and not p.has("band")).size() < 10 and rng.randf() < 0.5:
 		_spawn_bandits()
+	_bands_day()
 	if day() % 5 == 0:
 		_politics()
+		_balance()
+
+## how much of the world a realm holds
+func share(f: String) -> float:
+	return float(towns.filter(func(t): return t["f"] == f).size()) / maxf(1.0, towns.size())
+
+func active_wars() -> int:
+	var n := 0
+	for k in wars:
+		if wars[k]:
+			n += 1
+	return n
+
+func _declare(a: String, b: String) -> void:
+	var k := _wk(a, b)
+	wars[k] = true
+	war_since[k] = day()
+	_note("%s dichiara guerra a %s!", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
+
+## the great ones make the others nervous, and a world all at peace does not last
+func _balance() -> void:
+	var fs := _realms().filter(func(f): return not fallen.has(f))
+	if fs.size() < 2:
+		return
+	fs.sort_custom(func(a, b): return share(a) > share(b))
+	var top: String = fs[0]
+	if share(top) > 0.24:
+		var close := fs.filter(func(f): return f != top and neighbours(f, top) and not wars.get(_wk(f, top), false))
+		if not close.is_empty() and rng.randf() < 0.6:
+			var ally: String = close[rng.randi_range(0, close.size() - 1)]
+			# it makes peace elsewhere to face the giant
+			for g in fs:
+				if g != top and wars.get(_wk(ally, g), false):
+					wars[_wk(ally, g)] = false
+					_note("Pace tra %s e %s.", [DB.FACTIONS[ally]["name"], DB.FACTIONS[g]["name"]])
+			_declare(ally, top)
+			return
+	if active_wars() < 3:
+		for k in 12:
+			var a: String = fs[rng.randi_range(0, fs.size() - 1)]
+			var b: String = fs[rng.randi_range(0, fs.size() - 1)]
+			if a != b and neighbours(a, b) and not wars.get(_wk(a, b), false) and wars_of(a) < 2 and wars_of(b) < 2:
+				_declare(a, b)
+				return
 
 ## Realms decide war and peace: neighbours go to war when they feel stronger, tired wars end.
 func realm_power(f: String) -> float:
@@ -864,6 +990,7 @@ func sign_contract(town_id: int) -> void:
 	contract = {"f": o["f"], "until": day() + int(o["days"]), "pay": o["pay"], "bounty": o["bounty"]}
 	rep[o["f"]] = rep.get(o["f"], 0) + 3
 	_note("Condotta firmata con %s per %d giorni.", [DB.FACTIONS[o["f"]]["name"], o["days"]])
+	Ambizioni.count(self, "contracts")
 
 # ---------------------------------------------------------------- battles
 func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
@@ -889,6 +1016,9 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	# the captain grows with his level: a small company feels it
 	cap["hp"] = float(cap["hp"]) + 4.0 * int(hero.get("lvl", 1))
 	cap["atk"] = float(cap.get("atk", 0.0)) + 0.15 * int(hero.get("lvl", 1))
+	cap["hp"] = float(cap["hp"]) + Eroe.sk(self, "atletica") / 5.0
+	if wound > 0:
+		mods["cap_hurt"] = Sorte.HURT_HP
 	# lords close by join in: friends at your side, the enemy's friends at his
 	var allies_regs: Array = []
 	var enemy_regs: Array = e["regs"].duplicate()
@@ -910,10 +1040,17 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 		elif at_war("player", o["f"]) and not at_war(o["f"], e["f"]) and o["kind"] == "lord":
 			for r in o["regs"]:
 				enemy_regs.append(r)
-	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"],
+	var theirs := {"morale": -Eroe.fx(self, "enemy_morale")}
+	# scouts who know their trade catch the enemy off guard
+	var ambush := false
+	var roll := absi(hash([seed, pid, int(hours)])) % 1000
+	if roll < int(minf(500.0, Eroe.sk(self, "esplorare") * 2.0)):
+		ambush = true
+		theirs["morale"] = float(theirs["morale"]) - 12.0
+	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"], "ambush": ambush,
 		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
 			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"]), "doctrine": str(e.get("doctrine", ""))}],
-		"mods": [mods, {"morale": -Eroe.fx(self, "enemy_morale")}], "enemy_id": pid, "helpers": helpers}
+		"mods": [mods, theirs], "enemy_id": pid, "helpers": helpers}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
@@ -1058,6 +1195,9 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			if not contract.is_empty() and wars.get(_wk(contract["f"], e["f"]), false):
 				loot += int(contract["bounty"])
 				rep[contract["f"]] = rep.get(contract["f"], 0) + 4
+			if e.has("band"):
+				loot += int(e.get("bounty", 0))
+				renown += 3 if e["band"] != "ventura" else 8
 			if e["f"] != "bandits":
 				rep[e["f"]] = rep.get(e["f"], 0) - 6
 			else:
@@ -1104,6 +1244,14 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			Assedi.lift(self)
 		rep_txt = "Vittoria! Bottino: %d fiorini."
 		rep_a = [loot]
+		if not e.is_empty() and not (kind in ["sortie"]):
+			Ambizioni.count(self, "wins")
+			if e["kind"] == "bandit":
+				Ambizioni.count(self, "bandit_wins")
+			elif e["kind"] == "lord":
+				Ambizioni.count(self, "lords_beaten")
+				if e.get("king", false):
+					Ambizioni.count(self, "kings_beaten")
 	else:
 		gain_xp(15)
 		morale = maxf(0.0, morale - 12.0)
@@ -1139,6 +1287,8 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			e["gone"] = true
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	_note(rep_txt, rep_a)
+	Sorte.after_battle(self, e, won, res)
+	Ambizioni.check(self)
 	return rep_txt
 
 ## the garrison's dead come off the town; a lost wall means a lost town, a held one ends the siege
@@ -1187,7 +1337,8 @@ func autoresolve(pid: int) -> Dictionary:
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
-		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid, "companions": companions, "allies": allies, "maps": maps,
+		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid,
+		"deeds": deeds, "ambitions": ambitions, "follow": follow, "victory": victory, "wound": wound, "captive": captive, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
 		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
@@ -1222,6 +1373,19 @@ func from_dict(d: Dictionary) -> void:
 	mules = int(d.get("mules", 0))
 	wagons = int(d.get("wagons", 0))
 	paid = d.get("paid", {})
+	deeds = d.get("deeds", {})
+	for k in deeds:
+		deeds[k] = int(deeds[k])
+	ambitions = d.get("ambitions", {})
+	for k in ambitions:
+		ambitions[k] = int(ambitions[k])
+	follow = str(d.get("follow", "passi"))
+	victory = str(d.get("victory", ""))
+	wound = int(d.get("wound", 0))
+	captive = d.get("captive", {})
+	if not captive.is_empty():
+		captive["ransom"] = int(captive["ransom"])
+		captive["tries"] = int(captive.get("tries", 0))
 	companions = d.get("companions", [])
 	allies = d.get("allies", [])
 	maps = int(d.get("maps", 0))

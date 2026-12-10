@@ -103,6 +103,41 @@ func run() -> void:
 				break
 		await _snap("village", 2.0)
 		ws._close()
+	if _want("fortuna"):
+		Ambizioni.count(cc, "bandit_wins")
+		Ambizioni.count(cc, "trade", 90)
+		cc.wound = 5
+		cc._spawn_band("disertori")
+		cc._spawn_band("ventura")
+		cc._spawn_band("predoni")
+		var k := 0
+		for p in cc.parties:
+			if p.has("band"):
+				p["x"] = float(cc.towns[0]["x"]) + 60.0 - 45.0 * k
+				p["y"] = float(cc.towns[0]["y"]) + 30.0 * k
+				k += 1
+		await _snap("hud_goal", 2.0)
+		ws._open_town(0)
+		await _snap("town_board", 2.0)
+		ws._open_town(0, "incarichi")
+		await _snap("bacheca", 2.0)
+		ws._close()
+		ws.open_book("missioni", "ambizioni", -1)
+		await _snap("ambizioni", 1.5)
+		ws.close_book()
+		ws.open_book("missioni", "incarichi", -1)
+		await _snap("diario", 1.5)
+		ws.close_book()
+		Sorte.capture(cc, {"name": "Compagnia del Corvo", "f": "bandits", "kind": "bandit"})
+		ws._fate()
+		await _snap("prigionia", 1.5)
+		cc.captive = {}
+		cc.victory = "corona"
+		ws._fate()
+		await _snap("trionfo", 1.5)
+		cc.victory = ""
+		cc.wound = 0
+		ws._close()
 	for pair in [["albero", "truppe", "albero"], ["truppe", "truppe", ""], ["prigionieri", "truppe", "prigionieri"], ["clan", "clan", ""], ["talenti", "personaggio", ""],
 			["abilita", "personaggio", "abilita"], ["inventario", "inventario", ""], ["missioni", "missioni", ""], ["mercante", "mercante", ""], ["regno", "regno", ""], ["enciclopedia", "enciclopedia", ""]]:
 		if _want(pair[0]):

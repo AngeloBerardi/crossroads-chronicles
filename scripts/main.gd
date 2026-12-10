@@ -329,6 +329,31 @@ func smoke() -> void:
 		c.event = -1
 		c.pending = -1
 	w._close()
+	print("smoke: fortune")
+	w.open_book("missioni", "ambizioni")
+	await get_tree().process_frame
+	w.close_book()
+	c._spawn_band("ventura")
+	w._open_town(0, "incarichi")
+	await get_tree().process_frame
+	w._close()
+	c.gold += 3000
+	Sorte.capture(c, {"name": "Briganti", "f": "bandits", "kind": "bandit"})
+	w._fate()
+	await get_tree().process_frame
+	Sorte.escape(c)
+	if not c.captive.is_empty():
+		w._captivity("...")
+		await get_tree().process_frame
+		Sorte.pay(c)
+	w._after_fate()
+	c.victory = "banco"
+	w._fate()
+	await get_tree().process_frame
+	c.victory = ""
+	w._close()
+	c.pending = -1
+	c.event = -1
 	print("smoke: panels")
 	c.gold += 5000
 	c.hero["pts"] = 2

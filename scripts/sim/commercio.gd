@@ -522,6 +522,7 @@ static func deliver(c: Campaign, oid: int, tid: int) -> String:
 		if int(c.cargo[o["good"]]) <= 0:
 			c.cargo.erase(o["good"])
 		c.gold += int(o["reward"])
+		Ambizioni.count(c, "trade", maxi(0, int(o["reward"]) - int(round(float(c.paid.get(o["good"], 0.0)) * int(o["qty"])))))
 		c.guild += 3
 		Eroe.practice(c, "commercio", 6.0)
 		c._note("Commessa consegnata a %s: %d fiorini dalla gilda.", [c.towns[tid]["name"], int(o["reward"])])

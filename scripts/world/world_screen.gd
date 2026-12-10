@@ -50,7 +50,9 @@ func _ready() -> void:
 		_toast(Game.note_text(c.chron[-1]))
 		Game.last_report = ""
 	Sfx.music("camp")
-	if not c.last_loot.is_empty():
+	if not c.captive.is_empty() or c.victory != "":
+		_fate()
+	elif not c.last_loot.is_empty():
 		_loot_panel()
 	elif c.pending >= 0 and not c.party_by_id(c.pending).is_empty():
 		_on_encounter(c.pending)
@@ -618,6 +620,84 @@ func _process(delta: float) -> void:
 	cam.look_at(aim, Vector3.UP)
 	PixelArt.snap(cam, svc, dist)
 	_hud_update(delta)
+	if modal == null and view == null and (not c.captive.is_empty() or c.victory != ""):
+		_fate()
+
+# ---------------------------------------------------------------- the notice board
+## armed bands with a price on their heads within a few days of a town
+func _bands_near(tid: int) -> Array:
+	var home := Vector2(c.towns[tid]["x"], c.towns[tid]["y"])
+	var out := c.parties.filter(func(p): return p.has("band") and not p.get("gone", false) and Vector2(p["x"], p["y"]).distance_to(home) < 420.0)
+	out.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_to(home) < Vector2(b["x"], b["y"]).distance_to(home))
+	return out
+
+static func _bearing(v: Vector2) -> String:
+	var names := ["levante", "scirocco", "mezzogiorno", "libeccio", "ponente", "maestro", "tramontana", "grecale"]
+	return names[posmod(int(round(v.angle() / (PI / 4.0))), 8)]
+
+## leave the town and march after a wanted band
+func _hunt(pid: int) -> void:
+	var p := c.party_by_id(pid)
+	if p.is_empty():
+		_toast(L.t("La banda si è dispersa."))
+		return
+	_close()
+	c.move_to(p["x"], p["y"], true)
+	follow = true
+
+# ---------------------------------------------------------------- captivity and triumph
+## what cannot wait: the captain in chains, or a road walked to its end
+func _fate() -> void:
+	if not c.captive.is_empty():
+		_captivity()
+	elif c.victory != "":
+		_triumph()
+
+func _captivity(said := "") -> void:
+	var by := str(c.captive["by"])
+	var v := _modal(L.t("In catene"), 760)
+	if said != "":
+		v.add_child(UI.wrap(said, 19, UI.RED.lightened(0.35)))
+	v.add_child(UI.wrap(L.t("Vi hanno disarmato e chiuso sotto chiave. La compagnia aspetta fuori, senza capitano."), 19))
+	v.add_child(UI.label(L.t("Vi tiene: %s") % L.t(by), 18, UI.BRASS))
+	var sum := int(c.captive["ransom"])
+	_row(v, "coin", L.t("Pagate il riscatto: libero entro domani. In cassa avete %d fiorini.") % c.gold, "%d" % sum, func():
+		_say(Sorte.pay(c))
+		_after_fate(), c.gold >= sum, 190)
+	_row(v, "run", L.t("Tentate la fuga di notte. Riesce %d volte su cento; se vi riprendono restate feriti e il riscatto sale.") % int(round(Sorte.escape_chance(c) * 100.0)), L.t("Fuggi"), func():
+		if Sorte.escape(c):
+			_after_fate()
+		else:
+			_captivity(L.t("Vi riprendono al muro. Due giorni di ferri e qualche costola rotta.")), true, 190)
+	_row(v, "hourglass", L.t("Aspettate che vi lascino andare: una o due settimane, uomini che se ne vanno e quasi un terzo della cassa."), L.t("Aspetta"), func():
+		var days := Sorte.wait_out(c)
+		_toast(L.t("Dopo %d giorni di prigionia il capitano è libero.") % days)
+		_after_fate(), true, 190)
+
+func _after_fate() -> void:
+	_close()
+	var m := c.me()
+	pivot = Vector3(m["x"], 0, m["y"])
+	follow = true
+	Game.save_campaign()
+
+func _triumph() -> void:
+	var path: String = c.victory
+	var p: Dictionary = Ambizioni.PATHS[path]
+	var v := _modal(L.t(p["end"]), 760)
+	var icon := Glyph.new()
+	icon.kind = p["icon"]
+	icon.custom_minimum_size = Vector2(110, 110)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(icon)
+	v.add_child(UI.wrap(L.t(p["tale"]), 21, UI.PARCH))
+	v.add_child(UI.label(L.t("Giorno %d  ·  fama %d  ·  battaglie vinte %d  ·  luoghi vostri %d  ·  fiorini %d") % [c.day(), c.renown,
+		Ambizioni.value(c, "wins"), Ambizioni.value(c, "holds"), c.gold], 17, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.wrap(L.t("La storia continua: restano altre strade da percorrere."), 17, UI.MUTED))
+	v.add_child(UI.primary(L.t("Continua"), func():
+		c.victory = ""
+		_close()
+		Game.save_campaign(), 0, 56))
 
 # ---------------------------------------------------------------- hud
 var paused := false
@@ -1250,7 +1330,7 @@ func _say(t: String) -> void:
 	else:
 		Sfx.play("drum", 0.4)
 
-const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Notabili", "condotta": "Condotta",
+const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Bacheca", "condotta": "Condotta",
 	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti",
 	"gilda": "Gilda dei mercanti", "banco": "Banco", "porto": "Porto", "magazzino": "Magazzino"}
 const SIDE_W := 500.0
@@ -1418,6 +1498,8 @@ func _town_menu(tid: int) -> void:
 	if own:
 		_entry(v, "seal", L.t("Il feudo"), L.t("Tasse e cantieri"), func(): _open_town(tid, "feudo"))
 	if not castle:
+		var wanted := _bands_near(tid).size()
+		_entry(v, "scroll", L.t("Bacheca"), L.t("Incarichi e taglie (%d)") % wanted if wanted > 0 else L.t("Incarichi"), func(): _open_town(tid, "incarichi"))
 		_entry(v, "stall", L.t("Mercato"), L.t("Viveri e merci"), func(): _open_town(tid, "mercato"))
 	_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
 	if not castle:
@@ -1617,7 +1699,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 				if t["f"] == "player":
 					v.add_child(UI.label(L.t("Qui comandi tu: le condotte si firmano nelle città dei regni."), 20))
 				elif not Politica.can_mercenary(c):
-					v.add_child(UI.wrap(L.t("Nessun regno assolda una compagnia senza nome: serve il rango 1 del clan (50 di fama)."), 19))
+					v.add_child(UI.wrap(L.t("Nessun regno assolda una compagnia senza nome: servono %d di fama (ne avete %d). Battete i briganti, vincete tornei, portate a termine incarichi.") % [Politica.MERCENARY_RENOWN, c.renown], 19))
 				else:
 					var o := c.contract_offer(tid)
 					var en := ""
@@ -1648,7 +1730,8 @@ func _open_town(tid: int, tab := "menu") -> void:
 				_open_town(tid, "prigionieri" if not c.prisoners.is_empty() else "reclute"), true, 140)
 		"incarichi":
 			var q := Mondo.town_quest(c, tid)
-			var mine := c.quests.filter(func(x): return int(x["town"]) == tid)
+			var mine := c.quests.filter(func(x): return int(x["town"]) == tid and x.get("kind", "") != "favore")
+			v.add_child(UI.section(L.t("Incarico del podestà")))
 			if not mine.is_empty():
 				v.add_child(UI.label(L.t("In corso: ") + L.t(mine[0]["title"]) + "  ·  " + L.t("entro il giorno %d") % int(mine[0]["until"]), 20))
 			elif q.is_empty():
@@ -1659,6 +1742,18 @@ func _open_town(tid: int, tab := "menu") -> void:
 				v.add_child(UI.button(L.t("Accetta l'incarico"), func():
 					Mondo.accept(c, q)
 					_open_town(tid, "incarichi")))
+			v.add_child(UI.section(L.t("Taglie affisse")))
+			var bands := _bands_near(tid)
+			if bands.is_empty():
+				v.add_child(UI.label(L.t("Nessuna taglia: le strade qui attorno sono tranquille."), 18, UI.MUTED))
+			var home := Vector2(t["x"], t["y"])
+			for p in bands.slice(0, 4):
+				var pid := int(p["id"])
+				var away := Vector2(p["x"], p["y"]) - home
+				var days := away.length() / (Cronache.march_speed(c) * 24.0)
+				var far := L.t("meno di un giorno") if days < 1.0 else L.t("%d giorni di marcia") % int(ceil(days))
+				_row(v, "skull", L.t("%s: %d uomini, a %s, %s  ·  taglia %d") % [L.t(p["name"]), c.men(p), L.t(_bearing(away)), far, int(p.get("bounty", 40))], L.t("Segui"), func():
+					_hunt(pid), true, 110)
 		"feudo":
 			_fief_page(v, tid)
 		"festa":
@@ -1810,10 +1905,10 @@ func _upkeep() -> int:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	for id in c.companions:
 		cost += int(Cronache.companion(id).get("wage", 0))
-	return cost
+	return cost + Commercio.transport_keep(c)
 
 func _chronicle(_tab := "") -> void:
-	open_book("missioni")
+	open_book("missioni", "incarichi")
 
 ## after a won battle: what was picked up on the field
 func _loot_panel() -> void:

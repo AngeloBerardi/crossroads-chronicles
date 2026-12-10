@@ -153,6 +153,7 @@ static func promote(c: Campaign, from: String, to: String, n: int) -> String:
 	normalize(c)
 	Eroe.practice(c, "comando", 2.0 + n * 0.5)
 	c._note("%d uomini promossi: ora sono %s.", [n, "unit_" + to])
+	Ambizioni.count(c, "promoted", n)
 	return ""
 
 ## how many promotions are waiting (for the badges)

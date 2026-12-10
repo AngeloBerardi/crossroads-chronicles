@@ -298,6 +298,8 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 				r.u[k] = maxf(0.5, float(r.u[k]) + float(md["cap"][k])) if k in ["hp", "spd", "dmg"] else float(r.u[k]) + float(md["cap"][k])
 			else:
 				r.u[k] = float(md["cap"][k])
+		# a captain still nursing a wound does not take the field whole
+		r.u["hp"] = float(r.u["hp"]) * float(md.get("cap_hurt", 1.0))
 	elif r.u["kind"] == "cav" and float(md.get("charge", 1.0)) != 1.0:
 		r.u = r.u.duplicate()
 		r.u["charge"] = float(r.u["charge"]) * float(md["charge"])

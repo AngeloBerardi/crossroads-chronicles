@@ -100,6 +100,7 @@ func battle_finished(res: Dictionary) -> void:
 			for n in Borghi.notables_at(c, "t%d" % tourney_town):
 				n["rel"] = int(n["rel"]) + 3
 			c._note("Campioni del torneo di %s! Premio: %d fiorini e %s.", [c.towns[tourney_town]["name"], prize, Armeria.ITEMS[item]["n"]])
+			Ambizioni.count(c, "tourneys")
 		else:
 			c._note("Sconfitti al torneo di %s, al turno %d.", [c.towns[tourney_town]["name"], tourney_round])
 		c.towns[tourney_town]["tourney"] = 0

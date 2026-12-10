@@ -588,12 +588,24 @@ func troop_tabs(v: Control, cur: String, head: String, lead: Control = null) -> 
 
 # ================================================================ quests and diary
 func _missioni(body: Control) -> void:
+	if sub == "":
+		sub = "ambizioni"
+	var tabs := [["ambizioni", "Ambizioni"], ["incarichi", "Incarichi e diario"]]
+	var pick := func(k):
+		sub = k
+		_refresh()
+	if sub == "ambizioni":
+		var top: VBoxContainer = _columns(body, [0])[0]
+		_sub_tabs(top, tabs, sub, pick)
+		_ambizioni(top)
+		return
 	var cols := _columns(body, [0, 0])
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
+	_sub_tabs(left, tabs, sub, pick)
 	left.add_child(UI.label(L.t("Incarichi in corso"), 22, UI.BRASS))
 	if c.quests.is_empty():
-		left.add_child(UI.wrap(L.t("Nessun incarico. I notabili li danno nelle città (Rocca e Taverna), i signori quando ci parlate."), 17, UI.MUTED))
+		left.add_child(UI.wrap(L.t("Nessun incarico. Cercatene nelle città (Bacheca, Palazzo e Taverna) o parlate con i signori."), 17, UI.MUTED))
 	for q in c.quests:
 		var town_n := ""
 		if q.has("town") and int(q["town"]) >= 0 and int(q["town"]) < c.towns.size():
@@ -614,6 +626,60 @@ func _missioni(body: Control) -> void:
 	for k in mini(notes.size(), 80):
 		var n: Dictionary = notes[k]
 		right.add_child(UI.wrap(L.t("Giorno") + " %d  ·  %s" % [int(n["d"]), Game.note_text(n)], 16))
+
+## the four roads: what is done, what comes next, which one the map shows
+func _ambizioni(v: VBoxContainer) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	for path in Ambizioni.ORDER:
+		var key: String = path
+		var p: Dictionary = Ambizioni.PATHS[path]
+		var steps: Array = Ambizioni.STEPS[path]
+		var done := Ambizioni.step_of(c, path)
+		var card := UI.card(10, Color(0, 0, 0, 0.25))
+		card.custom_minimum_size = Vector2(590, 0)
+		grid.add_child(card)
+		var box := UI.vbox(4)
+		card.add_child(box)
+		var head := UI.hbox(8)
+		box.add_child(head)
+		var g := Glyph.new()
+		g.kind = p["icon"]
+		g.custom_minimum_size = Vector2(36, 36)
+		head.add_child(g)
+		var names := UI.vbox(0)
+		names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(names)
+		names.add_child(UI.label("%s  ·  %d / %d" % [L.t(p["name"]), done, steps.size()], 20, UI.BRASS))
+		names.add_child(UI.label(L.t(p["desc"]), 15, UI.MUTED))
+		if done < steps.size():
+			head.add_child(UI.pill(L.t("Seguita") if c.follow == key else L.t("Segui"), func():
+				c.follow = key
+				_refresh(), c.follow == key, 104, 44))
+		var s := Ambizioni.current(c, path)
+		if s.is_empty():
+			box.add_child(UI.wrap(L.t("Compiuta: %s.") % L.t(p.get("end", p["name"])), 17, UI.GREEN))
+		else:
+			box.add_child(UI.label(L.t(s["title"]), 18, UI.PARCH))
+			var text := UI.wrap(L.t(s["text"]), 16, UI.PARCH)
+			text.custom_minimum_size = Vector2(560, 0)
+			box.add_child(text)
+			var row := UI.hbox(8)
+			var bar := UI.bar(float(s["value"]), float(s["goal"]), UI.BRASS, 10, 380)
+			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(bar)
+			row.add_child(UI.label("%d / %d" % [int(s["value"]), int(s["goal"])], 15, UI.MUTED))
+			box.add_child(row)
+			var later: Array = []
+			for k in range(done + 1, steps.size()):
+				later.append(L.t(steps[k]["title"]))
+			if not later.is_empty():
+				var l := UI.wrap(L.t("Poi: ") + ", ".join(later), 14, UI.MUTED)
+				l.custom_minimum_size = Vector2(560, 0)
+				box.add_child(l)
 
 # ================================================================ realm
 func _regno(body: Control) -> void:

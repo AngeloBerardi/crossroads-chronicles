@@ -118,6 +118,8 @@ static func arrivals(c: Campaign) -> void:
 				var had := int(p.get("qty", 0))
 				var prof := Commercio.caravan_profit(c, p, t)
 				c.gold = maxi(0, c.gold + prof)
+				if prof > 0:
+					Ambizioni.count(c, "caravan_gain", prof)
 				if had > 0 and prof > 0:
 					c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
 				elif had > 0:
@@ -185,9 +187,15 @@ static func new_day(c: Campaign) -> void:
 					var heirs := c._realms().filter(func(g): return not c.fallen.has(g))
 					if not heirs.is_empty():
 						p["f"] = heirs[c.rng.randi_range(0, heirs.size() - 1)]
-	# lords grow their armies at home in peace
+	# lords grow their armies at home in peace, as far as their lands can feed them;
+	# a realm down to its last towns raises men in a hurry
+	var held := {}
+	for t in c.towns:
+		held[t["f"]] = int(held.get(t["f"], 0)) + 1
 	for p in c.parties:
-		if p["kind"] == "lord" and c.rng.randf() < 0.15:
+		var cap := 70 + mini(50, c.day() / 4) + (40 if p.get("king", false) else 0)
+		var urge := 0.3 if int(held.get(p["f"], 0)) <= 4 else 0.15
+		if p["kind"] == "lord" and c.men(p) < cap and c.rng.randf() < urge:
 			p["regs"].append(Schiere.squad(str(p["f"]), str(p.get("doctrine", "martello")), c.rng.randi_range(0, 5), c.rng, 0.7))
 
 # ---------------------------------------------------------------- talking
@@ -525,6 +533,7 @@ static func progress(c: Campaign, event: String, arg: int) -> void:
 				if c.lords.has(q["lord"]):
 					c.lords[q["lord"]]["rel"] = int(c.lords[q["lord"]]["rel"]) + 12
 			c._note("Incarico compiuto: %s. Ricompensa: %d fiorini.", [q["title"], int(q["reward"])])
+			Ambizioni.count(c, "quests")
 
 # ---------------------------------------------------------------- workshops
 const WORKSHOP_COST := 900
