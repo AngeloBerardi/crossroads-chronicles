@@ -41,6 +41,37 @@ static func tex(kind: String, px: float, col: Color) -> Texture2D:
 	_cache[key] = t
 	return t
 
+## the same drawing engraved in one metal: every colour becomes a shade of `col`, the ink stays dark
+static func mono(kind: String, px: float, col: Color) -> Texture2D:
+	if not ICONS.has(kind) and not DOTS.has(kind):
+		return null
+	var n := clampi(int(ceil(px * 2.0 / 16.0)) * 16, 32, 192)
+	var key := "mono|%s|%d|%s" % [kind, n, col.to_html(false)]
+	if _cache.has(key):
+		return _cache[key]
+	var img := Image.new()
+	if img.load_svg_from_string(svg(kind, Color(0.93, 0.87, 0.72)), n / 64.0) != OK:
+		_cache[key] = null
+		return null
+	img.convert(Image.FORMAT_RGBA8)
+	var lo := col.darkened(0.34)
+	var hi := col.lightened(0.28)
+	var ink := Color(0.09, 0.07, 0.04)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a <= 0.0:
+				continue
+			var lum := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+			var out := lo.lerp(hi, clampf((lum - 0.2) / 0.7, 0.0, 1.0))
+			out = ink.lerp(out, smoothstep(0.08, 0.2, lum))
+			out.a = c.a
+			img.set_pixel(x, y, out)
+	img.generate_mipmaps()
+	var t := ImageTexture.create_from_image(img)
+	_cache[key] = t
+	return t
+
 static func has(kind: String) -> bool:
 	return ICONS.has(kind) or DOTS.has(kind)
 
@@ -95,6 +126,12 @@ const HORSE_HEAD := '<path d="M17 60 L19 46 C12 42 7 35 9 29 L19 18 L20 7 L28 13
 
 static var ICONS := {
 	"sword": SWORD,
+	"door": '<path d="M10 6 H40 V58 H10 Z" fill="url(#w)"/><path d="M16 12 H34 V30 H16 Z M16 36 H34 V52 H16 Z" fill="url(#h)"/><path d="M34 26 H48 V17 L62 32 L48 47 V38 H34 Z" fill="url(#m)"/>',
+	"swords": '<g transform="rotate(45 32 32)"><path d="M29 6 L32 1 L35 6 L35 42 L29 42 Z" fill="url(#s)"/><rect x="20" y="42" width="24" height="5" rx="2" fill="url(#a)"/><rect x="29.5" y="47" width="5" height="13" rx="2" fill="url(#h)"/></g><g transform="rotate(-45 32 32)"><path d="M29 6 L32 1 L35 6 L35 42 L29 42 Z" fill="url(#s)"/><rect x="20" y="42" width="24" height="5" rx="2" fill="url(#a)"/><rect x="29.5" y="47" width="5" height="13" rx="2" fill="url(#h)"/></g>',
+	"mask": '<path d="M8 10 C20 6 44 6 56 10 C57 34 48 56 32 60 C16 56 7 34 8 10 Z" fill="url(#m)"/><path d="M15 23 C19 19 25 20 27 25 C22 28 18 27 15 23 Z M49 23 C45 19 39 20 37 25 C42 28 46 27 49 23 Z" fill="url(#k)"/><path d="M21 41 C27 47 37 47 43 41" fill="none" stroke="' + INK + '" stroke-width="3"/>',
+	"growth": '<path d="M8 56 V40 H18 V56 Z M25 56 V30 H35 V56 Z M42 56 V22 H52 V56 Z" fill="url(#m)"/><path d="M8 28 L24 16 L33 22 L52 6" fill="none" stroke="#e7b84f" stroke-width="4"/><path d="M40 5 H54 V19" fill="none" stroke="#e7b84f" stroke-width="4"/>',
+	"stall": '<path d="M6 22 L12 8 H52 L58 22 Z" fill="url(#r)"/><path d="M6 22 C6 30 19 30 19 22 C19 30 32 30 32 22 C32 30 45 30 45 22 C45 30 58 30 58 22" fill="url(#p)"/><path d="M11 28 V56 M53 28 V56" stroke="' + INK + '" stroke-width="6"/><path d="M8 42 H56 V56 H8 Z" fill="url(#w)"/>',
+	"tools": '<g transform="rotate(-45 32 32)"><rect x="29" y="18" width="6" height="44" rx="2" fill="url(#w)"/><path d="M18 6 H46 V20 H18 Z" fill="url(#s)"/></g><g transform="rotate(45 32 32)"><rect x="29" y="18" width="6" height="44" rx="2" fill="url(#w)"/><path d="M26 4 C14 8 14 22 26 24 L28 17 C24 16 23 13 28 11 Z M38 4 C50 8 50 22 38 24 L36 17 C40 16 41 13 36 11 Z" fill="url(#s)"/></g>',
 	"spear": '<g transform="rotate(45 32 32)"><rect x="29.5" y="17" width="5" height="45" rx="2.5" fill="url(#w)"/><path d="M32 1 L39 13 L32 21 L25 13 Z" fill="url(#s)"/><path d="M32 4 V18" stroke="#fff" stroke-width="1.2" opacity=".6"/><rect x="28" y="20" width="8" height="5" rx="1.5" fill="url(#a)"/><path d="M29 52 h6 M29 56 h6" stroke="#e7b84f" stroke-width="1.8"/></g>',
 	"pike": '<g transform="rotate(35 32 32)"><rect x="29.5" y="9" width="5" height="55" rx="2.5" fill="url(#w)"/><path d="M32 -1 L35.5 11 L28.5 11 Z" fill="url(#s)"/><path d="M34 13 C47 12 52 21 50 33 C45 28 40 26 34 26 Z" fill="url(#s)"/><path d="M30 15 L20 19 L30 23 Z" fill="url(#s)"/><rect x="28" y="26" width="8" height="4" rx="1.5" fill="url(#a)"/></g>',
 	"bow": '<path d="M20 5 C48 18 48 46 20 59" fill="none" stroke="' + INK + '" stroke-width="9"/><path d="M20 5 C48 18 48 46 20 59" fill="none" stroke="#9b6537" stroke-width="5"/><path d="M21 7 L21 57" stroke="#f3e6c4" stroke-width="1.6"/><path d="M8 32 H50" stroke="' + INK + '" stroke-width="5"/><path d="M8 32 H50" stroke="#c59258" stroke-width="2.4"/><path d="M60 32 L49 26 L49 38 Z" fill="url(#s)"/><path d="M12 32 L5 26 L9 32 L5 38 Z" fill="url(#r)"/>',

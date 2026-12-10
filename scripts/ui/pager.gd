@@ -134,7 +134,8 @@ func _layout() -> void:
 	if content == null or size.x <= 0.0:
 		return
 	var ms := content.get_combined_minimum_size()
-	var want_size := Vector2(size.x, ms.y)
+	# something wider than the page must not leave the box waiting for ever, with no height at all
+	var want_size := Vector2(maxf(size.x, ms.x), ms.y)
 	if not content.size.is_equal_approx(want_size):
 		content.position = Vector2.ZERO
 		content.size = want_size

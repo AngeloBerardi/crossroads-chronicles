@@ -1,0 +1,118 @@
+extends Node
+## Quick screenshots of the menus only.
+## xvfb-run godot --path . --rendering-driver opengl3 -- --ui=/tmp/ui [--only=menu,town,albero,truppe,clan,talenti,...]
+
+var out := "/tmp/ui"
+var only: Array = []
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(out)
+	for a in OS.get_cmdline_user_args():
+		if a == "--lang=en":
+			Settings.lang = "en"
+		if a.begins_with("--only="):
+			only = Array(a.substr(7).split(","))
+	if Settings.lang == "en" and Game.screen:
+		Game.goto("menu")
+	run()
+
+func _want(n: String) -> bool:
+	return only.is_empty() or n in only
+
+func _snap(n: String, wait := 2.0) -> void:
+	await get_tree().create_timer(wait).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out + "/" + n + ".png")
+	print("shot ", n)
+
+func run() -> void:
+	var tree := get_tree()
+	if _want("menu"):
+		await _snap("menu", 2.5)
+	Game.new_campaign()
+	await tree.create_timer(1.0).timeout
+	var ws = Game.screen
+	var cc: Campaign = Game.campaign
+	ws.paused = true
+	cc.gold = 1270
+	cc.hero["lvl"] = 6
+	cc.hero["name"] = "Angelo"
+	Capitano.take(cc, "compagnia")
+	Capitano.take(cc, "alba")
+	Truppe.add(cc, "militia", 6)
+	Truppe.add(cc, "spears", 5)
+	Truppe.add(cc, "xbows", 4)
+	for r in cc.me()["regs"]:
+		r["px"] = 200
+	cc.prisoners = {"bandits": 4, "swords": 2}
+	# a house with something to show on the clan page
+	cc.renown = 230
+	cc.influence = 145
+	cc.companions = ["bice", "tommaso", "gualtiero", "orso"]
+	cc.hero["roles"] = {"cerusico": "tommaso", "esploratore": "gualtiero"}
+	cc.towns[3]["f"] = "player"
+	for h in cc.heroes:
+		if h["female"] and int(h["id"]) > 0:
+			h["clan"] = 0
+			cc.spouse = str(h["name"])
+			break
+	Regno.send_band(cc, "orso")
+	if _want("town"):
+		ws._open_town(0)
+		await _snap("town", 2.0)
+		ws._close()
+	if _want("village"):
+		for st in cc.sites:
+			if st["kind"] == "villaggio":
+				ws._open_site(int(st["id"]))
+				break
+		await _snap("village", 2.0)
+		ws._close()
+	for pair in [["albero", "truppe", "albero"], ["truppe", "truppe", ""], ["prigionieri", "truppe", "prigionieri"], ["clan", "clan", ""], ["talenti", "personaggio", ""],
+			["abilita", "personaggio", "abilita"], ["inventario", "inventario", ""], ["missioni", "missioni", ""], ["mercante", "mercante", ""], ["regno", "regno", ""], ["enciclopedia", "enciclopedia", ""]]:
+		if _want(pair[0]):
+			ws.open_book(pair[1], pair[2], -1)
+			await _snap(pair[0])
+			ws.close_book()
+	for tab in ["reclute", "taverna", "mercato", "rocca"]:
+		if _want(tab):
+			cc.towns[0]["pool"] = {"recruit": 12, "militia": 8, "archers": 6, "spears": 5}
+			ws._open_town(0, tab)
+			await _snap(tab, 2.5)
+			ws._close()
+	for sb in ["feudi", "squadre", "condotta"]:
+		if _want("clan_" + sb):
+			ws.open_book("clan", sb, -1)
+			await _snap("clan_" + sb)
+			ws.close_book()
+	if _want("signore"):
+		ws._hero_talk(int(Nobili.suitors(cc)[0]["id"]), func(): ws._close())
+		await _snap("signore", 2.5)
+		ws._close()
+	if _want("incontro"):
+		for pp in cc.parties:
+			if pp["kind"] == "lord" and pp.has("hero"):
+				ws._on_encounter(int(pp["id"]))
+				break
+		await _snap("incontro", 2.5)
+		ws._close()
+	if _want("persuasione"):
+		ws._persuade(int(Nobili.suitors(cc)[0]["id"]), "sposa", func(): ws._close())
+		await _snap("persuasione", 2.5)
+		ws._close()
+	if _want("enci"):
+		ws.open_book("enciclopedia", "truppe", -1)
+		await _snap("enci", 3.0)
+		ws.close_book()
+	if _want("impostazioni"):
+		Game.goto("settings")
+		await _snap("impostazioni", 1.5)
+	if _want("nuova"):
+		Game.goto("newgame")
+		await _snap("nuova", 2.5)
+	if _want("rapida"):
+		var t0 := Time.get_ticks_msec()
+		Game.goto("quick")
+		print("quick built in ms ", Time.get_ticks_msec() - t0)
+		await _snap("rapida", 2.5)
+	tree.quit()

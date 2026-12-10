@@ -1,160 +1,139 @@
 extends Control
-## Title screen: a live battle plays behind the menu (two AI generals) under a low sun, the camera
-## drifting just above the heads of one army with the hills and mountains beyond.
+## Title screen: the column of the menu on the left, and behind it a town on its hill in true 3D.
 
-var sim: BattleSim
-var view: BattleView
-var cam: Camera3D
-var focus := Vector3.ZERO
-var hour := 17.4
-var t := 0.0
-var acc := 0.0
+const SIDE := 440.0
 
 func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_backdrop()
-	# darker only on the left, behind the words: the right side stays bright
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.45, 0.72])
-	grad.colors = PackedColorArray([Color(0.07, 0.05, 0.04, 0.72), Color(0.07, 0.05, 0.04, 0.34), Color(0.07, 0.05, 0.04, 0.0)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.width = 256
-	gt.height = 4
-	var shade := TextureRect.new()
-	shade.texture = gt
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	var col := UI.vbox(10)
-	col.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	col.offset_left = 70
-	col.offset_top = -260
-	col.offset_bottom = 260
-	col.offset_right = 520
-	add_child(col)
-	col.add_child(UI.label("CROSSROADS", 54, UI.BRASS))
-	col.add_child(UI.label("CHRONICLES", 54, UI.BRASS))
-	col.add_child(UI.label(L.t("Compagnie di ventura, battaglie a plotoni, regni che cambiano"), 20, UI.PARCH))
-	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0, 6)
-	col.add_child(sp)
-	if Game.has_save():
-		col.add_child(UI.with_icon(UI.primary(L.t("Continua la campagna"), func():
-			if Game.load_campaign():
-				Game.goto("world"), 360), "play"))
-		col.add_child(UI.with_icon(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360), "banner"))
+	var side := PanelContainer.new()
+	side.add_theme_stylebox_override("panel", Ornate.side(24))
+	side.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	side.offset_right = SIDE
+	add_child(side)
+	var col := UI.vbox(8)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	side.add_child(col)
+	for word in ["CROSSROADS", "CHRONICLES"]:
+		var tl := UI.title(word, 40, UI.PARCH)
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(tl)
+	var st := UI.title(L.t("Compagnia di ventura").to_upper(), 16, UI.BRASS)
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(st)
+	var banner := TextureRect.new()
+	banner.texture = Ornate.banner_tex(180.0)
+	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	banner.custom_minimum_size = Vector2(0, 104)
+	col.add_child(banner)
+	col.add_child(UI.label(L.t("Strategia e battaglie a plotoni"), 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	col.add_child(gap)
+	var save := Game.save_summary()
+	var go := func():
+		if Game.load_campaign():
+			Game.goto("world")
+	if not save.is_empty():
+		col.add_child(_big(UI.primary(L.t("Continua"), go, 0, 58), "play"))
+		col.add_child(_big(UI.button(L.t("Nuova campagna"), func(): Game.goto("newgame"), 0, 52), "banner"))
 	else:
-		col.add_child(UI.with_icon(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 360), "banner"))
-	if Game.old_save:
-		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 16, UI.BRASS))
-	col.add_child(UI.with_icon(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 360), "sword"))
-	col.add_child(UI.with_icon(UI.button(L.t("Come si gioca"), _help, 360), "book"))
-	if Settings.crashed:
-		Settings.crashed = false
-		var note := UI.card(12, Color(0.3, 0.08, 0.06, 0.9), UI.RED)
-		note.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		note.offset_left = -520; note.offset_top = 16; note.offset_right = -16
-		var nv := UI.vbox(6)
-		note.add_child(nv)
-		nv.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Apri il registro e mandami uno screenshot.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
-		var st := Settings.last_stage()
-		if st != "":
-			nv.add_child(UI.wrap(st, 14, UI.PARCH))
-		var tr := Settings.trace_newest(5)
-		if tr != "":
-			nv.add_child(UI.wrap(tr, 13, UI.MUTED))
-		nv.add_child(UI.button(L.t("Apri il registro"), func(): UI.log_overlay(self), 0, 48))
-		add_child(note)
-	col.add_child(UI.with_icon(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 360), "gear"))
+		col.add_child(_big(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 0, 58), "banner"))
+	col.add_child(_big(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 0, 52), "swords"))
+	col.add_child(_big(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 0, 52), "gear"))
 	if not OS.has_feature("mobile"):
-		col.add_child(UI.with_icon(UI.button(L.t("Esci"), func(): get_tree().quit(), 360), "back"))
-	var ver := UI.label("v0.1  ·  Godot 4", 16, Color(UI.PARCH, 0.6))
-	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ver.offset_left = -220; ver.offset_top = -36; ver.offset_right = -16; ver.offset_bottom = -8
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(ver)
+		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
+	if Game.old_save:
+		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
+	col.add_child(UI.label("v0.2  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	# --- the small things, top right
+	var top := UI.hbox(8)
+	add_child(top)
+	top.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	top.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top.offset_left = -14; top.offset_right = -14; top.offset_top = 12; top.offset_bottom = 12
+	top.add_child(UI.tab_button(L.t("Come si gioca"), _help, false, "", 0, 46, 13))
+	top.add_child(UI.tab_button(L.t("Lingua: %s") % Settings.lang.to_upper(), func():
+		Settings.lang = "en" if Settings.lang == "it" else "it"
+		Settings.save_cfg()
+		Game.goto("menu"), false, "", 0, 46, 13))
+	top.add_child(UI.tab_button(L.t("Crediti"), _credits, false, "", 0, 46, 13))
+	if not save.is_empty():
+		_save_card(save)
+	if Settings.crashed:
+		_crash_note()
 	Sfx.music("camp")
 	get_tree().create_timer(4.0).timeout.connect(Settings.renderer_ok)
 
+func _big(b: Button, glyph: String) -> Button:
+	UI.fonts()
+	if UI.TITLE:
+		b.add_theme_font_override("font", UI.TITLE)
+	b.add_theme_font_size_override("font_size", 19)
+	return UI.with_icon(b, glyph, 28)
+
+## the realm behind the menu: a walled town in the evening light, your company camped before it
 func _backdrop() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	svc.stretch_shrink = PixelArt.shrink(1)
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(svc)
-	PixelArt.apply(svc)
-	var vp := SubViewport.new()
-	Look.finish(svc, vp)
-	svc.add_child(vp)
-	hour = [7.2, 10.0, 17.4, 18.5][randi() % 4]
-	_stage(vp, [["spears", 40], ["swords", 40], ["archers", 30], ["knights", 16]], "player",
-		[["pikes", 48], ["halberds", 36], ["xbows", 30], ["lightcav", 20]], "serrata")
+	var v := Vista.new()
+	v.setup({"kind": "town", "seed": 20 + randi() % 5, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true,
+		"hour": [16.6, 17.2, 17.8][randi() % 3], "weather": "Sereno", "panel": SIDE / maxf(1.0, get_viewport_rect().size.x)})
+	add_child(v)
 
-func _stage(vp: Node, mine: Array, my_fac: String, theirs: Array, their_fac: String) -> void:
-	var armies: Array = []
-	for side in [[mine, my_fac, 2], [theirs, their_fac, 1]]:
-		var regs: Array = []
-		for r in side[0]:
-			regs.append({"type": r[0], "men": r[1]})
-		armies.append({"regs": regs, "captain": true, "faction": side[1], "ai": side[2]})
-	sim = BattleSim.new()
-	sim.setup({"seed": randi() % 9999, "max_per_side": mini(Settings.max_per_side, 180), "armies": armies})
-	sim.start()
-	sim.step(90)   # the lines are already on the move when the title appears
-	view = BattleView.new()
-	view.hour = hour
-	vp.add_child(view)
-	view.build(sim)
-	cam = Camera3D.new()
-	cam.fov = 40
-	cam.far = 1500.0
-	vp.add_child(cam)
-	cam.current = true
-	focus = _front()
-	acc = 0.0
+## what "Continue" will bring back
+func _save_card(save: Dictionary) -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ornate.card("normal", 10))
+	var row := UI.hbox(10)
+	p.add_child(row)
+	var face := TextureRect.new()
+	face.texture = Portraits.bust("captain", str(save["name"]), false, 96)
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.custom_minimum_size = Vector2(52, 52)
+	row.add_child(face)
+	var v := UI.vbox(1)
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(v)
+	v.add_child(UI.title(L.t("Ultimo salvataggio"), 12, UI.BRASS))
+	v.add_child(UI.label(L.t("%s  ·  livello %d  ·  %d uomini  ·  %d fiorini  ·  giorno %d") % [save["name"], save["lvl"], save["men"], save["gold"], save["day"]], 15, UI.PARCH))
+	add_child(p)
+	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var half := SIDE * 0.5
+	p.offset_left = half; p.offset_right = half; p.offset_top = -14; p.offset_bottom = -14
 
-## where the near army stands
-func _front() -> Vector3:
-	var sum := Vector3.ZERO
-	var n := 0
-	for i in sim.n:
-		if sim.sst[i] == 0 and sim.regs[sim.sreg[i]].side == 0:
-			sum += Vector3(sim.sx[i], 0, sim.sy[i])
-			n += 1
-	return sum / n if n > 0 else Vector3(sim.W * 0.5, 0, sim.H * 0.5)
+func _crash_note() -> void:
+	Settings.crashed = false
+	var note := UI.card(12, Color(0.3, 0.08, 0.06, 0.9), UI.RED)
+	note.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	note.offset_left = -520; note.offset_top = 66; note.offset_right = -16
+	var nv := UI.vbox(6)
+	note.add_child(nv)
+	nv.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Apri il registro e mandami uno screenshot.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
+	var st := Settings.last_stage()
+	if st != "":
+		nv.add_child(UI.wrap(st, 14, UI.PARCH))
+	var tr := Settings.trace_newest(5)
+	if tr != "":
+		nv.add_child(UI.wrap(tr, 13, UI.MUTED))
+	nv.add_child(UI.button(L.t("Apri il registro"), func(): UI.log_overlay(self), 0, 48))
+	add_child(note)
 
-func _process(delta: float) -> void:
-	t += delta
-	acc = minf(acc + delta, 0.5)
-	while acc >= BattleSim.DT:
-		view.snapshot()
-		sim.step(1)
-		acc -= BattleSim.DT
-	if sim.phase == "over":
-		# a fresh battle when this one ends
-		var vp := view.get_parent()
-		for c in vp.get_children():
-			c.queue_free()
-		_stage(vp, [["swords", 40], ["spears", 40], ["archers", 30], ["lightcav", 20]], "lagune",
-			[["militia", 50], ["pikes", 48], ["xbows", 30], ["knights", 16]], "orsini")
-		return
-	view.update(acc / BattleSim.DT)
-	focus = focus.lerp(_front(), 1.0 - exp(-delta * 0.4))
-	var yaw := 0.42 + sin(t * 0.045) * 0.5
-	var dist := 34.0 + sin(t * 0.031) * 5.0
-	var ground := view._ground_y(focus.x, focus.z)
-	var back := Vector3(sin(yaw), 0, cos(yaw))
-	var right := Vector3(cos(yaw), 0, -sin(yaw))
-	# aim left of the army, so it stands clear of the menu
-	var aim := focus - right * 9.0 - back * 8.0 + Vector3(0, ground + 4.5, 0)
-	cam.position = focus - right * 6.0 + back * dist + Vector3(0, ground + 10.5, 0)
-	cam.look_at(aim, Vector3.UP)
-	view.follow(focus + Vector3(0, ground, 0), dist, yaw)
+func _credits() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(640, 0))
+	var v := UI.vbox(12)
+	p.add_child(v)
+	v.add_child(UI.title(L.t("Crediti"), 28, UI.BRASS))
+	for line in ["Motore di gioco: Godot Engine (licenza MIT).", "Caratteri: Cinzel e Alegreya Sans (licenza OFL).", "Modelli, paesaggi, icone, suoni e musica sono generati dal codice del gioco."]:
+		v.add_child(UI.wrap(L.t(line), 18, UI.PARCH))
+	v.add_child(UI.primary(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))
 
 const HELP := [
 	["La battaglia", "Tocca un plotone (o il suo stendardo) per sceglierlo. Tocca il campo per farlo marciare. Trascina il dito con un plotone scelto per disegnare la linea: la lunghezza è il fronte, il verso è avanti. Tocca un nemico per attaccarlo. Due dita: sposta, avvicina e ruota la visuale."],

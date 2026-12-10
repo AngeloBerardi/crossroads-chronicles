@@ -11,13 +11,17 @@ var col := UI.PARCH:
 	set(v):
 		col = v
 		queue_redraw()
+var mono := false:       # engraved in one metal (menus), instead of the painted colours
+	set(v):
+		mono = v
+		queue_redraw()
 
 func _draw() -> void:
 	var s := minf(size.x, size.y)
-	paint(self, kind, (size - Vector2(s, s)) * 0.5, s, col)
+	paint(self, kind, (size - Vector2(s, s)) * 0.5, s, col, mono)
 
-static func paint(ci: CanvasItem, kind: String, o: Vector2, s: float, col: Color) -> void:
-	var tx := Icons.tex(kind, s, Color(col, 1.0))
+static func paint(ci: CanvasItem, kind: String, o: Vector2, s: float, col: Color, mono := false) -> void:
+	var tx := Icons.mono(kind, s, Color(col, 1.0)) if mono else Icons.tex(kind, s, Color(col, 1.0))
 	if tx:
 		ci.draw_texture_rect(tx, Rect2(o + Vector2(s * 0.03, s * 0.06), Vector2(s, s)), false, Color(0, 0, 0, 0.4 * col.a))
 		ci.draw_texture_rect(tx, Rect2(o, Vector2(s, s)), false, Color(1, 1, 1, col.a))

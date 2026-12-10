@@ -10,6 +10,8 @@ Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla �
 | `godot --headless --path . -- --smoke` | passa per ogni schermata; deve stampare `smoke: done` senza `SCRIPT ERROR` |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --shots=/tmp/shots` | screenshot di menu, schieramento, battaglia, mappa, città (solo a fine lavoro); stampa triangoli e chiamate di disegno |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,extra,census]` | scatti rapidi e mirati delle scene 3D (ore, meteo, assedio) e conto dei triangoli (`scripts/tools/beauty.gd`) |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --ui=/tmp/ui [--only=menu,town,albero,clan,talenti,…] [--lang=en]` | solo i menu, in pochi secondi (`scripts/tools/look_ui.gd`); con `--resolution 1600x720` il formato largo dei telefoni |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --portraits=/tmp/p` | foglio di tutti i ritratti 3D (`scripts/tools/look_portraits.gd`) |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --units=/tmp/units` | primi piani di soldati, cavalli e alberi (`scripts/tools/look_units.gd`) |
 L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barichello/godot-ci`) e lo pubblica nella release `android` a ogni unione in `main`.
 
@@ -38,7 +40,10 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Strade, ponti, porti, velocità di marcia | `scripts/sim/strade.gd` (`Strade`, statico) |
 | Commercio: specialità, dazi, libro dei prezzi, gilda e commesse, banco, navi, fondaci, luoghi di lavoro, contrabbando; eventi del mondo | `scripts/sim/commercio.gd` (`Commercio`), `scripts/sim/eventi.gd` (`Eventi`) |
 | Mappa grande: rilievo e riquadri caricati a pezzi (WorkerThreadPool), atlante | `scripts/world/relief.gd`, `world_tiles.gd`, `atlas.gd`; pagine di commercio `trade_ui.gd`, libro `libro_mercante.gd` |
-| Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i sette libri) |
+| Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i libri del capitano) |
+| Pagine del libro: albero delle truppe, talenti a costellazione, clan | `scripts/world/troop_tree.gd` (`TroopTree`), `talent_sky.gd` (`TalentSky`), `clan_page.gd` (`ClanPage`); barra in alto `scripts/ui/top_bar.gd` |
+| Vista 3D di un luogo dietro i menu (città, rocca, villaggio, abbazia, locanda, rovine, covo, miniera; menu principale e preparativi) | `scripts/world/vista.gd` (`Vista`; mentre è aperta la mappa non tocca la luce, `Vista.holding`) |
+| Ritratti 3D dei nostri modelli (soldati, busti di capitano, compagni e signori; tondi con `Portraits.round_of`) | `scripts/ui/portraits.gd` (`Portraits`), `shaders/portrait.gdshader`, colori degli uomini in comune `shaders/soldier_colors.gdshaderinc` |
 | Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` icone vettoriali SVG scritte nel codice, `Glyph` le disegna; `Medal` medaglione; `Ornate` cornici in ottone, pergamene, barre; `Pager` pagine al posto dello scorrimento: nei menu non si usa `ScrollContainer`), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
 | HUD della mappa | `scripts/world/hud.gd` (`Hud`: stemma e risorse, tempo, minimappa, barra, avvisi, destinazione), `day_dial.gd`, `minimap.gd`, `world_life.gd` (uccelli, fumo, marcia, nuvole); targhe dei nomi in `world_screen.gd` (`_plate`) |
 | **Grafica del gioco: mondo dipinto all'aria aperta.** Una sola luce per tutto il 3D (due toni morbidi, sole caldo e ombra celeste, bordo acceso in controluce, ombre delle nuvole, foschia di distanza scritta in `FOG`) | `shaders/air.gdshaderinc` (macro `AIR_VERTEX`/`AIR_FRAGMENT`; chi la include usa `ambient_light_disabled` e non capovolge le normali dei retro) |
