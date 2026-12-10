@@ -8,11 +8,11 @@ var only: Array = []
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	for a in OS.get_cmdline_user_args():
-		if a == "--lang=en":
-			Settings.lang = "en"
+		if a.begins_with("--lang=") and L.NAMES.has(a.substr(7)):
+			Settings.lang = a.substr(7)
 		if a.begins_with("--only="):
 			only = Array(a.substr(7).split(","))
-	if Settings.lang == "en" and Game.screen:
+	if Settings.lang != "it" and Game.screen:
 		Game.goto("menu")
 	run()
 
@@ -214,6 +214,10 @@ func run() -> void:
 	if _want("impostazioni"):
 		Game.goto("settings")
 		await _snap("impostazioni", 1.5)
+		var pagers := Game.screen.find_children("*", "", true, false).filter(func(n): return n is Pager)
+		if not pagers.is_empty():
+			pagers[0].turn(1)
+			await _snap("impostazioni_2", 0.8)
 	if _want("nuova"):
 		Game.goto("newgame")
 		await _snap("nuova", 2.5)

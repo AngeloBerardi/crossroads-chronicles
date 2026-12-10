@@ -304,10 +304,43 @@ func _initialize() -> void:
 	_looks()
 	_map()
 	_large_world()
+	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
+
+## six languages: the same texts everywhere, the same placeholders, composed sentences too
+func _tongues() -> void:
+	var lang: Node = root.get_node_or_null("L")
+	var settings: Node = root.get_node_or_null("Settings")
+	check(lang != null and settings != null, "tongues: the translator is there")
+	if lang == null or settings == null:
+		return
+	var es: Dictionary = load("res://scripts/i18n/es.gd").T
+	var en: Dictionary = load("res://scripts/i18n/en.gd").T.duplicate()
+	en.merge(lang.EN)
+	var spec := RegEx.create_from_string("%(?:%|[-+0-9.]*[sdfi])")
+	for code in ["en", "es", "fr", "de", "pt"]:
+		var table: Dictionary = en if code == "en" else load("res://scripts/i18n/%s.gd" % code).T
+		var lost := es.keys().filter(func(k): return not table.has(k))
+		var broken: Array = []
+		for k: String in table:
+			if k.begins_with("unit_") or k.begins_with("ramo_"):
+				continue
+			var a := spec.search_all(k).map(func(m): return m.get_string())
+			if a != spec.search_all(table[k]).map(func(m): return m.get_string()):
+				broken.append(k)
+		check(lost.is_empty(), "tongues: %s has every text (%d missing %s)" % [code, lost.size(), str(lost.slice(0, 3))])
+		check(broken.is_empty(), "tongues: %s keeps the placeholders (%d broken %s)" % [code, broken.size(), str(broken.slice(0, 3))])
+	var before: String = settings.lang
+	settings.lang = "en"
+	check(lang.t("danno 10  ·  attacco +3  ·  1.5 kg") == "damage 10  ·  attack +3  ·  1.5 kg", "tongues: a line of numbers is translated (%s)" % lang.t("danno 10  ·  attacco +3  ·  1.5 kg"))
+	check(lang.t("Libera le terre di Duca Lamberto dai briganti") == "Rid the lands of Duca Lamberto of brigands", "tongues: a filled sentence is recognised")
+	check(lang.t("Rocca Serena") == "Rocca Serena", "tongues: a name stays a name")
+	settings.lang = "it"
+	check(lang.t("danno 10") == "danno 10", "tongues: Italian passes through")
+	settings.lang = before
 
 ## the captain the player makes: every choice builds, and it is the same man after saving
 func _looks() -> void:

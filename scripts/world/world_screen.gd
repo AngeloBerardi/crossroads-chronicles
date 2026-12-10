@@ -1965,7 +1965,7 @@ func _loot_panel() -> void:
 		count[id] = int(count.get(id, 0)) + 1
 	for id in count:
 		var it := Armeria.item(id)
-		_row(v, "bag", "%s  x%d  ·  %s" % [L.t(it.get("n", id)), int(count[id]), Armeria.stat_line(id)], "", func(): pass)
+		_row(v, "bag", "%s  x%d  ·  %s" % [L.t(it.get("n", id)), int(count[id]), L.t(Armeria.stat_line(id))], "", func(): pass)
 	var h := UI.hbox(10)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(UI.button(L.t("Apri l'inventario"), func(): open_book("inventario"), 260, 54))

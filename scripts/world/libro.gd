@@ -288,7 +288,7 @@ func _inventario(body: Control) -> void:
 					continue
 				var iid: String = id
 				var pr := Armeria.buy_price(c, t, id)
-				var hrow := _row(left, _item_glyph(id), _item_title(id) + ("  x%d" % int(st[id]) if int(st[id]) > 1 else ""), Armeria.stat_line(id), L.t("Compra") + " %d" % pr, func():
+				var hrow := _row(left, _item_glyph(id), _item_title(id) + ("  x%d" % int(st[id]) if int(st[id]) > 1 else ""), L.t(Armeria.stat_line(id)), L.t("Compra") + " %d" % pr, func():
 					_say(Armeria.buy(c, town, iid))
 					sel_item = iid
 					_refresh(), c.gold >= pr, 140)
@@ -301,7 +301,7 @@ func _inventario(body: Control) -> void:
 			for id in Armeria.forgeable(c):
 				var iid: String = id
 				var fc := Armeria.forge_cost(c, id)
-				_row(left, "anvil", _item_title(id), Armeria.stat_line(id) + "\n" + L.t("Costo: %d fiorini e %d ferro") % [int(fc["gold"]), int(fc["ferro"])], L.t("Forgia"), func():
+				_row(left, "anvil", _item_title(id), L.t(Armeria.stat_line(id)) + "\n" + L.t("Costo: %d fiorini e %d ferro") % [int(fc["gold"]), int(fc["ferro"])], L.t("Forgia"), func():
 					_say(Armeria.forge(c, iid))
 					_refresh(), c.gold >= int(fc["gold"]) and int(c.cargo.get("ferro", 0)) >= int(fc["ferro"]), 120)
 			left.add_child(UI.section(L.t("Fondi")))
@@ -321,7 +321,7 @@ func _inventario(body: Control) -> void:
 				if not _pass_filter(id):
 					continue
 				var iid: String = id
-				var hrow := _row(left, _item_glyph(id), _item_title(id) + "  x%d" % int(c.inv[id]), Armeria.stat_line(id), L.t("Indossa"), func():
+				var hrow := _row(left, _item_glyph(id), _item_title(id) + "  x%d" % int(c.inv[id]), L.t(Armeria.stat_line(id)), L.t("Indossa"), func():
 					_say(Armeria.equip(c, iid))
 					sel_item = iid
 					_refresh(), true, 110)
@@ -384,16 +384,16 @@ func _inventario(body: Control) -> void:
 	if sel_item != "" and Armeria.ITEMS.has(sel_item):
 		right.add_child(UI.section(L.t("Pezzo scelto")))
 		right.add_child(UI.label(_item_title(sel_item), 20, UI.BRASS))
-		right.add_child(UI.wrap(Armeria.stat_line(sel_item), 16))
+		right.add_child(UI.wrap(L.t(Armeria.stat_line(sel_item)), 16))
 		var slot := Armeria.slot_for(sel_item)
 		var cur := str(c.gear.get(slot if slot != "arma" else "arma1", ""))
 		if cur != "" and cur != sel_item:
-			right.add_child(UI.wrap(L.t("Ora indossi: ") + _item_title(cur) + "\n" + Armeria.stat_line(cur), 15, UI.MUTED))
+			right.add_child(UI.wrap(L.t("Ora indossi: ") + _item_title(cur) + "\n" + L.t(Armeria.stat_line(cur)), 15, UI.MUTED))
 	right.add_child(UI.section(L.t("Carri")))
 	right.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 16))
 	var goods := ""
 	for gk in c.cargo:
-		goods += "%s %d   " % [L.t(str(gk).capitalize()), int(c.cargo[gk])]
+		goods += "%s %d   " % [L.t(Borghi.GOOD_NAME.get(gk, str(gk).capitalize())), int(c.cargo[gk])]
 	right.add_child(UI.wrap(L.t("Merci: ") + (goods if goods != "" else L.t("nessuna")) + "  (%d / %d)" % [Cronache.cargo_count(c), Cronache.capacity(c)], 16))
 
 func _pass_filter(id: String) -> bool:
@@ -987,4 +987,4 @@ func _enciclopedia(body: Control) -> void:
 			for id in ids:
 				if q != "" and not L.t(Armeria.ITEMS[id]["n"]).to_lower().contains(q):
 					continue
-				_row(g, _item_glyph(id), _item_title(id), Armeria.stat_line(id) + "  ·  " + L.t("prezzo %d") % int(Armeria.ITEMS[id]["p"]), "", func(): pass)
+				_row(g, _item_glyph(id), _item_title(id), L.t(Armeria.stat_line(id)) + "  ·  " + L.t("prezzo %d") % int(Armeria.ITEMS[id]["p"]), "", func(): pass)

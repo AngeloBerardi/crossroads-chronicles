@@ -204,6 +204,6 @@ static func _news(lib: Libro, v: VBoxContainer) -> void:
 	list.reverse()
 	for n in list:
 		var tid := int(n.get("town", -1))
-		lib._row(v, "scroll", L.t(Eventi.describe(c, n)), "", L.t("Vai") if tid >= 0 else "", func():
+		lib._row(v, "scroll", Eventi.describe(c, n, L.t), "", L.t("Vai") if tid >= 0 else "", func():
 			lib.ws.close_book()
 			lib.ws.go_to_town(tid), tid >= 0, 90)

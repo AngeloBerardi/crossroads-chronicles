@@ -48,7 +48,7 @@ func _ready() -> void:
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
 	if Game.old_save:
 		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
-	col.add_child(UI.label("v0.2  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(UI.label("v0.3  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# --- the small things, top right
 	var top := UI.hbox(8)
 	add_child(top)
@@ -56,10 +56,7 @@ func _ready() -> void:
 	top.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	top.offset_left = -14; top.offset_right = -14; top.offset_top = 12; top.offset_bottom = 12
 	top.add_child(UI.tab_button(L.t("Come si gioca"), _help, false, "", 0, 46, 13))
-	top.add_child(UI.tab_button(L.t("Lingua: %s") % Settings.lang.to_upper(), func():
-		Settings.lang = "en" if Settings.lang == "it" else "it"
-		Settings.save_cfg()
-		Game.goto("menu"), false, "", 0, 46, 13))
+	top.add_child(UI.tab_button(L.t("Lingua: %s") % Settings.lang.to_upper(), _languages, false, "", 0, 46, 13))
 	top.add_child(UI.tab_button(L.t("Crediti"), _credits, false, "", 0, 46, 13))
 	if not save.is_empty():
 		_save_card(save)
@@ -84,6 +81,30 @@ func _lessons() -> void:
 	v.add_child(UI.entry("flag", L.t("La battaglia"), L.t("Visuale, ordini, cariche, il capitano in sella  ·  5 minuti"), func(): Lessons.start("battle"), true, 70))
 	v.add_child(UI.entry("swords", L.t("Il duello"), L.t("Guardia, parata, finta, calcio, schivata  ·  2 minuti"), func(): Lessons.start("duel"), true, 70))
 	v.add_child(UI.wrap(L.t("I primi passi sulla mappa si imparano con la prima campagna, o dal menu della mappa (Giro guidato)."), 15, UI.MUTED))
+	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))
+
+func _languages() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(520, 0))
+	var v := UI.vbox(12)
+	p.add_child(v)
+	v.add_child(UI.title(L.t("Lingua"), 28, UI.BRASS))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	for code in L.NAMES:
+		var c: String = code
+		var b := UI.pill(L.NAMES[c], func():
+			Settings.lang = c
+			Settings.save_cfg()
+			Game.goto("menu"), Settings.lang == c, 250, 56)
+		g.add_child(b)
+	v.add_child(g)
 	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free()))
 	box.add_child(UI.center(p))
 

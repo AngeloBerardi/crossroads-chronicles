@@ -171,7 +171,7 @@ static func _place_works(c: Campaign) -> void:
 			if not ok or not Mappa.reachable(c, x, y) or Cronache._crowded(c, x, y, 30.0):
 				continue
 			var g: Array = WORK[kind]["goods"]
-			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][placed % 4]),
+			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][placed % 4]),
 				"x": x, "y": y, "used": -99, "comp": "", "prod": g[placed % g.size()], "owner": "", "guard": 0, "stock": 0.0})
 			id += 1
 			placed += 1

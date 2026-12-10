@@ -4,6 +4,7 @@ extends Node
 signal changed
 
 const PATH := "user://settings.cfg"
+const L_CODES := ["it", "en", "es", "fr", "de", "pt"]  # come L.NAMES, che si carica dopo
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
 var pixel_scale := 2         # size of the pixels of the optional pixel finish (1 = fine, 4 = chunky)
 var outline := false
@@ -208,6 +209,10 @@ static func last_log(lines := 70) -> String:
 func load_cfg() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
+		# primo avvio: la lingua del telefono, se la sappiamo; gli strumenti restano in italiano
+		if not OS.has_feature("headless") and OS.get_cmdline_user_args().is_empty():
+			var device := OS.get_locale_language()
+			lang = device if L_CODES.has(device) else "en"
 		return
 	var ver := int(c.get_value("game", "version", 1))
 	if ver < 2:
@@ -235,6 +240,8 @@ func load_cfg() -> void:
 	pixel_art = bool(c.get_value("video", "pixel_art", pixel_art))
 	shadows = bool(c.get_value("video", "shadows", shadows))
 	lang = str(c.get_value("game", "lang", lang))
+	if not L_CODES.has(lang):
+		lang = "it"
 	sfx_volume = float(c.get_value("audio", "sfx", sfx_volume))
 	music_volume = float(c.get_value("audio", "music", music_volume))
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))

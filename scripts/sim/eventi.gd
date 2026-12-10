@@ -245,8 +245,9 @@ static func on_enter(c: Campaign, t: Dictionary) -> String:
 	m["regs"] = m["regs"].filter(func(r): return int(r["men"]) >= 3)
 	return "La pestilenza a %s si porta via %d uomini." % [t["name"], lost]
 
-## a line of news for the merchant's book
-static func describe(c: Campaign, n: Dictionary) -> String:
+## a line of news for the merchant's book; `say` translates the pieces (the engine stays pure)
+static func describe(c: Campaign, n: Dictionary, say := Callable()) -> String:
+	var tr := func(k: String) -> String: return str(say.call(k)) if say.is_valid() else k
 	var where := ""
 	if int(n.get("town", -1)) >= 0:
 		where = c.towns[int(n["town"])]["name"]
@@ -258,5 +259,6 @@ static func describe(c: Campaign, n: Dictionary) -> String:
 		var ab := str(n["realms"]).split("|")
 		where = "%s / %s" % [DB.FACTIONS.get(ab[0], DB.FACTIONS["valdor"])["name"], DB.FACTIONS.get(ab[1], DB.FACTIONS["valdor"])["name"]]
 	var left := int(n["until"]) - c.day()
-	var what := (" di " + String(Borghi.GOOD_NAME[n["good"]]).to_lower()) if Borghi.GOOD_NAME.has(n.get("good", "")) else ""
-	return "%s%s%s  ·  ancora %d giorni" % [KINDS[n["kind"]]["name"], what, (" a " + where) if where != "" else "", maxi(0, left)]
+	var what: String = tr.call(" di %s") % str(tr.call(Borghi.GOOD_NAME[n["good"]])).to_lower() if Borghi.GOOD_NAME.has(n.get("good", "")) else ""
+	var at: String = tr.call(" a %s") % where if where != "" else ""
+	return "%s%s%s  ·  %s" % [tr.call(KINDS[n["kind"]]["name"]), what, at, tr.call("ancora %d giorni") % maxi(0, left)]

@@ -4,6 +4,13 @@ extends Control
 func _ready() -> void:
 	Game.main = self
 	get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lang=") and L.NAMES.has(a.substr(7)):
+			Settings.lang = a.substr(7)
+		if a.begins_with("--audit="):
+			var au: Node = load("res://scripts/tools/pseudo_audit.gd").new()
+			au.out = a.substr(8)
+			add_child(au)
 	Game.goto("menu")
 	if "--smoke" in OS.get_cmdline_user_args():
 		smoke()

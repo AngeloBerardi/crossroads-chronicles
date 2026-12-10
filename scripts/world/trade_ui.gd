@@ -39,7 +39,7 @@ static func town_entries(w: Node, v: VBoxContainer, tid: int) -> void:
 			w._open_town(tid), c.gold >= Commercio.FONDACO_COST)
 	for n2 in c.news:
 		if int(n2.get("town", -1)) == tid:
-			v.add_child(UI.chip(L.t(Eventi.describe(c, n2)), UI.BRASS, 14))
+			v.add_child(UI.chip(Eventi.describe(c, n2, L.t), UI.BRASS, 14))
 
 static func page(w: Node, v: VBoxContainer, tid: int, tab: String) -> void:
 	match tab:

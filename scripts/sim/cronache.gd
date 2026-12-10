@@ -223,7 +223,7 @@ static func _sites(c: Campaign) -> void:
 				var y := c.rng.randf_range(20, Campaign.SIZE - 20)
 				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 24.0):
 					continue
-				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
+				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
 				if kind == "locanda":
 					site["comp"] = _free_companion(c, used)
 					used[site["comp"]] = true
