@@ -269,7 +269,8 @@ func _formations(mine: Array, theirs: Array) -> void:
 		return
 	for r: Regiment in mine:
 		if r.kind() == "cav":
-			var want := "cuneo" if (r.order == "attack" and float(r.u["charge"]) >= 50.0) else "linea"
+			# a good captain keeps his horse in line: the wedge puts too few lances in front
+			var want := "linea"
 			if r.form != want and r.fight_t <= 0:
 				sim.order_form(r.id, want)
 		elif r.kind() == "foot" and float(r.u["anti_cav"]) >= 0.25:
@@ -353,8 +354,6 @@ func _release_reserve(r: Regiment, mine: Array, theirs: Array, dn: float, waited
 	return waited > 2400
 
 func _charge_all(r: Regiment, theirs: Array, near: Regiment, dn: float) -> void:
-	if r.kind() == "cav" and r.form != "cuneo" and r.fight_t <= 0 and level >= 1:
-		sim.order_form(r.id, "cuneo")
 	if r.is_ranged() and r.ammo > 0 and r.kind() == "archer" and dn > 20.0:
 		if dn > float(r.u["rng"]) * 0.7:
 			_march(r, near.pos, false)

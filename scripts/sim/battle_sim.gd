@@ -1685,8 +1685,11 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	var rel := Vector2(sx[i] - t.pos.x, sy[i] - t.pos.y)
 	var front := true
 	var tf := t.form_fx()
+	var longer := float(r.u["reach"]) - float(t.u["reach"])
 	if r.boost != "whirl":
 		p -= float(tf["def"])
+		if t.boost == "wall" and longer >= 0.8:
+			p += 0.09               # long points come over the shields
 	if rel.length() > 0.5 and not tf["flank"]:
 		var dd := rel.normalized().dot(t.face)
 		var fl: float = float(mods[r.side].get("flank", 0.0)) if r.side < mods.size() else 0.0
@@ -1698,8 +1701,13 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 			p += 0.12 + fl
 			t.flank_t = 20
 			front = false
+	var chg_stopped := false
+	# a hedge of pikes: with a shorter weapon it is hard to get at them from the front
+	if front and longer <= -0.8 and float(t.u["anti_cav"]) >= 0.5 and r.kind() == "foot" and r.boost != "whirl":
+		p -= 0.12
+		chg_stopped = true
 	var chg := 0.0
-	if r.charge_t > 0:
+	if r.charge_t > 0 and not chg_stopped:
 		chg = float(r.u["charge"]) * 0.01 * float(r.form_fx()["chg"])
 		if r.kind() == "cav":
 			if tf.has("anti_cav"):

@@ -629,6 +629,31 @@ func _war() -> void:
 	check(cv >= 3, "counter: horse rides down archers (%d/4)" % cv)
 	var tw: int = win.call([["twohanders", 40]], [["spears", 52]], 4)
 	check(tw >= 3, "counter: two-handed swords cut through spears (%d/4)" % tw)
+	var ps: int = win.call([["pikes", 40]], [["spears", 40]], 6)
+	check(ps >= 4, "counter: pikes outreach the spears they come from (%d/6)" % ps)
+	# charging everything at once does not beat a veteran general
+	var vet := 0
+	for k in 4:
+		var s := BattleSim.new()
+		var mixed := [["swords", 40], ["spears", 40], ["archers", 30], ["lightcav", 20]]
+		s.setup({"seed": 3000 + k, "max_per_side": 300, "armies": [army(mixed, false, -1), army(mixed, false, 2)]})
+		s.start()
+		while s.phase == "battle":
+			for r in s.regs:
+				if r.side != 0 or not r.is_active() or (r.order == "attack" and r.target >= 0 and s.regs[r.target].is_active()):
+					continue
+				var best := -1
+				var near := 1e9
+				for foe in s.regs:
+					if foe.side == 1 and foe.is_active() and r.pos.distance_to(foe.pos) < near:
+						near = r.pos.distance_to(foe.pos)
+						best = foe.id
+				if best >= 0:
+					s.order_attack(r.id, best, true)
+			s.step(20)
+		if s.winner == 1:
+			vet += 1
+	check(vet >= 3, "generals: charging everything loses to a veteran (%d/4)" % vet)
 	# a line that holds its ground fights back
 	var held := 0
 	for k in 4:
