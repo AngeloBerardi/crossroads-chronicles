@@ -11,11 +11,8 @@ static func captain(c: Campaign, w := 230.0) -> Control:
 	p.custom_minimum_size = Vector2(w, 54)
 	var row := UI.hbox(8)
 	p.add_child(row)
-	var face := TextureRect.new()
-	face.texture = Portraits.captain(c.hero["look"], 96)
-	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.custom_minimum_size = Vector2(46, 46)
+	var face := Portraits.round_of(Portraits.captain(c.hero["look"], 96), 46)
+	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(face)
 	var v := UI.vbox(0)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL

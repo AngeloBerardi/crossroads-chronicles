@@ -1341,6 +1341,8 @@ const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega":
 	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti",
 	"gilda": "Gilda dei mercanti", "banco": "Banco", "porto": "Porto", "magazzino": "Magazzino"}
 const SIDE_W := 500.0
+var town_side := 0          # the open face of the city menu: 0 people, 1 trades
+var town_seen := -1
 
 ## the screen of a place: its 3D view, your strip on top, the menu down the left side
 func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS, tid := -1) -> VBoxContainer:
@@ -1491,35 +1493,55 @@ func _town_menu(tid: int) -> void:
 	if Eventi.plague_at(c, t) and int(t.get("pl_day", -1)) != c.day():
 		t["pl_day"] = c.day()
 		_toast(L.t(Eventi.on_enter(c, t)))
-	if Regno.feast_here(c, tid):
-		_entry(v, "cup", L.t("La festa"), L.t("Signori e musici"), func(): _open_town(tid, "festa"))
-	if castle:
-		_entry(v, "people", L.t("Recluta"), L.t("Volontari: %d tipi") % t["pool"].size(), func(): _open_town(tid, "reclute"))
+	# a city has two faces, its people and its trades; a castle has only the first
+	if tid != town_seen:
+		town_seen = tid
+		town_side = 0
+	var side := 0 if castle else town_side
+	var nots := Borghi.notables_at(c, "t%d" % tid)
+	var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
+	var wanted := _bands_near(tid).size()
+	if not castle:
+		var due := Commercio.taken_orders(c).filter(func(o): return int(o["to"]) == tid).size()
+		var row := UI.hbox(8)
+		for k in 2:
+			var n := (favs + wanted) if k == 0 else due
+			var kk: int = k
+			var b := UI.tab_button(L.t(["La città", "Gli affari"][k]), func():
+				town_side = kk
+				_open_town(tid), side == k, str(n) if n > 0 else "", 0, 46, 16)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(b)
+		v.add_child(row)
+	if side == 0:
+		if Regno.feast_here(c, tid):
+			_entry(v, "cup", L.t("La festa"), L.t("Signori e musici"), func(): _open_town(tid, "festa"))
+		if castle:
+			_entry(v, "people", L.t("Recluta"), L.t("Volontari: %d tipi") % t["pool"].size(), func(): _open_town(tid, "reclute"))
+		else:
+			_entry(v, "people", L.t("Notabili"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_town(tid, "notabili"))
+		var present := _lords_here(tid)
+		if not present.is_empty():
+			_entry(v, "crown", L.t("Signori"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
+		if own:
+			_entry(v, "seal", L.t("Il feudo"), L.t("Tasse e cantieri"), func(): _open_town(tid, "feudo"))
+		if not castle:
+			_entry(v, "scroll", L.t("Bacheca"), L.t("Incarichi e taglie (%d)") % wanted if wanted > 0 else L.t("Incarichi"), func(): _open_town(tid, "incarichi"))
+			_entry(v, "cup", L.t("Taverna"), L.t("Mercenari e voci"), func(): _open_town(tid, "taverna"))
+		_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo"), L.t("Condotte e incarichi"), func(): _open_town(tid, "rocca"))
+		if castle:
+			_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
+		else:
+			_entry(v, "swords", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Duelli di prova"), func(): _open_town(tid, "torneo"))
+		_entry(v, "hourglass", L.t("Aspetta"), L.t("Un giorno di riposo"), func():
+			c.advance(24.0)
+			c.morale = minf(100.0, c.morale + 3.0)
+			_open_town(tid))
 	else:
-		var nots := Borghi.notables_at(c, "t%d" % tid)
-		var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
-		_entry(v, "people", L.t("Notabili"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_town(tid, "notabili"))
-	var present := _lords_here(tid)
-	if not present.is_empty():
-		_entry(v, "crown", L.t("Signori"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
-	if own:
-		_entry(v, "seal", L.t("Il feudo"), L.t("Tasse e cantieri"), func(): _open_town(tid, "feudo"))
-	if not castle:
-		var wanted := _bands_near(tid).size()
-		_entry(v, "scroll", L.t("Bacheca"), L.t("Incarichi e taglie (%d)") % wanted if wanted > 0 else L.t("Incarichi"), func(): _open_town(tid, "incarichi"))
 		_entry(v, "stall", L.t("Mercato"), L.t("Viveri e merci"), func(): _open_town(tid, "mercato"))
-	_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
-	if not castle:
-		_entry(v, "cup", L.t("Taverna"), L.t("Mercenari e voci"), func(): _open_town(tid, "taverna"))
-	_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo"), L.t("Condotte e incarichi"), func(): _open_town(tid, "rocca"))
-	if not castle:
-		_entry(v, "swords", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Duelli di prova"), func(): _open_town(tid, "torneo"))
+		_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
 		_entry(v, "tools", L.t("Botteghe"), L.t("Rendono ogni giorno"), func(): _open_town(tid, "bottega"))
-	TradeUI.town_entries(self, v, tid)
-	_entry(v, "hourglass", L.t("Aspetta"), L.t("Un giorno di riposo"), func():
-		c.advance(24.0)
-		c.morale = minf(100.0, c.morale + 3.0)
-		_open_town(tid))
+		TradeUI.town_entries(self, v, tid)
 	_way_out(v, L.t("Esci dall'insediamento"), func():
 		Game.save_campaign()
 		_close())

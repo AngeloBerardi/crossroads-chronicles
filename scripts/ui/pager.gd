@@ -210,7 +210,13 @@ func _dots_refresh() -> void:
 		d.queue_free()
 	if _breaks.size() <= 1:
 		return
-	for i in _breaks.size():
+	# beyond a dozen, dots say nothing: write the page number
+	if _breaks.size() > 12:
+		var n := UI.label("%d / %d" % [page + 1, _breaks.size()], 18, UI.BRASS)
+		n.custom_minimum_size = Vector2(90, 0)
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_dots.add_child(n)
+	for i in (_breaks.size() if _breaks.size() <= 12 else 0):
 		var dot := Panel.new()
 		var on := i == page
 		dot.custom_minimum_size = Vector2(22 if on else 10, 10)

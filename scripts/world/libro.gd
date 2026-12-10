@@ -128,7 +128,7 @@ func _columns(body: Control, widths: Array) -> Array:
 		out.append(v)
 	return out
 
-func _row(v: VBoxContainer, glyph: String, title: String, detail: String, btn: String, cb: Callable, enabled := true, bw := 150.0, title_col := UI.PARCH) -> HBoxContainer:
+func _row(v: Container, glyph: String, title: String, detail: String, btn: String, cb: Callable, enabled := true, bw := 150.0, title_col := UI.PARCH) -> HBoxContainer:
 	var h := UI.hbox(10)
 	if glyph != "":
 		h.add_child(UI.medal(glyph, 42))
@@ -147,6 +147,13 @@ func _row(v: VBoxContainer, glyph: String, title: String, detail: String, btn: S
 		h.add_child(b)
 	v.add_child(h)
 	return h
+
+## how far a place is, said the way a captain would
+func _far(at: Vector2) -> String:
+	var hours := at.distance_to(Vector2(c.me()["x"], c.me()["y"])) / Cronache.march_speed(c)
+	if hours < 2.0:
+		return L.t("qui vicino")
+	return L.t("%d ore di marcia") % int(ceil(hours)) if hours < 24.0 else L.t("%d giorni di marcia") % int(ceil(hours / 24.0))
 
 func _say(t: String) -> void:
 	if t != "":
@@ -858,7 +865,7 @@ func _regno(body: Control) -> void:
 			for p in cands:
 				var pid: int = int(p["id"])
 				var cost := Politica.army_cost(c, p)
-				_row(v, "knight", L.t(p["name"]), "%d %s  ·  %d m" % [c.men(p), L.t("uomini"), int(Vector2(p["x"], p["y"]).distance_to(Vector2(c.me()["x"], c.me()["y"])))],
+				_row(v, "knight", L.t(p["name"]), "%d %s  ·  %s" % [c.men(p), L.t("uomini"), _far(Vector2(p["x"], p["y"]))],
 					L.t("Chiama") + " %d" % cost, func():
 						_say(Politica.call_lord(c, pid))
 						_refresh(), c.influence >= cost, 130)
@@ -890,6 +897,14 @@ func _enciclopedia(body: Control) -> void:
 	top.add_child(le)
 	var q := search.to_lower()
 	var me := Vector2(c.me()["x"], c.me()["y"])
+	# two entries abreast: half the pages to leaf through
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 24)
+	g.add_theme_constant_override("v_separation", 10)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(g)
+	g.child_entered_tree.connect(func(n: Node): (n as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL)
 	match sub:
 		"insediamenti":
 			var list := c.towns.duplicate()
@@ -904,12 +919,12 @@ func _enciclopedia(body: Control) -> void:
 					extra = "  ·  " + L.t("capitale")
 				if str(t.get("owner", "")) != "":
 					extra += "  ·  " + L.t("signore: ") + str(t["owner"])
-				_row(v, "castle", "%s  ·  %s" % [t["name"], kind], "%s%s  ·  %s %d  ·  %d m" % [L.faction_name(t["f"]) if t["f"] != "player" else L.t("vostro"), extra, L.t("guarnigione"), int(t["garrison"]), int(me.distance_to(Vector2(t["x"], t["y"])))],
+				_row(g, "castle", "%s  ·  %s" % [t["name"], kind], "%s%s  ·  %s %d  ·  %s" % [L.faction_name(t["f"]) if t["f"] != "player" else L.t("vostro"), extra, L.t("guarnigione"), int(t["garrison"]), _far(Vector2(t["x"], t["y"]))],
 					L.t("Vai"), func(): ws.go_to_town(tid), true, 90, DB.faction_color(t["f"]).lerp(UI.PARCH, 0.55))
 			for st in c.sites:
 				if q != "" and not str(st["name"]).to_lower().contains(q):
 					continue
-				_row(v, "tent", L.t(st["name"]), L.t(str(st["kind"]).capitalize()) + "  ·  %d m" % int(me.distance_to(Vector2(st["x"], st["y"]))), "", func(): pass)
+				_row(g, "tent", L.t(st["name"]), L.t(str(st["kind"]).capitalize()) + "  ·  " + _far(Vector2(st["x"], st["y"])), "", func(): pass)
 		"signori":
 			var list := c.heroes.filter(func(h): return h["alive"] and int(h["clan"]) != 0 and Nobili.age_of(c, h) >= 16)
 			list.sort_custom(func(a, b): return int(a["clan"]) < int(b["clan"]))
@@ -931,7 +946,7 @@ func _enciclopedia(body: Control) -> void:
 					fam = "  ·  " + L.t("coniuge") + " " + Nobili.name_of(c, int(h["spouse"]))
 				if not (h["kids"] as Array).is_empty():
 					fam += "  ·  " + L.t("%d figli") % (h["kids"] as Array).size()
-				_row(v, "crown" if lead and cl.get("ruling", false) else ("person" if h["female"] else "knight"), title, "%s  ·  %s  ·  %d %s  ·  %s  ·  %s %d  ·  %s%s" % [L.faction_name(f), str(cl["name"]), Nobili.age_of(c, h), L.t("anni"), ltrait, L.t("rapporto"), int(h["rel"]), where, fam], "", func(): pass, true, 0, DB.faction_color(f).lerp(UI.PARCH, 0.55))
+				_row(g, "crown" if lead and cl.get("ruling", false) else ("person" if h["female"] else "knight"), title, "%s  ·  %s  ·  %d %s  ·  %s  ·  %s %d  ·  %s%s" % [L.faction_name(f), str(cl["name"]), Nobili.age_of(c, h), L.t("anni"), ltrait, L.t("rapporto"), int(h["rel"]), where, fam], "", func(): pass, true, 0, DB.faction_color(f).lerp(UI.PARCH, 0.55))
 		"clan":
 			for cl in c.clans:
 				if int(cl["id"]) == 0 or Nobili.members_of(c, int(cl["id"])).is_empty():
@@ -939,7 +954,7 @@ func _enciclopedia(body: Control) -> void:
 				if q != "" and not str(cl["name"]).to_lower().contains(q) and not L.faction_name(cl["f"]).to_lower().contains(q):
 					continue
 				var fiefs := Nobili.fiefs_of_clan(c, int(cl["id"])).map(func(t): return str(t["name"]))
-				_row(v, "flag", "%s  ·  %s %d%s" % [str(cl["name"]), L.t("rango"), Nobili.clan_tier(cl), ("  ·  " + L.t("casa regnante")) if cl.get("ruling", false) else ""], "%s  ·  %s %s  ·  %d %s  ·  %s %s" % [L.faction_name(cl["f"]), L.t("capo"), Nobili.name_of(c, int(cl["leader"])), Nobili.members_of(c, int(cl["id"])).size(), L.t("membri"), L.t("feudi:"), ", ".join(fiefs) if not fiefs.is_empty() else L.t("nessuno")], "", func(): pass, true, 0, DB.faction_color(cl["f"]).lerp(UI.PARCH, 0.55))
+				_row(g, "flag", "%s  ·  %s %d%s" % [str(cl["name"]), L.t("rango"), Nobili.clan_tier(cl), ("  ·  " + L.t("casa regnante")) if cl.get("ruling", false) else ""], "%s  ·  %s %s  ·  %d %s  ·  %s %s" % [L.faction_name(cl["f"]), L.t("capo"), Nobili.name_of(c, int(cl["leader"])), Nobili.members_of(c, int(cl["id"])).size(), L.t("membri"), L.t("feudi:"), ", ".join(fiefs) if not fiefs.is_empty() else L.t("nessuno")], "", func(): pass, true, 0, DB.faction_color(cl["f"]).lerp(UI.PARCH, 0.55))
 		"truppe":
 			for t in DB.UNITS:
 				if t == "guard":
@@ -957,13 +972,10 @@ func _enciclopedia(body: Control) -> void:
 				for cu in DB.CULTURES:
 					if t in DB.CULTURES[cu]:
 						cults.append(cu)
-				var stars := ""
-				for k in int(u.get("tier", 1)):
-					stars += "*"
 				var line := L.t("vita %d  att %d  dif %d  danno %d  armatura %d  vel %.1f  carica %d  morale %d") % [int(u["hp"]), int(u["atk"]), int(u["def"]), int(u["dmg"]), int(u["armor"]), float(u["spd"]), int(u["charge"]), int(u["morale"])]
 				if u.has("rng"):
 					line += "  ·  " + L.t("tiro %d a %d m") % [int(u["mdmg"]), int(u["rng"])]
-				var row := _row(v, "", "%s  %s" % [L.unit_name(t), stars], line + up + "\n" + L.t("costo %d  ·  paga %d per 10 uomini") % [int(u["cost"]), int(u["upkeep"])], "", func(): pass)
+				var row := _row(g, "", "%s  ·  %s %d" % [L.unit_name(t), L.t("grado"), int(u.get("tier", 1))], line + up + "\n" + L.t("costo %d  ·  paga %d per 10 uomini") % [int(u["cost"]), int(u["upkeep"])], "", func(): pass)
 				var pic := TextureRect.new()
 				pic.texture = Portraits.unit(t, 64, 72)
 				pic.custom_minimum_size = Vector2(64, 72)
@@ -975,4 +987,4 @@ func _enciclopedia(body: Control) -> void:
 			for id in ids:
 				if q != "" and not L.t(Armeria.ITEMS[id]["n"]).to_lower().contains(q):
 					continue
-				_row(v, _item_glyph(id), _item_title(id), Armeria.stat_line(id) + "  ·  " + L.t("prezzo %d") % int(Armeria.ITEMS[id]["p"]), "", func(): pass)
+				_row(g, _item_glyph(id), _item_title(id), Armeria.stat_line(id) + "  ·  " + L.t("prezzo %d") % int(Armeria.ITEMS[id]["p"]), "", func(): pass)

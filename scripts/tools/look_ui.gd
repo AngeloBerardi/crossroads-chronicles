@@ -64,6 +64,10 @@ func run() -> void:
 	if _want("town"):
 		ws._open_town(0)
 		await _snap("town", 2.0)
+		ws.town_side = 1
+		ws._open_town(0)
+		await _snap("town_affari", 1.0)
+		ws.town_side = 0
 		ws._close()
 	if _want("assedio") or _want("assedio_macchine") or _want("difesa"):
 		var foe := 5
