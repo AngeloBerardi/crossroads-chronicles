@@ -209,7 +209,7 @@ static func _sites(c: Campaign) -> void:
 				var r := c.rng.randf_range(16.0, 30.0)
 				var x: float = t["x"] + cos(a) * r
 				var y: float = t["y"] + sin(a) * r
-				if not c.passable(x, y) or _crowded(c, x, y, 12.0):
+				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 12.0):
 					continue
 				c.sites.append({"id": id, "kind": "villaggio", "name": "%s di %s" % [vn[id % vn.size()], t["name"]] if k > 0 else vn[id % vn.size()], "x": x, "y": y, "used": -99, "comp": "", "town": int(t["id"])})
 				id += 1
@@ -221,9 +221,9 @@ static func _sites(c: Campaign) -> void:
 			for tries in 80:
 				var x := c.rng.randf_range(20, Campaign.SIZE - 20)
 				var y := c.rng.randf_range(20, Campaign.SIZE - 20)
-				if not c.passable(x, y) or _crowded(c, x, y, 24.0):
+				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 24.0):
 					continue
-				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
+				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
 				if kind == "locanda":
 					site["comp"] = _free_companion(c, used)
 					used[site["comp"]] = true
@@ -343,48 +343,99 @@ static func _prices(c: Campaign, t: Dictionary) -> void:
 	Borghi.ensure_town(c, t)
 	Borghi._prices(c, t)
 
+## what the company can carry: the men's packs, the captain's knack, mules and wagons
 static func capacity(c: Campaign) -> int:
-	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo"))
+	return 20 + c.men(c.me()) / 2 + int(Eroe.fx(c, "cargo")) \
+		+ c.mules * int(Commercio.BEASTS["mulo"]["room"]) + c.wagons * int(Commercio.BEASTS["carro"]["room"])
 
+## how much room one load of a good takes
+static func weight(g: String) -> int:
+	return int((Borghi.GOODS.get(g, {}) as Dictionary).get("w", 1))
+
+## room taken by the goods carried
 static func cargo_count(c: Campaign) -> int:
 	var n := 0
 	for g in c.cargo:
-		n += int(c.cargo[g])
+		n += int(c.cargo[g]) * weight(g)
 	return n
 
+static func room_for(c: Campaign, g: String) -> int:
+	return maxi(0, (capacity(c) - cargo_count(c)) / weight(g))
+
+## what the company pays (x) and gets (y) as a share of the market price, before duty;
+## selling never beats buying in the same square
+static func factors(c: Campaign) -> Vector2:
+	var buy := (0.88 if has(c, "trade") else 1.0) * (1.0 - 0.02 * Eroe.old_level(c, "commercio")) \
+		* (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))
+	var sell := (0.9 if has(c, "trade") else 0.82) * (1.0 + 0.02 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price"))
+	return Vector2(buy, minf(sell, buy * 0.95))
+
+## the company's pace on a made road, for reckoning journeys (map units an hour)
+static func march_speed(c: Campaign) -> float:
+	var m := c.me()
+	return maxf(2.0, c.speed(m) / maxf(0.1, Strade.speed_at(c, float(m["x"]), float(m["y"]))) * 1.25)
+
+## the price of the next load bought, and of the next load sold
 static func buy_price(c: Campaign, t: Dictionary, g: String) -> int:
-	var p: int = t["prices"][g]
-	return int(ceil(p * (0.85 if has(c, "trade") else 1.0) * (1.0 - 0.03 * Eroe.old_level(c, "commercio")) * (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))))
+	return int(ceil(Borghi.price_at(t, g, float(t["stock"].get(g, 0.0))) * factors(c).x))
 
 static func sell_price(c: Campaign, t: Dictionary, g: String) -> int:
-	var p: int = t["prices"][g]
-	return int(p * (0.9 if has(c, "trade") else 0.78) * (1.0 + 0.03 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price")) * (1.0 - Commercio.duty(c, t)))
+	return int(Borghi.price_at(t, g, float(t["stock"].get(g, 0.0)) + 1.0) * factors(c).y * (1.0 - Commercio.duty(c, t)))
+
+## buying (qty > 0) or selling (qty < 0) load by load: every one moves the price.
+## Returns {n, gold}: how many would change hands and for how much
+static func quote(c: Campaign, t: Dictionary, g: String, qty: int) -> Dictionary:
+	var f := factors(c)
+	var stock := float(t["stock"].get(g, 0.0))
+	var n := 0
+	var gold := 0
+	if qty > 0:
+		var want := mini(qty, room_for(c, g))
+		while n < want and stock >= 1.0:
+			var p := int(ceil(Borghi.price_at(t, g, stock) * f.x))
+			if gold + p > c.gold:
+				break
+			gold += p
+			stock -= 1.0
+			n += 1
+	else:
+		var keep := 1.0 - Commercio.duty(c, t)
+		var want2 := mini(-qty, int(c.cargo.get(g, 0)))
+		while n < want2:
+			gold += int(Borghi.price_at(t, g, stock + 1.0) * f.y * keep)
+			stock += 1.0
+			n += 1
+	return {"n": n, "gold": gold}
 
 static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
-	if qty > 0:
-		if cargo_count(c) + qty > capacity(c):
-			return "I carri sono pieni."
-		var cost := buy_price(c, t, g) * qty
-		if c.gold < cost:
-			return "Oro insufficiente."
-		c.gold -= cost
-		c.cargo[g] = int(c.cargo.get(g, 0)) + qty
-		if t.has("stock"):
-			t["stock"][g] = maxf(0.0, float(t["stock"].get(g, 0.0)) - qty)
-			t["prices"][g] = Borghi.price(t, g)
-	else:
-		var have := int(c.cargo.get(g, 0))
-		if have <= 0:
+	Borghi.ensure_town(c, t)
+	var q := quote(c, t, g, qty)
+	var n := int(q["n"])
+	if n <= 0:
+		if qty < 0:
 			return "Non ne avete."
-		var n := mini(have, -qty)
-		c.gold += sell_price(c, t, g) * n
-		c.cargo[g] = have - n
-		if t.has("stock"):
-			t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
-			t["prices"][g] = Borghi.price(t, g)
-		Eroe.practice(c, "commercio", n * 0.4)
-		if c.cargo[g] <= 0:
+		if room_for(c, g) <= 0:
+			return "I carri sono pieni."
+		if float(t["stock"].get(g, 0.0)) < 1.0:
+			return "In piazza non ce n'è."
+		return "Oro insufficiente."
+	if qty > 0:
+		c.gold -= int(q["gold"])
+		Commercio.note_cost(c, g, n, int(q["gold"]))
+		c.cargo[g] = int(c.cargo.get(g, 0)) + n
+		t["stock"][g] = maxf(0.0, float(t["stock"].get(g, 0.0)) - n)
+	else:
+		c.gold += int(q["gold"])
+		var earned := int(q["gold"]) - int(round(float(c.paid.get(g, 0.0)) * n))
+		if c.paid.has(g) and earned > 0:
+			Ambizioni.count(c, "trade", earned)
+		c.cargo[g] = int(c.cargo[g]) - n
+		if int(c.cargo[g]) <= 0:
 			c.cargo.erase(g)
+		t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
+		Eroe.practice(c, "commercio", n * Borghi.GOODS[g]["base"] / 60.0)
+	t["prices"][g] = Borghi.price(t, g)
+	Commercio.record(c, t)
 	return ""
 
 static func food_price(c: Campaign, t: Dictionary) -> float:
@@ -416,17 +467,8 @@ static func weather_cfg(c: Campaign) -> Dictionary:
 
 # ---------------------------------------------------------------- sieges and fiefs
 static func garrison_army(c: Campaign, t: Dictionary) -> Array:
-	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
-	var pool: Array = DB.CULTURES[cul]
 	var men := int((float(t["garrison"]) * (0.75 if has(c, "siege") else 1.0) + 40.0) * 0.35)
-	var regs: Array = []
-	var k := 0
-	while men > 0:
-		var u: String = pool[k % pool.size()]
-		var n := mini(men, int(DB.UNITS[u]["men"]))
-		regs.append({"type": u, "men": n, "xp": 1})
-		men -= n
-		k += 1
+	var regs := Schiere.garrison(str(t["f"]), t, men)
 	# the town militia mans the walls too
 	var mil := int(float(t.get("mil", 0)) * 0.2)
 	if mil >= 3:
@@ -510,10 +552,52 @@ static func apply_fx(c: Campaign, fx: Dictionary) -> void:
 	if fx.has("note"):
 		c._note(fx["note"])
 
-## tournament champions and duellists: a lone captain, stronger each round
-static func arena_cfg(c: Campaign, rnd: int, seed: int) -> Dictionary:
-	var champ := {"hp": 10.0 * rnd, "atk": 1.5 * rnd, "def": 1.5 * rnd, "dmg": 1.5 * rnd, "armor": 1.0 * rnd}
-	return {"seed": seed, "max_per_side": 50, "arena": true, "biome": "green",
-		"armies": [{"regs": [], "captain": true, "guard": false, "faction": "player", "ai": -1},
-			{"regs": [], "captain": true, "guard": false, "faction": DB.REALMS[rnd % DB.REALMS.size()], "ai": 1}],
-		"mods": [battle_mods(c), {"cap": champ}]}
+## the champions who take on a captain: name, how they like to fight, what they carry and wear
+const CHAMPIONS := [
+	{"name": "Ruggero il Rosso", "style": "irruento", "weapon": "ascia", "helm": "bandana", "armour": "cloth"},
+	{"name": "Bastiano Cuordiferro", "style": "paziente", "weapon": "spada", "helm": "kettle", "armour": "mail"},
+	{"name": "Gisa la Lupa", "style": "volpe", "weapon": "spada", "helm": "", "armour": "cloth", "female": true},
+	{"name": "Corrado Mezzaspada", "style": "volpe", "weapon": "spada", "helm": "plumedhat", "armour": "cloth"},
+	{"name": "Fosco il Guercio", "style": "irruento", "weapon": "mazza", "helm": "cap", "armour": "mail"},
+	{"name": "Orlando della Torre", "style": "paziente", "weapon": "lancia", "helm": "sallet", "armour": "mail"},
+	{"name": "Ugo Mastrofabbro", "style": "colosso", "weapon": "mazza", "helm": "great", "armour": "plate"},
+	{"name": "Ettore di Valfonda", "style": "colosso", "weapon": "spadone", "helm": "barbute", "armour": "plate"},
+	{"name": "Messer Tancredi", "style": "maestro", "weapon": "spada", "helm": "armet", "armour": "plate"},
+	{"name": "Madonna Isotta", "style": "maestro", "weapon": "lancia", "helm": "", "armour": "mail", "female": true},
+]
+const WEAPON_BASE := {"spada": 8.0, "ascia": 9.0, "mazza": 9.0, "spadone": 16.0, "lancia": 9.0}
+
+## the captain as he enters the lists: his own weapon, shield, armour and practice
+static func duel_self(c: Campaign) -> Dictionary:
+	var lo := Armeria.loadout(c)
+	var mel: Dictionary = lo["melee"]
+	var weapon := str(mel.get("k", "spada"))
+	if not DuelSim.WEAPONS.has(weapon):
+		weapon = "spada"
+	var m := captain_mods(c)
+	var worn := 0
+	for v in Armeria.armour(c).values():
+		worn += int(v)
+	var skill := clampf(Eroe.sk(c, str(Armeria.SKILL_OF.get(weapon, "una_mano"))) / 200.0, 0.0, 1.0)
+	var power := clampf(1.0 + (float(mel.get("dmg", 6)) - float(WEAPON_BASE[weapon])) * 0.05 + float(m["atk"]) * 0.012, 0.75, 1.5)
+	var helms := ["", "cap", "kettle", "sallet", "armet", "armet"]
+	var helm: String = helms[clampi(int(Armeria.item(str(c.gear.get("testa", ""))).get("t", 0)), 0, 5)]
+	return {"name": str(c.hero["name"]), "weapon": weapon, "shield": not (lo["shield"] as Dictionary).is_empty(),
+		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.sk(c, "atletica") / 6.0, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
+		"skill": skill, "power": power, "helm": helm,
+		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate"), "look": c.hero["look"]}
+
+## a duel in person. `level` 0..3 is how good the other is; `style` picks the kind of champion
+static func duel_cfg(c: Campaign, level: int, seed: int, style := "") -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var pool := CHAMPIONS.filter(func(x): return style == "" or x["style"] == style)
+	var who: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+	level = clampi(level - (1 if c.diff == 0 else 0), 0, 3)
+	var big: bool = who["style"] == "colosso"
+	var him := {"name": who["name"], "weapon": who["weapon"], "shield": who["weapon"] in ["spada", "ascia", "mazza"],
+		"hp": 90.0 + level * 12.0 + (28.0 if big else 0.0), "armor": 2.0 + level * 1.4 + (2.0 if big else 0.0),
+		"skill": level * 0.2, "power": 1.0 + 0.04 * level, "helm": who["helm"], "armour": who["armour"],
+		"female": who.get("female", false), "size": 1.1 if big else 1.0}
+	return {"duel": true, "seed": seed, "style": who["style"], "level": level, "weather": c.weather,
+		"biome": weather_cfg(c)["biome"], "fighters": [duel_self(c), him]}

@@ -9,6 +9,12 @@ const IT := {
 	"unit_halberds": "Alabardieri", "unit_archers": "Arcieri", "unit_xbows": "Balestrieri", "unit_lightcav": "Cavalleggeri",
 	"unit_knights": "Cavalieri", "unit_guard": "Guardia del capitano", "unit_bandits": "Briganti", "unit_brigands": "Tiratori briganti",
 	"unit_captain": "Capitano",
+	"unit_javelin": "Giavellottieri", "unit_macemen": "Mazzieri", "unit_marines": "Fanti di mare", "unit_longbow": "Arco lungo",
+	"unit_handgunners": "Schioppettieri", "unit_twohanders": "Spadoni", "unit_mcrossbow": "Balestrieri a cavallo", "unit_stradiots": "Stradiotti",
+	"unit_silverguard": "Guardia d'argento", "unit_brokenlances": "Lance spezzate", "unit_arsenal": "Arsenalotti", "unit_thorns": "Mannaie dei Rovi",
+	"unit_aurati": "Schioppi d'oro", "unit_ironpikes": "Picche di ferro", "unit_brentacav": "Cavalcanti del Brenta", "unit_foresters": "Cacciatori di Selva",
+	"unit_reefmen": "Fiocinatori",
+	"unit_ram": "Ariete", "unit_tower": "Torre d'assedio", "unit_catapult": "Catapulta", "unit_trebuchet": "Trabucco", "unit_ballista": "Balista",
 }
 
 const EN := {
@@ -17,6 +23,12 @@ const EN := {
 	"unit_halberds": "Halberdiers", "unit_archers": "Archers", "unit_xbows": "Crossbowmen", "unit_lightcav": "Light horse",
 	"unit_knights": "Knights", "unit_guard": "Captain's guard", "unit_bandits": "Brigands", "unit_brigands": "Brigand shooters",
 	"unit_captain": "Captain",
+	"unit_javelin": "Javelineers", "unit_macemen": "Macemen", "unit_marines": "Sea soldiers", "unit_longbow": "Longbowmen",
+	"unit_handgunners": "Handgunners", "unit_twohanders": "Greatswords", "unit_mcrossbow": "Mounted crossbows", "unit_stradiots": "Stradiots",
+	"unit_silverguard": "Silver Guard", "unit_brokenlances": "Broken Lances", "unit_arsenal": "Arsenal crossbows", "unit_thorns": "Thorn Cleavers",
+	"unit_aurati": "Golden Guns", "unit_ironpikes": "Iron Pikes", "unit_brentacav": "Brenta Riders", "unit_foresters": "Wildwood Hunters",
+	"unit_reefmen": "Harpooners",
+	"unit_ram": "Ram", "unit_tower": "Siege tower", "unit_catapult": "Catapult", "unit_trebuchet": "Trebuchet", "unit_ballista": "Ballista",
 	"La Compagnia": "The Company", "Marca di Valdora": "March of Valdora", "Signoria di Serrata": "Lordship of Serrata",
 	"Repubblica delle Lagune": "Republic of the Lagoons", "Contea dei Rovi": "County of Thorns", "Briganti": "Brigands",
 	"Recluta": "Recruit", "Capitano": "Captain", "Veterano": "Veteran", "Maestro di guerra": "Master of war",
@@ -142,7 +154,7 @@ const EN := {
 	"Giorno %d": "Day %d",
 	"Compagnia di ventura": "A free company",
 	"Strategia e battaglie a plotoni": "Strategy and platoon battles",
-	"Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova.": "The world has grown four times larger: the old campaign cannot be continued. Start a new one.",
+	"Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova.": "Version 0.3 changes the world, the sieges and the troops: the old campaign cannot be continued. Start a new one.",
 	"Come si gioca": "How to play",
 	"Lingua: %s": "Language: %s",
 	"Crediti": "Credits",
@@ -363,11 +375,150 @@ const EN := {
 	"ramo_condotta": "Leadership",
 }
 
-func t(k: String) -> String:
-	if Settings.lang == "en":
-		return EN.get(k, IT.get(k, k))
-	return IT.get(k, k)
+## Lingue del gioco: sigla -> nome scritto nella propria lingua.
+const NAMES := {"it": "Italiano", "en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português"}
+const TABLES := {
+	"en": preload("res://scripts/i18n/en.gd"), "es": preload("res://scripts/i18n/es.gd"),
+	"fr": preload("res://scripts/i18n/fr.gd"), "de": preload("res://scripts/i18n/de.gd"),
+	"pt": preload("res://scripts/i18n/pt.gd"),
+}
+## Solo per gli strumenti (tools/pseudo_audit): al posto di ogni testo restano ¤ e i
+## segnaposto, così a schermo si leggono solo le scritte che non passano di qui;
+## `missing` raccoglie le chiavi passate di qui che non hanno traduzione.
+var pseudo := false
+var missing := {}
 
+func t(k: String) -> String:
+	if pseudo:
+		return _pseudo(k)
+	var l: String = Settings.lang
+	if l == "it":
+		return IT.get(k, k)
+	var v := _known(k, l)
+	if v != "":
+		return v
+	if _made_lang != l or _made.size() > 4000:
+		_made.clear()
+		_made_lang = l
+	if not _made.has(k):
+		var built := _compose(k, l)
+		_made[k] = built if built != "" else str(IT.get(k, k))
+	return _made[k]
+
+## La voce di tabella per `k` nella lingua `l` (inglese se manca), "" se non c'è.
+func _known(k: String, l: String) -> String:
+	var table: Dictionary = TABLES[l].T if TABLES.has(l) else {}
+	if table.has(k):
+		return table[k]
+	if EN.has(k):
+		return EN[k]
+	return TABLES["en"].T.get(k, "")
+
+# ---------------------------------------------------------------- frasi composte
+## I motori compongono frasi già riempite ("Sgomina i briganti vicino a Altamura",
+## "danno 10  ·  attacco +3"): qui si riconosce lo schema tra le chiavi con
+## segnaposto, si traducono i pezzi e si rimette tutto insieme.
+const SPEC := "%(?:%|[-+0-9.]*[sdfi])"
+const JOINTS := ["\n", "  ·  ", ", "]
+var _shapes: Array = []     # [RegEx, chiave], le più precise per prime
+var _made := {}             # frase composta -> traduzione, per la lingua _made_lang
+var _made_lang := ""
+
+func _compose(k: String, l: String) -> String:
+	# un nome di merce usato in minuscolo
+	if k != "" and k[0] == k[0].to_lower() and k[0] != k[0].to_upper():
+		var up := _known(k[0].to_upper() + k.substr(1), l)
+		if up != "":
+			return up if l == "de" else up[0].to_lower() + up.substr(1)
+	if _shapes.is_empty():
+		_build_shapes()
+	for s in _shapes:
+		var m: RegExMatch = s[0].search(k)
+		if m:
+			return _fill(_known(s[1], l), m)
+	for j in JOINTS:
+		if k.contains(j):
+			var out: PackedStringArray = []
+			var changed := false
+			for part in k.split(j):
+				var tr := t(part)
+				changed = changed or tr != part
+				out.append(tr)
+			if changed:
+				return j.join(out)
+	return ""
+
+func _fill(fmt: String, m: RegExMatch) -> String:
+	var out := ""
+	var from := 0
+	var g := 1
+	for sp in RegEx.create_from_string(SPEC).search_all(fmt):
+		out += fmt.substr(from, sp.get_start() - from)
+		if sp.get_string() == "%%":
+			out += "%"
+		else:
+			out += t(m.get_string(g))
+			g += 1
+		from = sp.get_end()
+	return out + fmt.substr(from)
+
+## Ogni chiave con segnaposto e almeno quattro lettere fisse diventa uno schema.
+func _build_shapes() -> void:
+	var spec := RegEx.create_from_string(SPEC)
+	var letter := RegEx.create_from_string("[A-Za-zÀ-ÿ]")
+	var ranked: Array = []
+	var keys := {}
+	for k in TABLES["en"].T:
+		keys[k] = true
+	for k in EN:
+		keys[k] = true
+	for k in keys:
+		var found := spec.search_all(k)
+		if found.is_empty():
+			continue
+		var pat := "^"
+		var from := 0
+		var fixed := ""
+		for sp in found:
+			var lit: String = k.substr(from, sp.get_start() - from)
+			fixed += lit
+			pat += _escape(lit)
+			var code := sp.get_string()
+			if code == "%%":
+				pat += "%"
+			elif code.ends_with("s"):
+				pat += "(.+?)"
+			elif code.ends_with("f"):
+				pat += "([-+]?\\d+(?:\\.\\d+)?)"
+			else:
+				pat += "([-+]?\\d+)"
+			from = sp.get_end()
+		fixed += k.substr(from)
+		pat += _escape(k.substr(from)) + "$"
+		var n := letter.search_all(fixed).size()
+		if n >= 4:
+			ranked.append([n, pat, k])
+	ranked.sort_custom(func(a, b): return a[0] > b[0])
+	for r in ranked:
+		_shapes.append([RegEx.create_from_string(r[1]), r[2]])
+
+func _escape(s: String) -> String:
+	var out := ""
+	for ch in s:
+		if "\\^$.|?*+()[]{}".contains(ch):
+			out += "\\"
+		out += ch
+	return out
+
+func _pseudo(k: String) -> String:
+	if not EN.has(k) and not TABLES["en"].T.has(k):
+		missing[k] = true
+	var bare := "¤"
+	for m in RegEx.create_from_string(SPEC).search_all(str(IT.get(k, k))):
+		bare += m.get_string() + "¤"
+	return bare
+
+## La lingua dopo questa, nell'ordine di NAMES.
 func unit_name(u: String) -> String:
 	return t("unit_" + u)
 

@@ -22,7 +22,10 @@ void vertex() {
 	float sel = step(1.5, c.a);
 	float id = c.r;
 	vec3 vert = VERTEX;
-	vec3 base = man_color(COLOR.rgb, id, mix(team0, team1, team), mix(accent0, accent1, team), vert);
+	vec3 base = COLOR.rgb;
+	if (COLOR.a > 0.75) {
+		base = man_color(COLOR.rgb, id, mix(team0, team1, team), mix(accent0, accent1, team), vert);
+	}
 	VERTEX = vert;
 	col = mix(base, vec3(1.0, 0.95, 0.75), sel * 0.3);
 	float s = 0.94 + 0.12 * h1(id + 3.0);

@@ -39,6 +39,7 @@ const POLICIES := {
 	"oratori": {"name": "Oratori della legge", "desc": "I capi clan con molto fascino guadagnano influenza, gli altri ne perdono.", "like": ["onorevole"]},
 }
 const CLAN_TIERS := [0, 50, 150, 350, 900, 2000, 4000]
+const MERCENARY_RENOWN := 20
 
 static func ensure(c: Campaign) -> void:
 	if not c.policies.is_empty():
@@ -441,8 +442,9 @@ static func _apply(c: Campaign, d: Dictionary, win: String) -> void:
 				c._note("%s va al clan %s.", [t["name"], c.clans[int(win)]["name"]])
 
 ## clan rank opens the doors: mercenary from 1, vassal from 2, a realm of your own from 3
+## a company with a few deeds behind it can already sell its swords
 static func can_mercenary(c: Campaign) -> bool:
-	return clan_tier(c) >= 1
+	return c.renown >= MERCENARY_RENOWN
 
 static func can_vassal(c: Campaign) -> bool:
 	return clan_tier(c) >= 2

@@ -3,7 +3,7 @@ extends Node3D
 ## Draws a BattleSim: terrain, meadows, woods, far hills and crags, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
-const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "archer", "xbow", "pavise", "cav", "knight", "gendarme", "captain"]
+const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
 
 var sim: BattleSim
@@ -24,10 +24,14 @@ var ground_mat: ShaderMaterial
 var soldier_mat: ShaderMaterial
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
-var dust: MultiMeshInstance3D
-var puffs: Array = []      # [position, age]
-var gate_node: MeshInstance3D
+var works: SiegeView        # sieges only
+var rocks: MultiMeshInstance3D
+var fx: MultiMeshInstance3D
+var motes_list: Array = []  # [pos, vel, age, life, size0, size1, colour, gravity]
+var fx_seen := 0
+var shake := 0.0            # the screen adds it to the camera: walls falling, stones landing
 var hour := -1.0           # time of day of the light (set before build; else drawn from the seed)
+var hero_look := {}        # the captain of side 0 as the player made him (set before build)
 var meadow: Meadow
 var motes: CPUParticles3D  # pollen by day, fireflies by night
 var birds: Array = []
@@ -44,11 +48,11 @@ func build(p_sim: BattleSim) -> void:
 	Settings.crumb("vista: terreno")
 	soldier_mat = ShaderMaterial.new()
 	soldier_mat.shader = load("res://shaders/soldier.gdshader")
-	soldier_mat.set_shader_parameter("team0", DB.faction_color(sim.factions[0]))
-	var c1 := DB.faction_color(sim.factions[1])
-	if c1.is_equal_approx(DB.faction_color(sim.factions[0])):
-		c1 = Color(0.7, 0.18, 0.16)
-	soldier_mat.set_shader_parameter("team1", c1)
+	var c0 := DB.faction_color(sim.factions[0])
+	soldier_mat.set_shader_parameter("team0", c0)
+	if not hero_look.is_empty():
+		soldier_mat.set_shader_parameter("accent0", Aspetto.accent(hero_look))
+	soldier_mat.set_shader_parameter("team1", _apart(DB.faction_color(sim.factions[1]), c0))
 	if Settings.outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
@@ -62,6 +66,8 @@ func build(p_sim: BattleSim) -> void:
 	for i in sim.n:
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var k: String = r.u["mesh"]
+		if r.captain and r.side == 0 and not hero_look.is_empty():
+			k = "hero"
 		kind_of[i] = k
 		slot_of[i] = counts[k]
 		counts[k] += 1
@@ -74,7 +80,7 @@ func build(p_sim: BattleSim) -> void:
 		m.transform_format = MultiMesh.TRANSFORM_3D
 		m.use_custom_data = true
 		m.use_colors = true   # white: some renderers multiply COLOR by the instance colour
-		m.mesh = MeshKit.soldier(k)
+		m.mesh = HeroFigure.rider(hero_look, false) if k == "hero" else MeshKit.soldier(k)
 		m.instance_count = counts[k]
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = m
@@ -129,27 +135,7 @@ func build(p_sim: BattleSim) -> void:
 	add_child(arrows)
 	if sim.siege:
 		_walls()
-	# dust puffs: a small pool drawn with one MultiMesh (no GPU particles: steadier on phones)
-	var dm := MultiMesh.new()
-	dm.transform_format = MultiMesh.TRANSFORM_3D
-	var dq := SphereMesh.new()
-	dq.radius = 0.5
-	dq.height = 0.9
-	dq.radial_segments = 6
-	dq.rings = 3
-	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color(0.78, 0.7, 0.55, 0.45) if sim.terrain.biome != "snow" else Color(0.95, 0.95, 1.0, 0.5)
-	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dq.material = dmat
-	dm.mesh = dq
-	dm.instance_count = 160
-	_park(dm, 0, dm.instance_count)
-	dust = MultiMeshInstance3D.new()
-	dust.multimesh = dm
-	dust.extra_cull_margin = 400.0
-	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(dust)
+	_pools()
 	# order preview
 	ghost = MeshInstance3D.new()
 	ghost.mesh = ArrayMesh.new()
@@ -161,46 +147,12 @@ func build(p_sim: BattleSim) -> void:
 	add_child(ghost)
 	snapshot()
 
-## the town wall across the field: a walkway at the height the sim uses (4.4), swallowtail merlons,
-## square towers every forty metres, a gatehouse with two towers, and a gate of planks that falls
+## what a siege adds: the walls, the gate, ladders and machines (SiegeView) and the town behind
 func _walls() -> void:
-	var st := Arch.begin()
-	var stone := Arch.C_STONE
-	var rng := RandomNumberGenerator.new()
-	rng.seed = sim.terrain.seed + 3
-	var x := -60.0
-	while x < sim.W + 60.0:
-		var x1 := minf(x + 8.0, sim.W + 60.0)
-		var mid := (x + x1) * 0.5
-		if not (mid > sim.gate0 - 4.0 and mid < sim.gate1 + 4.0):
-			var a := Vector3(x, _ground_y(x, sim.wall_y), sim.wall_y)
-			var b := Vector3(x1, _ground_y(x1, sim.wall_y), sim.wall_y)
-			Arch.wall(st, a, b, 4.4, 2.4, stone.darkened(rng.randf_range(0.0, 0.05)))
-			if int(round(x)) % 40 == 0:
-				Arch.square_tower(st, Vector3(mid, _ground_y(mid, sim.wall_y) - 0.6, sim.wall_y - 0.4), 4.4, 8.2, stone.darkened(0.06),
-					Arch.C_ROOF if int(round(x)) % 80 == 0 else Color(-1, 0, 0))
-		x = x1
-	# the gatehouse: two tall towers and a bridge of stone over the gate with an arch
-	for gx in [sim.gate0 - 2.4, sim.gate1 + 2.4]:
-		Arch.square_tower(st, Vector3(gx, _ground_y(gx, sim.wall_y) - 0.6, sim.wall_y - 0.3), 4.8, 9.4, stone.darkened(0.1))
-	var gm := (sim.gate0 + sim.gate1) * 0.5
-	var gy := _ground_y(gm, sim.wall_y)
-	Arch.block(st, Vector3(gm, gy + 5.2, sim.wall_y - 0.3), Vector3(sim.gate1 - sim.gate0 + 0.4, 3.4, 2.8), Basis.IDENTITY, stone.darkened(0.04), Arch.STONE, Arch.STONE)
-	Arch.merlons(st, Vector3(sim.gate0, gy + 8.6, sim.wall_y + 1.1), Vector3(sim.gate1, gy + 8.6, sim.wall_y + 1.1), 0.3, stone, true, 0.6)
-	Arch.flag(st, Vector3(sim.gate0 - 2.4, _ground_y(sim.gate0, sim.wall_y) + 10.6, sim.wall_y - 0.3), 1.6, soldier_mat.get_shader_parameter("team1"))
-	var w := MeshInstance3D.new()
-	w.mesh = st.commit()
-	w.material_override = Arch.material()
-	add_child(w)
-	var g := Arch.begin()
-	var gw := sim.gate1 - sim.gate0
-	Arch.block(g, Vector3(gm, gy - 0.2, sim.wall_y + 0.2), Vector3(gw, 5.4, 0.6), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.WOOD)
-	for k in 3:
-		Arch.block(g, Vector3(gm, gy + 0.8 + k * 1.6, sim.wall_y + 0.53), Vector3(gw - 0.3, 0.18, 0.06), Basis.IDENTITY, Color(0.2, 0.2, 0.22), Arch.PLAIN, Arch.PLAIN)
-	gate_node = MeshInstance3D.new()
-	gate_node.mesh = g.commit()
-	gate_node.material_override = w.material_override
-	add_child(gate_node)
+	works = SiegeView.new()
+	add_child(works)
+	works.build(self, soldier_mat.get_shader_parameter("team1" if sim.def_side == 1 else "team0"),
+		soldier_mat.get_shader_parameter("team0" if sim.def_side == 1 else "team1"))
 	_town_inside()
 
 ## the town behind the walls: rows of houses along streets, the cathedral and the town hall beyond
@@ -210,30 +162,41 @@ func _town_inside() -> void:
 	rng.seed = sim.terrain.seed + 5
 	var st := Arch.begin()
 	var gx := (sim.gate0 + sim.gate1) * 0.5
-	var y := sim.wall_y - 7.0
+	var o := sim.out
+	var face := 0.0 if o > 0.0 else PI
+	var banner: Color = soldier_mat.get_shader_parameter("team1" if sim.def_side == 1 else "team0")
+	var d := 7.0
 	var row := 0
-	while y > -75.0:
+	while d < 175.0:
+		var y := sim.wall_y - o * d
 		var x := -40.0
 		while x < sim.W + 40.0:
-			var square := x > 4.0 and x < sim.W - 4.0 and y > sim.wall_y - 50.0
+			var square := x > 4.0 and x < sim.W - 4.0 and d < 50.0
 			var w := rng.randf_range(4.0, 6.0)
 			if not square and absf(x - gx) > 7.0 and fmod(absf(x + 400.0), 30.0) > 5.0:
 				Arch.house(st, Vector3(x, _ground_y(x, y) - 0.2, y), PI if row % 2 == 0 else 0.0, w - 0.3, rng.randf_range(3.2, 4.2), rng.randi_range(2, 3), rng)
 			x += w
-		y -= 6.0 if row % 2 == 0 else 9.0
+		d += 6.0 if row % 2 == 0 else 9.0
 		row += 1
-	Arch.church(st, Vector3(gx + 26.0, _ground_y(gx + 26.0, sim.wall_y - 64.0) - 0.2, sim.wall_y - 64.0), PI, 2.2, true)
-	Arch.palazzo(st, Vector3(gx - 24.0, _ground_y(gx - 24.0, sim.wall_y - 60.0) - 0.2, sim.wall_y - 60.0), 0.0, 2.0, soldier_mat.get_shader_parameter("team1"))
-	Arch.well(st, Vector3(gx + 12.0, _ground_y(gx + 12.0, sim.wall_y - 30.0), sim.wall_y - 30.0), 1.6)
+	var cz := sim.wall_y - o * 64.0
+	Arch.church(st, Vector3(gx + 26.0, _ground_y(gx + 26.0, cz) - 0.2, cz), PI + face, 2.2, true)
+	var pz := sim.wall_y - o * 60.0
+	Arch.palazzo(st, Vector3(gx - 24.0, _ground_y(gx - 24.0, pz) - 0.2, pz), face, 2.0, banner)
+	var kz := sim.wall_y - o * 52.0
+	Arch.well(st, Vector3(gx + 12.0, _ground_y(gx + 12.0, kz), kz), 1.6)
+	# the square: whoever holds this banner holds the town
+	Arch.cylinder(st, Vector3(sim.keep.x, _ground_y(sim.keep.x, sim.keep.y) - 0.1, sim.keep.y), 3.2, 0.55, 10, Arch.C_STONE, Arch.STONE)
+	Arch.flag(st, Vector3(sim.keep.x, _ground_y(sim.keep.x, sim.keep.y) + 0.45, sim.keep.y), 3.0, banner)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = Arch.material()
 	add_child(mi)
-	ground_mat.set_shader_parameter("town_z", sim.wall_y + 1.5)
+	ground_mat.set_shader_parameter("town_z", sim.wall_y + o * 1.5)
+	ground_mat.set_shader_parameter("town_dir", o)
 
 ## farmhouses, barns and haystacks on the hills around the field (never on the field itself)
 func _countryside() -> void:
-	if sim.siege or sim.arena:
+	if sim.siege:
 		return
 	var t := sim.terrain
 	var rng := RandomNumberGenerator.new()
@@ -262,9 +225,128 @@ func _countryside() -> void:
 	mi.material_override = Arch.material()
 	add_child(mi)
 
+## dust, smoke, splinters, flying stones: small pools drawn with one MultiMesh each (no GPU
+## particles: steadier on phones)
+func _pools() -> void:
+	var dm := MultiMesh.new()
+	dm.transform_format = MultiMesh.TRANSFORM_3D
+	dm.use_colors = true
+	var dq := SphereMesh.new()
+	dq.radius = 0.5
+	dq.height = 0.9
+	dq.radial_segments = 6
+	dq.rings = 3
+	var dmat := StandardMaterial3D.new()
+	dmat.vertex_color_use_as_albedo = true
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dq.material = dmat
+	dm.mesh = dq
+	dm.instance_count = 420
+	_park(dm, 0, dm.instance_count)
+	fx = MultiMeshInstance3D.new()
+	fx.multimesh = dm
+	fx.extra_cull_margin = 400.0
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fx)
+	var rm := MultiMesh.new()
+	rm.transform_format = MultiMesh.TRANSFORM_3D
+	var rq := SphereMesh.new()
+	rq.radius = 0.5
+	rq.height = 1.0
+	rq.radial_segments = 6
+	rq.rings = 3
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.46, 0.42, 0.36)
+	rmat.roughness = 1.0
+	rq.material = rmat
+	rm.mesh = rq
+	rm.instance_count = 90
+	_park(rm, 0, rm.instance_count)
+	rocks = MultiMeshInstance3D.new()
+	rocks.multimesh = rm
+	rocks.extra_cull_margin = 400.0
+	add_child(rocks)
+
+func _mote(pos: Vector3, vel: Vector3, life: float, size0: float, size1: float, col: Color, gravity := 0.0) -> void:
+	if motes_list.size() < fx.multimesh.instance_count:
+		motes_list.append([pos, vel, 0.0, life, size0, size1, col, gravity])
+
+func _rand_v(r: float, up0: float, up1: float) -> Vector3:
+	return Vector3(randf_range(-r, r), randf_range(up0, up1), randf_range(-r, r))
+
+## a small show at a point (the view only: nothing here changes the battle)
+func burst(kind: String, at: Vector3) -> void:
+	var earth := Color(0.78, 0.68, 0.5, 0.55) if sim.terrain.biome != "snow" else Color(0.95, 0.96, 1.0, 0.6)
+	var stone := Color(0.62, 0.57, 0.48, 1.0)
+	var wood := Color(0.42, 0.28, 0.17, 1.0)
+	match kind:
+		"dust":
+			_mote(at, _rand_v(0.3, 0.4, 0.9), 1.2, 0.5, 2.2, earth)
+		"smoke":
+			for q in 3:
+				_mote(at + Vector3(0, 1.4, 0) + _rand_v(0.4, 0.0, 0.4), _rand_v(0.4, 0.3, 0.8) + Vector3(0.5, 0, 0.2), 2.6, 0.45, 2.6, Color(0.93, 0.92, 0.88, 0.6))
+			_mote(at + Vector3(0, 1.4, 0), Vector3.ZERO, 0.12, 0.7, 1.1, Color(1.0, 0.75, 0.25, 0.95))
+		"stone":
+			for q in 10:
+				_mote(at, _rand_v(5.0, 2.0, 8.0), 1.4, 0.35, 0.3, stone, 14.0)
+			for q in 7:
+				_mote(at + _rand_v(1.2, 0.0, 0.5), _rand_v(1.0, 0.5, 1.8), 1.8, 1.0, 3.6, earth)
+			shake = maxf(shake, 0.35)
+		"bolt":
+			for q in 4:
+				_mote(at, _rand_v(1.5, 0.5, 2.5), 0.8, 0.4, 1.1, earth)
+		"ram":
+			for q in 6:
+				_mote(at + _rand_v(2.0, 0.5, 3.0), _rand_v(2.5, 0.0, 3.0) + Vector3(0, 0, sim.out * 2.0), 1.0, 0.2, 0.18, wood, 10.0)
+			for q in 3:
+				_mote(at + _rand_v(2.0, 0.0, 1.0), _rand_v(0.5, 0.4, 1.0), 1.4, 0.8, 2.4, earth)
+			shake = maxf(shake, 0.18)
+		"wreck":
+			for q in 22:
+				_mote(at + _rand_v(1.5, 0.0, 2.0), _rand_v(5.0, 1.0, 7.0), 1.5, 0.4, 0.3, wood, 13.0)
+			for q in 8:
+				_mote(at + _rand_v(2.0, 0.0, 1.0), _rand_v(1.0, 0.5, 1.5), 2.2, 1.2, 4.0, earth)
+			shake = maxf(shake, 0.5)
+		"collapse":
+			for q in 36:
+				_mote(at + _rand_v(5.0, 0.0, 3.0), _rand_v(5.0, 0.0, 6.0), 1.8, 0.6, 0.45, stone, 14.0)
+			for q in 28:
+				_mote(at + _rand_v(7.0, -0.5, 2.0), _rand_v(2.0, 0.4, 2.4), 3.5, 2.0, 7.0, Color(0.8, 0.74, 0.62, 0.7))
+			shake = maxf(shake, 1.0)
+		"oil":
+			for q in 30:
+				_mote(at + Vector3(randf_range(-4, 4), 5.4, randf_range(-1, 1)), _rand_v(1.0, -1.0, 1.0), 1.0, 0.45, 0.35, Color(0.2, 0.13, 0.05, 0.95), 12.0)
+			for q in 22:
+				_mote(at + _rand_v(4.0, 0.2, 1.0), _rand_v(0.4, 1.0, 3.0), randf_range(0.5, 1.4), 1.1, 0.2, Color(1.0, randf_range(0.4, 0.7), 0.1, 0.9))
+			for q in 10:
+				_mote(at + _rand_v(3.0, 1.0, 2.0), _rand_v(0.5, 0.8, 1.8), 2.8, 1.0, 4.0, Color(0.2, 0.18, 0.16, 0.6))
+		"burning":
+			_mote(at, _rand_v(0.3, 0.8, 1.6), 2.4, 0.6, 2.6, Color(0.22, 0.2, 0.18, 0.55))
+			_mote(at, _rand_v(0.2, 0.5, 1.2), 0.5, 0.7, 0.2, Color(1.0, 0.55, 0.1, 0.9))
+
+func _read_impacts() -> void:
+	for im in sim.impacts:
+		if int(im[4]) <= fx_seen:
+			continue
+		fx_seen = int(im[4])
+		var kind: String = im[3]
+		var at := world(im[1], im[2])
+		burst(kind, at + Vector3(0, 1.5 if kind == "ram" else 0.2, 0))
+
+## the enemy never wears a colour that can be taken for yours
+static func _apart(theirs: Color, ours: Color) -> Color:
+	var far := func(a: Color, b: Color) -> float: return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length()
+	if far.call(theirs, ours) > 0.34:
+		return theirs
+	for other: Color in [Color(0.70, 0.18, 0.16), Color(0.82, 0.66, 0.20), Color(0.18, 0.46, 0.24), Color(0.17, 0.16, 0.18), Color(0.85, 0.83, 0.78)]:
+		if far.call(other, ours) > 0.5:
+			return other
+	return theirs
+
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
-	var m := MeshKit.tint(MeshKit.flag(), col)
+	var m := MeshKit.tint(MeshKit.flag() if side == 1 or hero_look.is_empty() else HeroFigure.flag(hero_look), col)
 	m.surface_set_material(0, MeshKit.material(true, 0.05, 1.0, true))
 	return m
 
@@ -505,7 +587,8 @@ func _far_y(n: FastNoiseLite, x: float, y: float) -> float:
 
 ## where a besieged town stands, beyond the north edge
 func _in_town_area(x: float, y: float) -> bool:
-	return sim.siege and y < sim.wall_y and y > -110.0 and x > -70.0 and x < sim.W + 70.0
+	var d := (sim.wall_y - y) * sim.out
+	return sim.siege and d > 0.0 and d < 210.0 and x > -70.0 and x < sim.W + 70.0
 
 ## the blades and flowers around the camera
 func _meadow() -> void:
@@ -515,7 +598,7 @@ func _meadow() -> void:
 	meadow = Meadow.new()
 	add_child(meadow)
 	var grows := func(x: float, y: float) -> float:
-		if _field_at(x, y) >= 0 or (sim.siege and y < sim.wall_y + 2.0):
+		if _field_at(x, y) >= 0 or (sim.siege and (y - sim.wall_y) * sim.out < 2.0):
 			return 0.0
 		var k := 1.0
 		if x > 0.0 and y > 0.0 and x < t.w and y < t.h:
@@ -537,7 +620,7 @@ func _wood_at(x: float, y: float) -> float:
 
 ## inside the walls (sieges): no woods there, the town is drawn instead
 func _in_town(p: Vector3) -> bool:
-	return sim.siege and p.z < sim.wall_y + 4.0
+	return sim.siege and (p.z - sim.wall_y) * sim.out < 62.0 and p.x > -8.0 and p.x < sim.W + 8.0
 
 func _keep_out(list: Array) -> Array:
 	return list.filter(func(p): return not _in_town(p))
@@ -714,7 +797,7 @@ func _field_at(x: float, z: float) -> int:
 
 func _fields(gmat: Material, mat: Material, rng: RandomNumberGenerator) -> void:
 	var t := sim.terrain
-	if sim.siege or sim.arena:
+	if sim.siege:
 		return
 	var tries := 0
 	while plots.size() < 3 and tries < 40:
@@ -833,14 +916,16 @@ func _ground_y(x: float, y: float) -> float:
 func snapshot() -> void:
 	px = sim.sx.duplicate()
 	py = sim.sy.duplicate()
+	if works:
+		works.snapshot()
 
 func world(x: float, y: float) -> Vector3:
 	return Vector3(x, sim.terrain.height_view(x, y), y)
 
 func update(alpha: float) -> void:
 	ground_mat.set_shader_parameter("zone_on", 1.0 if sim.phase == "deploy" else 0.0)
-	if gate_node:
-		gate_node.visible = sim.gate_hp > 0.0
+	if works:
+		works.update(alpha, get_process_delta_time())
 	var t := sim.terrain
 	for i in sim.n:
 		var k := kind_of[i]
@@ -856,10 +941,11 @@ func update(alpha: float) -> void:
 		var y := lerpf(py[i], sim.sy[i], alpha)
 		var h := t.height_view(x, y)
 		if sim.siege:
-			if y < sim.wall_y and y > sim.wall_y - 2.6 and not (x > sim.gate0 and x < sim.gate1):
-				h += 4.4   # on the wall walk
+			var deep := (sim.wall_y - y) * sim.out
+			if deep > 0.0 and deep < 2.4 and not (x > sim.gate0 and x < sim.gate1) and not sim.passable_at(x):
+				h += SiegeView.TALL   # on the wall walk
 			elif sim.sclimb[i] > 0:
-				h += 4.4 * float(sim.sclimb[i]) / BattleSim.CLIMB
+				h += SiegeView.TALL * float(sim.sclimb[i]) / sim.climb_need
 		var fx := sim.sfx[i]
 		var fy := sim.sfy[i]
 		var fl := sqrt(fx * fx + fy * fy)
@@ -916,15 +1002,15 @@ func update(alpha: float) -> void:
 		ring.visible = selected.has(r.id)
 		if ring.visible:
 			ring.position = p + Vector3(0, 0.3, 0)
+	_read_impacts()
 	_update_arrows()
 	_puffs()
 
-## kick up dust where the fighting is thick and where horses run
+## kick up dust where the fighting is thick and where horses run, and move every mote in the air
 func _puffs() -> void:
-	if not Settings.dust():
-		return
 	var dt := get_process_delta_time()
-	if sim.phase == "battle" and puffs.size() < 150:
+	shake = maxf(0.0, shake - dt * 1.6)
+	if Settings.dust() and sim.phase == "battle" and motes_list.size() < 150:
 		var k := (sim.tick * 7) % maxi(1, sim.n)
 		for q in 12:
 			var i := (k + q * 13) % sim.n
@@ -932,24 +1018,35 @@ func _puffs() -> void:
 				continue
 			var r: Regiment = sim.regs[sim.sreg[i]]
 			if sim.tick - sim.satk[i] < 3 or (r.kind() == "cav" and sim.smov[i] == 1 and r.run):
-				puffs.append([world(sim.sx[i], sim.sy[i]) + Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)), 0.0])
-	var m := dust.multimesh
+				burst("dust", world(sim.sx[i], sim.sy[i]) + Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)))
+	var m := fx.multimesh
 	var keep: Array = []
 	var n := 0
-	for pf in puffs:
-		pf[1] += dt
-		if pf[1] > 1.2 or n >= m.instance_count:
+	for p in motes_list:
+		p[2] += dt
+		var u: float = p[2] / p[3]
+		if u >= 1.0 or n >= m.instance_count:
 			continue
-		var sc: float = 0.5 + float(pf[1]) * 1.4
-		m.set_instance_transform(n, Transform3D(Basis().scaled(Vector3(sc, sc * 0.7, sc)), (pf[0] as Vector3) + Vector3(0, float(pf[1]) * 0.8, 0)))
+		var vel: Vector3 = p[1]
+		vel.y -= float(p[7]) * dt
+		if float(p[7]) <= 0.0:
+			vel *= maxf(0.0, 1.0 - dt * 0.9)
+		p[1] = vel
+		p[0] += vel * dt
+		var sc := lerpf(p[4], p[5], sqrt(u))
+		var col: Color = p[6]
+		col.a *= 1.0 - u * u
+		m.set_instance_transform(n, Transform3D(Basis().scaled(Vector3(sc, sc * 0.8, sc)), p[0]))
+		m.set_instance_color(n, col)
 		n += 1
-		keep.append(pf)
-	puffs = keep
-	_park(m, n, dust_used)
-	dust_used = n
+		keep.append(p)
+	motes_list = keep
+	_park(m, n, fx_used)
+	fx_used = n
 
 var arrows_used := 0
-var dust_used := 0
+var rocks_used := 0
+var fx_used := 0
 var PARKED := Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(0, -500, 0))
 
 ## unused pool slots are hidden far below the ground instead of changing the visible count every
@@ -969,28 +1066,57 @@ func centroid(r: Regiment) -> Vector2:
 
 func _update_arrows() -> void:
 	var m := arrows.multimesh
+	var rm := rocks.multimesh
 	var k := 0
+	var q := 0
 	var now := float(sim.tick)
 	for s in sim.shots:
-		if not s[9] or k >= m.instance_count:
+		if not s[9]:
 			continue
+		var kind: String = s[10]
 		var t0 := float(s[8])
 		var t1 := float(s[0])
 		var u := clampf((now - t0) / maxf(1.0, t1 - t0), 0.0, 1.0)
-		var a := world(s[4], s[5]) + Vector3(0, 1.6, 0)
+		var seg := int(s[12])
+		var engine := kind == "stone" or kind == "bigbolt"
+		var a := world(s[4], s[5]) + Vector3(0, (6.5 if float(s[13]) > 10.0 else 2.8) if engine else 1.6, 0)
 		var b := world(s[6], s[7])
+		if seg >= 0:
+			b.y += 2.6
 		var d := a.distance_to(b)
 		var arc := d * 0.22
+		match kind:
+			"stone": arc = d * (0.38 if float(s[13]) > 10.0 else 0.24)
+			"bolt": arc = d * 0.09
+			"bigbolt": arc = d * 0.05
+			"ball": arc = d * 0.02
+			"javelin": arc = d * 0.2
 		var p := a.lerp(b, u) + Vector3(0, sin(u * PI) * arc, 0)
+		if kind == "stone" or kind == "ball":
+			if q < rm.instance_count:
+				var sc := (1.5 if float(s[13]) > 10.0 else 1.0) if kind == "stone" else 0.22
+				rm.set_instance_transform(q, Transform3D(Basis(Vector3(1, 0.4, 0.2).normalized(), u * 9.0).scaled(Vector3.ONE * sc), p))
+				q += 1
+			continue
+		if k >= m.instance_count:
+			continue
 		var p2 := a.lerp(b, minf(1.0, u + 0.05)) + Vector3(0, sin(minf(1.0, u + 0.05) * PI) * arc, 0)
 		var dir := p2 - p
 		if dir.length() < 0.001:
 			dir = b - a
-		var tr := Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP), p)
-		m.set_instance_transform(k, tr)
+		var size := Vector3.ONE
+		if kind == "javelin":
+			size = Vector3(1.5, 1.5, 1.8)
+		elif kind == "bigbolt":
+			size = Vector3(2.4, 2.4, 2.0)
+		elif kind == "bolt":
+			size = Vector3(1.2, 1.2, 0.7)
+		m.set_instance_transform(k, Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP) * Basis.from_scale(size), p))
 		k += 1
 	_park(m, k, arrows_used)
 	arrows_used = k
+	_park(rm, q, rocks_used)
+	rocks_used = q
 
 ## Order preview: little squares where the soldiers will stand, and an arrow for the facing.
 var ghost_key := ""

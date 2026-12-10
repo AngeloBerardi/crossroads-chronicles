@@ -186,6 +186,27 @@ static func helmet(st: SurfaceTool, kind: String, c: Vector3) -> void:
 			prism(st, c + Vector3(0, -0.12, 0.02), c + Vector3(0, -0.2, 0.03), Vector2(0.14, 0.14), Vector2(0.2, 0.17), 8, Color(0.42, 0.50, 0.25))
 		"straw":
 			lathe(st, c, [Vector2(0.27, 0.0), Vector2(0.26, 0.02), Vector2(0.12, 0.04), Vector2(0.1, 0.12), Vector2(0.0, 0.13)], 10, Color(0.85, 0.74, 0.44))
+		"morion":
+			lathe(st, c, [Vector2(0.23, -0.02), Vector2(0.2, 0.025), Vector2(0.13, 0.035), Vector2(0.12, 0.11), Vector2(0.07, 0.17), Vector2(0.0, 0.18)], 12, STEEL.lightened(0.04), Vector2.ZERO, 1.25)
+			ellipsoid(st, c + Vector3(0, 0.16, 0.0), Vector3(0.015, 0.07, 0.17), STEEL, Vector2.ZERO, 6, 4)
+		"armet":
+			lathe(st, c + Vector3(0, -0.14, 0), [Vector2(0.1, 0.0), Vector2(0.14, 0.14), Vector2(0.13, 0.24), Vector2(0.08, 0.3), Vector2(0.0, 0.32)], 12, STEEL.darkened(0.12))
+			box(st, c + Vector3(0, 0.01, -0.135), Vector3(0.17, 0.022, 0.02), Color(0.08, 0.07, 0.07))
+			ellipsoid(st, c + Vector3(0, -0.07, -0.1), Vector3(0.08, 0.06, 0.06), STEEL.darkened(0.2), Vector2.ZERO, 6, 3)
+		"gilded":
+			lathe(st, c, [Vector2(0.18, -0.02), Vector2(0.14, 0.03), Vector2(0.12, 0.11), Vector2(0.06, 0.16), Vector2(0.0, 0.18)], 12, GOLD)
+		"tallcap":
+			lathe(st, c + Vector3(0, -0.02, 0), [Vector2(0.135, 0.0), Vector2(0.13, 0.04), Vector2(0.115, 0.28), Vector2(0.09, 0.31), Vector2(0.0, 0.32)], 10, Color(0.62, 0.13, 0.11))
+			lathe(st, c + Vector3(0, -0.03, 0), [Vector2(0.14, 0.0), Vector2(0.14, 0.05)], 10, DARK)
+		"bandana":
+			ellipsoid(st, c + Vector3(0, 0.03, 0.01), Vector3(0.132, 0.09, 0.14), Color(0.66, 0.16, 0.12), Vector2.ZERO, 8, 4)
+			prism(st, c + Vector3(0.02, 0.02, 0.13), c + Vector3(0.07, -0.12, 0.19), Vector2(0.03, 0.012), Vector2(0.008, 0.004), 4, Color(0.6, 0.13, 0.1))
+		"sailor":
+			ellipsoid(st, c + Vector3(0, 0.05, 0.02), Vector3(0.14, 0.085, 0.145), ACCENT, Vector2.ZERO, 8, 4)
+			prism(st, c + Vector3(0, 0.09, 0.08), c + Vector3(0, -0.03, 0.22), Vector2(0.05, 0.05), Vector2(0.02, 0.02), 5, ACCENT)
+		"plumedhat":
+			lathe(st, c, [Vector2(0.24, 0.0), Vector2(0.23, 0.02), Vector2(0.13, 0.03), Vector2(0.11, 0.1), Vector2(0.0, 0.12)], 12, Color(0.2, 0.26, 0.14), Vector2.ZERO, 1.1)
+			plume(st, c + Vector3(0.09, 0.06, 0.0), Color(0.92, 0.9, 0.82))
 		_:
 			pass
 
@@ -334,6 +355,99 @@ static func plume(st: SurfaceTool, at: Vector3, col: Color) -> void:
 		ellipsoid(st, at + Vector3(0, 0.08 - k * k * 0.012, k * 0.075), Vector3(0.035, 0.085 - k * 0.008, 0.07), col, Vector2.ZERO, 6, 3)
 
 static var beardless := false
+
+# ---------------------------------------------------------------- weapons shared by the models
+## a blade from the right hand: `len` long, `wide` at the root
+static func blade(st: SurfaceTool, pose: bool, len: float, wide: float, hand := Vector3(0.31, 1.0, -0.22), hilt := STEEL) -> void:
+	var root := hand + Vector3(0, 0.02, -0.16)
+	box(st, hand + Vector3(0, 0, -0.08), Vector3(0.04, 0.04, 0.14), DARK, ARM)
+	box(st, root, Vector3(0.08 + wide * 4.0, 0.035, 0.035), hilt, ARM)
+	var tip := root + (Vector3(0.06, len * 0.98, -len * 0.18) if pose else Vector3(0, 0.03, -len))
+	prism(st, root, tip, Vector2(wide, 0.008), Vector2(wide * 0.25, 0.004), 4, STEEL.lightened(0.18), ARM)
+
+## a pole arm: upright at ease, levelled in the field. Returns where the head sits.
+static func pole(st: SurfaceTool, pose: bool, length: float, hand := Vector3(0.31, 1.0, -0.2), thick := 0.022) -> Array:
+	if pose:
+		var tip := Vector3(hand.x + 0.01, 0.1 + length, hand.z - 0.04)
+		prism(st, Vector3(hand.x + 0.01, 0.1, hand.z - 0.04), tip, Vector2(thick, thick), Vector2(thick * 0.85, thick * 0.85), 6, WOOD, ARM, false)
+		return [tip, Vector3.UP]
+	var a := hand + Vector3(0, -0.05, length * 0.3)
+	var b := hand + Vector3(0, 0.05, -length * 0.7)
+	prism(st, a, b, Vector2(thick, thick), Vector2(thick * 0.85, thick * 0.85), 6, WOOD, ARM, false)
+	return [b, Vector3(0, 0, -1)]
+
+static func spearhead(st: SurfaceTool, at: Array, long := 0.28, wide := 0.045) -> void:
+	var p: Vector3 = at[0]
+	var d: Vector3 = at[1]
+	prism(st, p, p + d * long, Vector2(wide, wide * 0.25), Vector2(0.002, 0.002), 4, STEEL.lightened(0.15), ARM)
+
+## a bow held in the left hand, from `low` to `high`, with the string and a quiver
+static func longbow(st: SurfaceTool, low: float, high: float, wood := WOOD) -> void:
+	prism(st, Vector3(-0.3, 1.02, -0.22), Vector3(-0.3, high, -0.1), Vector2(0.024, 0.024), Vector2(0.012, 0.012), 5, wood)
+	prism(st, Vector3(-0.3, 1.0, -0.22), Vector3(-0.3, low, -0.1), Vector2(0.024, 0.024), Vector2(0.012, 0.012), 5, wood)
+	prism(st, Vector3(-0.3, high, -0.1), Vector3(-0.3, low, -0.1), Vector2(0.004, 0.004), Vector2(0.004, 0.004), 3, Color(0.9, 0.88, 0.8))
+
+static func quiver(st: SurfaceTool) -> void:
+	prism(st, Vector3(0.14, 0.95, 0.2), Vector3(0.2, 1.5, 0.24), Vector2(0.07, 0.07), Vector2(0.08, 0.08), 6, LEATHER)
+	for k in 3:
+		box(st, Vector3(0.16 + k * 0.03, 1.56, 0.22 + k * 0.01), Vector3(0.02, 0.1, 0.04), Color(0.92, 0.9, 0.84))
+
+static func quiver_at(st: SurfaceTool, at: Vector3) -> void:
+	prism(st, at, at + Vector3(0.06, 0.45, 0.04), Vector2(0.06, 0.06), Vector2(0.07, 0.07), 6, LEATHER)
+	for k in 3:
+		box(st, at + Vector3(0.03 + k * 0.025, 0.5, 0.03), Vector3(0.018, 0.09, 0.035), Color(0.92, 0.9, 0.84))
+
+static func crossbow(st: SurfaceTool, y: float, heavy := false) -> void:
+	prism(st, Vector3(0.12, y, -0.05), Vector3(0.12, y + 0.02, -0.8), Vector2(0.036, 0.036), Vector2(0.03, 0.03), 5, WOOD.darkened(0.1 if heavy else 0.0), ARM)
+	var half := 0.4 if heavy else 0.34
+	prism(st, Vector3(0.12 - half, y + 0.02, -0.72), Vector3(0.12, y + 0.02, -0.78), Vector2(0.018, 0.018), Vector2(0.024, 0.024), 4, STEEL.darkened(0.25) if heavy else DARK, ARM)
+	prism(st, Vector3(0.12 + half, y + 0.02, -0.72), Vector3(0.12, y + 0.02, -0.78), Vector2(0.018, 0.018), Vector2(0.024, 0.024), 4, STEEL.darkened(0.25) if heavy else DARK, ARM)
+	box(st, Vector3(0.12, y - 0.04, -0.84), Vector3(0.1, 0.09, 0.025), STEEL, ARM)
+
+## an early gun: an iron barrel with bands on a wooden stock, and the match smoking
+static func handgun(st: SurfaceTool, pose: bool, long: float, bands := DARK) -> void:
+	var back := Vector3(0.16, 1.12, 0.12)
+	var mid := Vector3(0.16, 1.2, -0.3)
+	var muzzle := Vector3(0.16, 1.24, -0.3 - long)
+	if pose:
+		back = Vector3(0.3, 0.72, -0.2)
+		mid = Vector3(0.32, 1.12, -0.26)
+		muzzle = Vector3(0.36, 1.12 + long, -0.32)
+	prism(st, back, mid, Vector2(0.05, 0.07), Vector2(0.035, 0.04), 5, WOOD, ARM)
+	prism(st, mid, muzzle, Vector2(0.036, 0.036), Vector2(0.032, 0.032), 8, DARK.lightened(0.15), ARM)
+	for k in 3:
+		var q := mid.lerp(muzzle, 0.15 + 0.4 * k)
+		prism(st, q, q + (muzzle - mid).normalized() * 0.035, Vector2(0.045, 0.045), Vector2(0.045, 0.045), 8, bands, ARM)
+	ellipsoid(st, mid + Vector3(-0.05, 0.06, 0), Vector3(0.025, 0.025, 0.025), Color(1.0, 0.55, 0.2), ARM, 5, 3)
+	ellipsoid(st, Vector3(-0.2, 0.9, 0.14), Vector3(0.06, 0.09, 0.05), LEATHER.darkened(0.15), Vector2.ZERO, 6, 3)
+
+static func axe_head(st: SurfaceTool, at: Array, big := 1.0, col := STEEL) -> void:
+	var p: Vector3 = at[0]
+	var d: Vector3 = at[1]
+	var side := Vector3(1, 0, 0) if d.y > 0.5 else Vector3(0, 1, 0)
+	var back := p - d * 0.18
+	box(st, back + side * 0.13 * big, Vector3(0.22 * big, 0.28 * big, 0.025) if d.y > 0.5 else Vector3(0.025, 0.22 * big, 0.28 * big), col, ARM)
+	prism(st, back, back - side * 0.16 * big, Vector2(0.03, 0.03), Vector2(0.004, 0.004), 4, col, ARM)
+	spearhead(st, [p, d], 0.26 * big, 0.026)
+
+## puffed and slashed sleeves, the pride of the men with the great swords
+static func puffs(st: SurfaceTool) -> void:
+	for sx in [-0.3, 0.3]:
+		ellipsoid(st, Vector3(sx, 1.28, 0.0), Vector3(0.12, 0.13, 0.12), TEAM, Vector2.ZERO, 8, 4)
+		for k in 4:
+			var a := TAU * k / 4.0
+			box(st, Vector3(sx + cos(a) * 0.115, 1.28, sin(a) * 0.115), Vector3(0.03, 0.18, 0.03), ACCENT)
+
+## the right arm of a rider, raised to hold a weapon
+static func rider_arm(st: SurfaceTool, sleeve: Color, armour := MAIL) -> void:
+	var elbow := Vector3(0.32, 1.88, 0.04)
+	prism(st, Vector3(0.29, 2.13, 0.02), elbow, Vector2(0.06, 0.06), Vector2(0.055, 0.055), 6, armour, ARM)
+	prism(st, elbow, Vector3(0.32, 1.92, -0.2), Vector2(0.052, 0.052), Vector2(0.045, 0.045), 6, sleeve, ARM)
+	ellipsoid(st, Vector3(0.32, 1.92, -0.22), Vector3(0.045, 0.05, 0.05), SKIN, ARM, 6, 3)
+
+## a long cloak down the back
+static func cloak(st: SurfaceTool, col: Color, top := 1.42, bottom := 0.55) -> void:
+	prism(st, Vector3(0, top, 0.15), Vector3(0, bottom, 0.3), Vector2(0.28, 0.03), Vector2(0.37, 0.035), 8, col)
 
 ## `pose`: weapons held upright, as for a portrait (the field models level them at the enemy)
 static func soldier(kind: String, pose := false) -> ArrayMesh:
@@ -487,6 +601,196 @@ static func soldier(kind: String, pose := false) -> ArrayMesh:
 				box(st, Vector3(0.32, 1.92, -0.3), Vector3(0.2, 0.035, 0.035), GOLD, ARM)
 				prism(st, Vector3(0, 2.2, 0.16), Vector3(0, 1.45, 0.32), Vector2(0.26, 0.03), Vector2(0.34, 0.03), 6, Color(0.68, 0.1, 0.09))
 				ellipsoid(st, Vector3(0, 2.8, 0.05), Vector3(0.05, 0.14, 0.12), Color(0.85, 0.14, 0.1), Vector2.ZERO, 6, 3)
+		"javelin":
+			body(st, "cap", CLOTH, false, true, TEAM)
+			right_arm(st, Vector3(0.34, 1.62, -0.05), CLOTH)
+			var a := Vector3(0.34, 1.55, 0.75) if not pose else Vector3(0.34, 0.55, -0.1)
+			var b := Vector3(0.34, 1.75, -0.95) if not pose else Vector3(0.36, 2.35, -0.06)
+			prism(st, a, b, Vector2(0.016, 0.016), Vector2(0.014, 0.014), 5, WOOD.lightened(0.12), ARM, false)
+			spearhead(st, [b, (b - a).normalized()], 0.2, 0.03)
+			# two more javelins in the shield hand
+			for dx in [-0.05, 0.04]:
+				prism(st, Vector3(-0.3 + dx, 0.45, -0.18), Vector3(-0.3 + dx * 2.0, 2.0, -0.2), Vector2(0.013, 0.013), Vector2(0.012, 0.012), 4, WOOD.lightened(0.12))
+				spearhead(st, [Vector3(-0.3 + dx * 2.0, 2.0, -0.2), Vector3.UP], 0.14, 0.022)
+			rotella(st, Vector3(-0.38, 1.05, -0.14), 0.2)
+		"mace":
+			body(st, "kettle", MAIL, true)
+			prism(st, Vector3(0, 1.36, 0), Vector3(0, 1.47, 0), Vector2(0.2, 0.15), Vector2(0.1, 0.1), 8, STEEL.darkened(0.1))
+			right_arm(st, Vector3(0.32, 1.06, -0.22))
+			var head_at := Vector3(0.4, 1.78, -0.34) if pose else Vector3(0.32, 1.36, -0.66)
+			prism(st, Vector3(0.32, 0.98, -0.2), head_at, Vector2(0.026, 0.026), Vector2(0.026, 0.026), 6, WOOD.darkened(0.2), ARM, false)
+			ellipsoid(st, head_at, Vector3(0.09, 0.1, 0.09), STEEL.darkened(0.1), ARM, 8, 5)
+			for k in 6:
+				var ang := TAU * k / 6.0
+				box(st, head_at + Vector3(cos(ang) * 0.1, 0, sin(ang) * 0.1), Vector3(0.05, 0.13, 0.05), STEEL, ARM, Basis(Vector3.UP, -ang))
+			rotella(st, Vector3(-0.4, 1.1, -0.18), 0.25)
+		"marine":
+			body(st, "bandana", CLOTH, false, true, TEAM)
+			box(st, Vector3(0, 1.22, -0.168), Vector3(0.4, 0.06, 0.012), ACCENT)
+			box(st, Vector3(0, 1.1, -0.168), Vector3(0.4, 0.06, 0.012), ACCENT)
+			right_arm(st, Vector3(0.31, 1.0, -0.22), CLOTH)
+			# a short curved blade
+			var hand := Vector3(0.31, 1.0, -0.24)
+			box(st, hand + Vector3(0, 0, -0.12), Vector3(0.16, 0.035, 0.035), GOLD, ARM)
+			var m1 := hand + (Vector3(0.05, 0.45, -0.18) if pose else Vector3(0, 0.0, -0.5))
+			var m2 := m1 + (Vector3(0.12, 0.3, 0.0) if pose else Vector3(0, 0.18, -0.3))
+			prism(st, hand + Vector3(0, 0.02, -0.12), m1, Vector2(0.035, 0.008), Vector2(0.045, 0.008), 4, STEEL.lightened(0.18), ARM)
+			prism(st, m1, m2, Vector2(0.045, 0.008), Vector2(0.004, 0.003), 4, STEEL.lightened(0.18), ARM)
+			rotella(st, Vector3(-0.38, 1.08, -0.18), 0.24)
+		"longbow":
+			body(st, "sallet", MAIL, false, true, TEAM)
+			right_arm(st, Vector3(0.12, 1.32, -0.15))
+			longbow(st, 0.06, 2.42, WOOD.lightened(0.2))
+			quiver(st)
+			# arrows stuck in the ground, ready
+			for k in 3:
+				prism(st, Vector3(0.36 + k * 0.07, 0.0, -0.4), Vector3(0.38 + k * 0.08, 0.68, -0.4), Vector2(0.008, 0.008), Vector2(0.008, 0.008), 3, WOOD)
+				box(st, Vector3(0.38 + k * 0.08, 0.66, -0.4), Vector3(0.015, 0.12, 0.05), Color(0.92, 0.9, 0.84))
+		"handgun":
+			body(st, "kettle", CLOTH, true, true, TEAM)
+			right_arm(st, Vector3(0.2, 1.14, -0.28) if not pose else Vector3(0.32, 1.1, -0.24))
+			handgun(st, pose, 0.66)
+		"zweihander":
+			body(st, "barbute", MAIL, true)
+			puffs(st)
+			plume(st, Vector3(0.05, 1.96, 0.0), ACCENT)
+			right_arm(st, Vector3(0.16, 1.12, -0.3))
+			var h0 := Vector3(0.14, 1.12, -0.28)
+			var tip0 := Vector3(0.62, 2.62, 0.1) if pose else Vector3(-0.35, 2.1, -1.3)
+			var dir0 := (tip0 - h0).normalized()
+			prism(st, h0 - dir0 * 0.32, h0 + dir0 * 0.12, Vector2(0.024, 0.024), Vector2(0.024, 0.024), 5, LEATHER.darkened(0.2), ARM)
+			box(st, h0 + dir0 * 0.14, Vector3(0.36, 0.05, 0.05), STEEL.darkened(0.1), ARM)
+			prism(st, h0 + dir0 * 0.16, tip0, Vector2(0.055, 0.01), Vector2(0.014, 0.004), 4, STEEL.lightened(0.18), ARM)
+		"mxbow":
+			horse(st, Color(0.36, 0.24, 0.17), false)
+			rider(st, "sallet", TEAM, false)
+			rider_arm(st, TEAM)
+			crossbow(st, 1.92)
+			quiver_at(st, Vector3(0.28, 1.35, 0.4))
+		"stradiot":
+			horse(st, Color(0.55, 0.45, 0.34), false)
+			rider(st, "tallcap", Color(0.78, 0.72, 0.6), false)
+			prism(st, Vector3(0, 2.16, 0.18), Vector3(0, 1.4, 0.55), Vector2(0.26, 0.03), Vector2(0.4, 0.035), 8, TEAM)
+			rider_arm(st, TEAM, CLOTH)
+			if pose:
+				upright(st, 0.34, -0.22, 1.1, 3.6, 0.018)
+				prism(st, Vector3(0.34, 1.1, -0.22), Vector3(0.34, 0.86, -0.22), Vector2(0.02, 0.02), Vector2(0.002, 0.002), 4, STEEL, ARM)
+			else:
+				prism(st, Vector3(0.33, 1.9, 1.0), Vector3(0.33, 2.1, -1.9), Vector2(0.018, 0.018), Vector2(0.016, 0.016), 5, WOOD, ARM, false)
+				prism(st, Vector3(0.33, 2.1, -1.9), Vector3(0.33, 2.12, -2.12), Vector2(0.008, 0.04), Vector2(0.002, 0.002), 4, STEEL, ARM)
+			rotella(st, Vector3(-0.42, 1.9, -0.06), 0.24)
+		"silverguard":
+			body(st, "great", STEEL, true, true, TEAM)
+			plume(st, Vector3(0, 1.98, 0.0), Color(0.95, 0.95, 0.92))
+			cloak(st, Color(0.9, 0.89, 0.85))
+			right_arm(st, Vector3(0.31, 1.02, -0.2), STEEL, STEEL)
+			var at := pole(st, pose, 2.4 if pose else 2.6)
+			axe_head(st, at, 0.9, STEEL.lightened(0.15))
+			shield(st, Vector3(-0.44, 1.02, -0.16), 1.0, 0.56)
+		"brokenlance":
+			body(st, "armet", STEEL, true, false, STEEL)
+			box(st, Vector3(0, 1.1, -0.19), Vector3(0.26, 0.5, 0.015), TEAM)
+			plume(st, Vector3(0, 1.98, 0.02), Color(0.82, 0.14, 0.1))
+			for sx in [-0.28, 0.28]:
+				ellipsoid(st, Vector3(sx, 1.4, 0), Vector3(0.14, 0.11, 0.14), STEEL.lightened(0.08), Vector2.ZERO, 8, 4)
+			right_arm(st, Vector3(0.31, 1.04, -0.22), STEEL, STEEL)
+			var at := pole(st, pose, 2.0, Vector3(0.31, 1.04, -0.22), 0.028)
+			var top: Vector3 = at[0]
+			var d: Vector3 = at[1]
+			var sdir := Vector3(1, 0, 0) if pose else Vector3(0, 1, 0)
+			box(st, top - d * 0.14 + sdir * 0.1, Vector3(0.14, 0.16, 0.09) if pose else Vector3(0.09, 0.14, 0.16), STEEL.darkened(0.1), ARM)
+			prism(st, top - d * 0.14, top - d * 0.14 - sdir * 0.17, Vector2(0.034, 0.034), Vector2(0.003, 0.003), 4, STEEL, ARM)
+			spearhead(st, at, 0.24, 0.024)
+		"arsenal":
+			body(st, "morion", MAIL, true, true, TEAM)
+			right_arm(st, Vector3(0.14, 1.2, -0.3))
+			crossbow(st, 1.22, true)
+			rotella(st, Vector3(0.0, 1.16, 0.26), 0.26)
+			cloak(st, Color(0.12, 0.36, 0.34), 1.42, 0.8)
+		"thorns":
+			body(st, "armet", Color(0.28, 0.24, 0.3), true, true, TEAM)
+			cloak(st, Color(0.2, 0.13, 0.24))
+			for sx in [-0.28, 0.28]:
+				ellipsoid(st, Vector3(sx, 1.4, 0), Vector3(0.14, 0.1, 0.14), DARK.lightened(0.1), Vector2.ZERO, 8, 4)
+				for k in 3:
+					prism(st, Vector3(sx, 1.44, (k - 1) * 0.08), Vector3(sx * 1.55, 1.58, (k - 1) * 0.13), Vector2(0.025, 0.025), Vector2(0.002, 0.002), 4, STEEL)
+			right_arm(st, Vector3(0.2, 1.1, -0.28), DARK.lightened(0.2), TEAM)
+			var h1 := Vector3(0.18, 1.1, -0.26)
+			var end1 := Vector3(0.42, 2.3, -0.1) if pose else Vector3(-0.1, 1.9, -1.0)
+			prism(st, h1 - (end1 - h1).normalized() * 0.45, end1, Vector2(0.03, 0.03), Vector2(0.028, 0.028), 6, WOOD.darkened(0.25), ARM)
+			box(st, end1 + Vector3(0.14, -0.1, 0), Vector3(0.26, 0.36, 0.035), STEEL.darkened(0.05), ARM)
+			box(st, end1 + Vector3(0.27, -0.1, 0), Vector3(0.03, 0.44, 0.02), STEEL.lightened(0.15), ARM)
+			box(st, end1 + Vector3(-0.1, -0.08, 0), Vector3(0.12, 0.1, 0.03), STEEL.darkened(0.1), ARM)
+		"aurato":
+			body(st, "gilded", MAIL, true, true, TEAM)
+			plume(st, Vector3(0.02, 1.96, 0.0), Color(0.96, 0.94, 0.86))
+			prism(st, Vector3(0, 1.0, -0.02), Vector3(0, 1.38, -0.02), Vector2(0.22, 0.17), Vector2(0.235, 0.175), 8, GOLD.darkened(0.08))
+			right_arm(st, Vector3(0.2, 1.14, -0.28) if not pose else Vector3(0.32, 1.1, -0.24))
+			handgun(st, pose, 0.95, GOLD)
+			prism(st, Vector3(-0.28, 0.0, -0.26), Vector3(-0.3, 1.04, -0.22), Vector2(0.018, 0.018), Vector2(0.018, 0.018), 4, WOOD)
+			prism(st, Vector3(-0.3, 1.04, -0.22), Vector3(-0.38, 1.18, -0.22), Vector2(0.015, 0.015), Vector2(0.006, 0.006), 4, GOLD)
+			prism(st, Vector3(-0.3, 1.04, -0.22), Vector3(-0.22, 1.18, -0.22), Vector2(0.015, 0.015), Vector2(0.006, 0.006), 4, GOLD)
+		"ironpike":
+			body(st, "armet", Color(0.3, 0.32, 0.36), true, false, Color(0.26, 0.28, 0.32))
+			box(st, Vector3(0, 1.28, -0.19), Vector3(0.3, 0.07, 0.012), TEAM.darkened(0.0))
+			for sx in [-0.27, 0.27]:
+				ellipsoid(st, Vector3(sx, 1.4, 0), Vector3(0.13, 0.1, 0.13), Color(0.22, 0.23, 0.27), Vector2.ZERO, 8, 4)
+			right_arm(st, Vector3(0.26, 1.28, -0.22), Color(0.3, 0.32, 0.36), Color(0.26, 0.28, 0.32))
+			var at := pole(st, pose, 4.3, Vector3(0.26, 1.28, -0.22))
+			spearhead(st, at, 0.34, 0.035)
+			var q: Vector3 = at[0] - (at[1] as Vector3) * 0.32
+			if pose:
+				box(st, q + Vector3(0.18, 0, 0), Vector3(0.34, 0.2, 0.012), ACCENT, ARM)
+			else:
+				box(st, q + Vector3(0, -0.12, 0), Vector3(0.012, 0.2, 0.34), ACCENT, ARM)
+		"brenta":
+			horse(st, Color(0.18, 0.14, 0.12), false)
+			prism(st, Vector3(0, 1.12, 0.82), Vector3(0, 1.12, -0.74), Vector2(0.31, 0.32), Vector2(0.31, 0.32), 10, Color(0.38, 0.44, 0.16), Vector2.ZERO, false)
+			prism(st, Vector3(0, 0.86, 0.82), Vector3(0, 0.86, -0.74), Vector2(0.32, 0.05), Vector2(0.32, 0.05), 8, GOLD, Vector2.ZERO, false)
+			rider(st, "plumedhat", TEAM, true)
+			rider_arm(st, TEAM, STEEL)
+			crossbow(st, 1.92, true)
+			quiver_at(st, Vector3(0.3, 1.35, 0.4))
+		"forester":
+			body(st, "hood", Color(0.2, 0.3, 0.18), false, true, TEAM)
+			cloak(st, Color(0.17, 0.25, 0.15), 1.44, 0.5)
+			prism(st, Vector3(0, 1.32, 0.0), Vector3(0, 1.45, 0.01), Vector2(0.28, 0.2), Vector2(0.12, 0.11), 10, Color(0.42, 0.34, 0.26))
+			right_arm(st, Vector3(0.12, 1.32, -0.15), Color(0.28, 0.34, 0.2))
+			longbow(st, 0.12, 2.28, Color(0.3, 0.2, 0.13))
+			quiver(st)
+			prism(st, Vector3(-0.2, 0.98, -0.14), Vector3(-0.26, 0.55, -0.16), Vector2(0.02, 0.02), Vector2(0.02, 0.02), 4, WOOD)
+			box(st, Vector3(-0.31, 0.58, -0.16), Vector3(0.11, 0.13, 0.025), STEEL)
+		"reefman":
+			body(st, "sailor", CLOTH, false, true, TEAM)
+			for k in 3:
+				box(st, Vector3(0, 1.02 + k * 0.13, -0.168), Vector3(0.42, 0.045, 0.012), Color(0.92, 0.9, 0.85))
+			right_arm(st, Vector3(0.32, 1.2, -0.18), CLOTH)
+			var at := pole(st, pose, 2.1, Vector3(0.32, 1.2, -0.18))
+			var top: Vector3 = at[0]
+			var d: Vector3 = at[1]
+			var sdir := Vector3(1, 0, 0) if pose else Vector3(0, 1, 0)
+			prism(st, top - sdir * 0.12, top + sdir * 0.12, Vector2(0.018, 0.018), Vector2(0.018, 0.018), 4, STEEL.darkened(0.15), ARM)
+			for k in [-0.12, 0.0, 0.12]:
+				prism(st, top + sdir * k, top + sdir * k + d * 0.27, Vector2(0.018, 0.018), Vector2(0.003, 0.003), 4, STEEL.lightened(0.12), ARM)
+			# the net over the left shoulder
+			for k in 4:
+				prism(st, Vector3(-0.34, 1.42, -0.1 + k * 0.07), Vector3(-0.42 - k * 0.02, 0.72, -0.2 + k * 0.1), Vector2(0.01, 0.01), Vector2(0.01, 0.01), 3, Color(0.72, 0.66, 0.5))
+			for k in 4:
+				prism(st, Vector3(-0.36 - k * 0.018, 1.28 - k * 0.15, -0.14), Vector3(-0.36 - k * 0.018, 1.2 - k * 0.15, 0.16), Vector2(0.009, 0.009), Vector2(0.009, 0.009), 3, Color(0.72, 0.66, 0.5))
+		"bandit":
+			body(st, "bandana", LEATHER, false, false, Color(0.34, 0.28, 0.2))
+			box(st, Vector3(-0.08, 1.2, -0.165), Vector3(0.14, 0.18, 0.012), Color(0.46, 0.36, 0.24))
+			prism(st, Vector3(-0.2, 1.4, -0.1), Vector3(0.18, 1.0, -0.15), Vector2(0.03, 0.02), Vector2(0.03, 0.02), 4, LEATHER.darkened(0.3))
+			right_arm(st, Vector3(0.32, 1.04, -0.22), LEATHER, Color(0.34, 0.28, 0.2))
+			var end2 := Vector3(0.4, 1.72, -0.36) if pose else Vector3(0.32, 1.34, -0.72)
+			prism(st, Vector3(0.32, 0.96, -0.2), end2, Vector2(0.024, 0.024), Vector2(0.05, 0.05), 6, WOOD.darkened(0.1), ARM)
+			box(st, end2 + Vector3(0.09, -0.06, 0), Vector3(0.16, 0.16, 0.025), STEEL.darkened(0.35), ARM)
+		"brigand":
+			body(st, "hood", LEATHER, false, false, Color(0.36, 0.3, 0.2))
+			cloak(st, Color(0.3, 0.24, 0.17), 1.42, 0.7)
+			right_arm(st, Vector3(0.12, 1.3, -0.15), LEATHER, Color(0.36, 0.3, 0.2))
+			longbow(st, 0.5, 1.62, WOOD.darkened(0.15))
+			quiver(st)
 		"peasant":
 			body(st, "straw", CLOTH, false, false, Color(0.62, 0.56, 0.42))
 			right_arm(st, Vector3(0.28, 1.05, -0.16), CLOTH, Color(0.62, 0.56, 0.42))

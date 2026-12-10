@@ -26,7 +26,7 @@ func _ready() -> void:
 	banner.texture = Ornate.banner_tex(180.0)
 	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	banner.custom_minimum_size = Vector2(0, 104)
+	banner.custom_minimum_size = Vector2(0, 104 if OS.has_feature("mobile") else 70)
 	col.add_child(banner)
 	col.add_child(UI.label(L.t("Strategia e battaglie a plotoni"), 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var gap := Control.new()
@@ -42,12 +42,13 @@ func _ready() -> void:
 	else:
 		col.add_child(_big(UI.primary(L.t("Nuova campagna"), func(): Game.goto("newgame"), 0, 58), "banner"))
 	col.add_child(_big(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 0, 52), "swords"))
+	col.add_child(_big(UI.button(L.t("Addestramento"), _lessons, 0, 52), "book"))
 	col.add_child(_big(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 0, 52), "gear"))
 	if not OS.has_feature("mobile"):
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
 	if Game.old_save:
-		col.add_child(UI.wrap(L.t("Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
-	col.add_child(UI.label("v0.2  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		col.add_child(UI.wrap(L.t("Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
+	col.add_child(UI.label("v0.3  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# --- the small things, top right
 	var top := UI.hbox(8)
 	add_child(top)
@@ -55,17 +56,57 @@ func _ready() -> void:
 	top.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	top.offset_left = -14; top.offset_right = -14; top.offset_top = 12; top.offset_bottom = 12
 	top.add_child(UI.tab_button(L.t("Come si gioca"), _help, false, "", 0, 46, 13))
-	top.add_child(UI.tab_button(L.t("Lingua: %s") % Settings.lang.to_upper(), func():
-		Settings.lang = "en" if Settings.lang == "it" else "it"
-		Settings.save_cfg()
-		Game.goto("menu"), false, "", 0, 46, 13))
+	top.add_child(UI.tab_button(L.t("Lingua: %s") % Settings.lang.to_upper(), _languages, false, "", 0, 46, 13))
 	top.add_child(UI.tab_button(L.t("Crediti"), _credits, false, "", 0, 46, 13))
 	if not save.is_empty():
 		_save_card(save)
 	if Settings.crashed:
 		_crash_note()
 	Sfx.music("camp")
+	if Game.lesson_done:
+		Game.lesson_done = false
+		_lessons()
 	get_tree().create_timer(4.0).timeout.connect(Settings.renderer_ok)
+
+func _lessons() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(620, 0))
+	var v := UI.vbox(12)
+	p.add_child(v)
+	v.add_child(UI.title(L.t("Addestramento"), 28, UI.BRASS))
+	v.add_child(UI.wrap(L.t("Si impara facendo: ogni passo aspetta che tu l'abbia provato."), 17, UI.PARCH))
+	v.add_child(UI.entry("flag", L.t("La battaglia"), L.t("Visuale, ordini, cariche, il capitano in sella  ·  5 minuti"), func(): Lessons.start("battle"), true, 70))
+	v.add_child(UI.entry("swords", L.t("Il duello"), L.t("Guardia, parata, finta, calcio, schivata  ·  2 minuti"), func(): Lessons.start("duel"), true, 70))
+	v.add_child(UI.wrap(L.t("I primi passi sulla mappa si imparano con la prima campagna, o dal menu della mappa (Giro guidato)."), 15, UI.MUTED))
+	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))
+
+func _languages() -> void:
+	var box := Control.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(box)
+	box.add_child(UI.dim())
+	var p := UI.panel(Vector2(520, 0))
+	var v := UI.vbox(12)
+	p.add_child(v)
+	v.add_child(UI.title(L.t("Lingua"), 28, UI.BRASS))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	for code in L.NAMES:
+		var c: String = code
+		var b := UI.pill(L.NAMES[c], func():
+			Settings.lang = c
+			Settings.save_cfg()
+			Game.goto("menu"), Settings.lang == c, 250, 56)
+		g.add_child(b)
+	v.add_child(g)
+	v.add_child(UI.button(L.t("Chiudi"), func(): box.queue_free()))
+	box.add_child(UI.center(p))
 
 func _big(b: Button, glyph: String) -> Button:
 	UI.fonts()
@@ -77,7 +118,8 @@ func _big(b: Button, glyph: String) -> Button:
 ## the realm behind the menu: a walled town in the evening light, your company camped before it
 func _backdrop() -> void:
 	var v := Vista.new()
-	v.setup({"kind": "town", "seed": 20 + randi() % 5, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true,
+	var last := Game.save_summary()
+	v.setup({"kind": "town", "seed": 20 + randi() % 5, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true, "look": last.get("look", Aspetto.standard()),
 		"hour": [16.6, 17.2, 17.8][randi() % 3], "weather": "Sereno", "panel": SIDE / maxf(1.0, get_viewport_rect().size.x)})
 	add_child(v)
 
@@ -88,7 +130,7 @@ func _save_card(save: Dictionary) -> void:
 	var row := UI.hbox(10)
 	p.add_child(row)
 	var face := TextureRect.new()
-	face.texture = Portraits.bust("captain", str(save["name"]), false, 96)
+	face.texture = Portraits.captain(save["look"], 96)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.custom_minimum_size = Vector2(52, 52)
 	row.add_child(face)
@@ -138,11 +180,12 @@ func _credits() -> void:
 const HELP := [
 	["La battaglia", "Tocca un plotone (o il suo stendardo) per sceglierlo. Tocca il campo per farlo marciare. Trascina il dito con un plotone scelto per disegnare la linea: la lunghezza è il fronte, il verso è avanti. Tocca un nemico per attaccarlo. Due dita: sposta, avvicina e ruota la visuale."],
 	["Ordini e capitano", "La barra degli ordini a sinistra ha quattro famiglie: Muovi (carica, avanza, ripiega, tieni, seguimi, corsa, ritirata), Fronte (verso il nemico, gira), Schiera (linea, serrata, sparsa, cerchio, quadrato, cuneo, colonna) e Tiro (a volontà o a comando). Si può anche affidare un reparto all'intelligenza del campo. Il medaglione a destra ti mette in sella al capitano: joystick, carica e grido. La mappa in alto a destra mostra tutto il campo: toccala per spostare la vista."],
-	["Le formazioni", "Serrata: più difesa, più lenta, soffre i tiri. Sparsa: i tiri fanno poco. Cerchio e quadrato: niente fianchi scoperti, il quadrato ferma i cavalli. Cuneo: cariche più forti. Colonna: marcia svelta, poca difesa."],
+	["Le formazioni", "Serrata: più difesa, più lenta, soffre i tiri. Sparsa: i tiri fanno poco. Cerchio e quadrato: niente fianchi scoperti, il quadrato ferma i cavalli. Cuneo: urto più forte, ma poche lance davanti. Colonna: marcia svelta, poca difesa."],
 	["Come si vince", "Prendi il fianco e le spalle, tieni le alture, non stancare gli uomini prima dello scontro, usa i cavalli contro tiratori e reparti già impegnati. Le picche fermano le cariche. Un plotone che perde troppi uomini fugge, e la paura si propaga."],
+	["Il duello", "Nei tornei, negli allenamenti in arena e quando un cavaliere ti sbarra la strada combatti di persona. Il pollice sinistro tiene la guardia sul lato da cui arriva il colpo (alzata all'ultimo istante è una parata e l'altro resta scoperto), il destro colpisce: un tocco è un fendente, tenendo è un colpo pesante, scivolando su un altro lato è una finta. Il calcio apre chi si copre, la schivata salva dai colpi pesanti, tutto costa fiato. Ogni campione ha il suo stile; contano la tua arma, lo scudo, l'armatura e l'abilità."],
 	["La campagna", "Tocca la mappa per marciare: il tempo scorre mentre la compagnia si muove. Ogni giorno paghi gli uomini e consumi viveri. Firma condotte con i regni, entra nelle città per arruolare, commerciare e armarti, visita villaggi, monasteri, locande e rovine."],
-	["Il libro del capitano", "In basso sulla mappa: Personaggio (sei attributi, diciotto abilità che crescono facendo, focus e talenti a scelta), Inventario (dieci slot di equipaggiamento, salmerie, armaiolo e fucina), Truppe (promozioni, morale, prigionieri), Missioni (incarichi e diario), Clan (rango, compagni con ruoli, feudi, conti), Regno (diplomazia, leggi da votare, eserciti radunati con l'influenza), Enciclopedia."],
-	["Città e assedi", "Entrando in città si apre il menu: reclute, mercato, armaiolo, taverna (mercenari, compagni, voci, riscatti), palazzo (condotte, incarichi, giuramento di fedeltà, governo del feudo), arena, botteghe. Davanti a mura nemiche si monta il campo: ariete, torri, trabucco, o la fame."],
+	["Il libro del capitano", "In basso sulla mappa: Personaggio (sei attributi, diciotto abilità che crescono facendo, talenti a scelta), Inventario (equipaggiamento, salmerie, armaiolo e fucina), Truppe (promozioni, morale, prigionieri), Missioni (ambizioni, incarichi e diario), Mercante (le rotte che rendono, i prezzi, le commesse, il banco), Clan (rango, compagni con ruoli, feudi, conti), Regno (diplomazia, leggi da votare, eserciti radunati con l'influenza) ed Enciclopedia."],
+	["Città e assedi", "Entrando in città il menu ha due schede. La città: notabili, bacheca, palazzo (condotte, giuramento di fedeltà, governo del feudo), taverna (mercenari, compagni, voci, riscatti), signori e arena. Gli affari: mercato, armaiolo, botteghe, gilda, banco, porto e fondaco. Davanti a mura nemiche si pianta il campo: gli ingegneri costruiscono scale, ariete, torri, balliste, catapulte e trabucchi con legname e ferro; le macchine battono il tratto che scegli, in città finiscono le scorte, la guarnigione tenta sortite e può arrivare un esercito di soccorso. Si può offrire la resa o dare l'assalto, e le tue città assediate si difendono dalle mura."],
 ]
 
 func _help() -> void:

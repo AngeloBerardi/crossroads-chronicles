@@ -42,8 +42,9 @@ func _draw() -> void:
 	var team := DB.faction_color(sim.factions[r.side])
 	draw_rect(Rect2(6, 6, size.x - 12, 6), team)
 	_glyph(Glyph.for_unit(r.type), Rect2(20, 16, 46, 46))
-	var men := int(round(r.alive * r.ratio))
-	draw_string(f, Vector2(0, 80), str(men), HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, UI.PARCH)
+	# machines are counted by how much of them is still standing, men by heads
+	var men := "%d%%" % int(round(100.0 * clampf(r.mhp / maxf(1.0, r.mmax), 0.0, 1.0))) if r.machine != "" else str(int(round(r.alive * r.ratio)))
+	draw_string(f, Vector2(0, 80), men, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, UI.PARCH)
 	# morale
 	var m := clampf(r.morale / maxf(1.0, float(r.u["morale"]) + r.xp * 4), 0.0, 1.0)
 	var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)
@@ -52,6 +53,8 @@ func _draw() -> void:
 	if r.kind() == "archer":
 		var a := float(r.ammo) / maxf(1.0, float(r.u["ammo"]))
 		draw_rect(Rect2(8, size.y - 8, (size.x - 16) * a, 3), UI.PARCH)
+	if r.power != "" and r.can_use() and sim.phase == "battle" and DB.ABILITIES.has(r.power):
+		Glyph.paint(self, DB.ABILITIES[r.power]["icon"], Vector2(6, 15), 17.0, UI.BRASS)
 	if r.order == "attack":
 		_glyph("charge", Rect2(size.x - 26, 14, 18, 18))
 	elif r.order == "hold" and r.mstate != Regiment.M.ROUTING:

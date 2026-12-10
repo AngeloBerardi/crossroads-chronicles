@@ -391,7 +391,7 @@ static func bridges(list: Array, ground: Callable) -> Array:
 	return st.commit_to_arrays()
 
 ## a company on the march: a leader on horseback with his banner and men on foot behind him
-static func party(kind: String, col: Color) -> ArrayMesh:
+static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var layout: Array = []
@@ -408,9 +408,12 @@ static func party(kind: String, col: Color) -> ArrayMesh:
 			layout = [["sword", Vector3(0, 0, -0.5)], ["archer", Vector3(-0.9, 0, 0.5)], ["sword", Vector3(0.9, 0, 0.6)], ["militia", Vector3(0, 0, 1.4)]]
 	for f in layout:
 		var mesh: ArrayMesh = MeshKit.cart() if f[0] == "cart" else MeshKit.soldier(f[0])
+		if f[0] == "captain" and not look.is_empty():
+			mesh = HeroFigure.rider(look, false)
 		st.append_from(mesh, 0, Transform3D(Basis.IDENTITY, f[1]))
 	if kind != "caravan":
-		st.append_from(MeshKit.flag(), 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
+		var banner: ArrayMesh = MeshKit.flag() if look.is_empty() else HeroFigure.flag(look)
+		st.append_from(banner, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
 	return MeshKit.tint(st.commit(), col)
 
 # ---------------------------------------------------------------- fields (same layout as land.gdshader)

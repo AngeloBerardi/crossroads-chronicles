@@ -5,7 +5,7 @@ extends RefCounted
 
 const SIZE := 1440.0
 const NG := 361               # height grid (one point every 4 units)
-const VERSION := 3            # v3: small companies of men by type, the tree, the talents
+const VERSION := 4            # v4: a new shape of the world, sieges with engines, the new troops
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -28,6 +28,8 @@ var rivers: Array = []        # PackedVector2Array per river (from the seed, not
 var roads: Array = []         # {a, b, pts, kind} (rebuilt from the seed, not saved: see Strade)
 var bridges: Array = []
 var road_grid := PackedByteArray()
+var land := PackedByteArray()  # 1 on the walkable mainland (Mappa, not saved)
+var nav: AStarGrid2D            # the marching grid (not saved)
 # trade and the wider world (Commercio, Eventi)
 var ledger := {}              # town id -> {d: day seen, p: {good: price}}
 var orders: Array = []        # guild commissions: {id, town, good, qty, to, until, reward, taken}
@@ -41,6 +43,16 @@ var food := 60
 var weather := "Sereno"
 var equip := {}
 var cargo := {}
+var mules := 0                 # beasts of burden (Commercio)
+var wagons := 0
+var paid := {}                 # good -> what a load on the carts cost on average
+# goals and fortune (Ambizioni, Sorte)
+var deeds := {}                # what the captain has done, counted
+var ambitions := {}            # path -> steps reached
+var follow := "passi"          # the path shown on the map
+var victory := ""              # a road just walked to its end, waiting to be told
+var wound := 0                 # days before the captain is whole again
+var captive := {}              # {by, f, ransom, tries} while a prisoner
 var companions: Array = []
 var allies: Array = []
 var maps := 0
@@ -78,7 +90,8 @@ var clans: Array = []          # index = id; 0 is the player's
 var lord_prisoners: Array = [] # hero ids you hold
 var notables: Array = []       # the people who matter in towns and villages
 var decisions: Array = []      # votes open in your realm
-var siege_camp := {}          # {town, ariete, torre, trabucco, days}
+var siege_camp := {}          # your camp: {town, days, eng, queue, wall, aim, hunger, asked} (see Assedi)
+var alarm := -1               # a town of yours just came under siege (the map shows it)
 var moved_today := false
 var last_loot: Array = []      # items picked up in the last battle
 var diff := 1                 # 0 Recluta, 1 Condottiero, 2 Leggenda
@@ -91,18 +104,23 @@ func new_game(p_seed: int, opts := {}) -> void:
 	diff = int(opts.get("diff", 1))
 	hero["name"] = str(opts.get("name", "Il Capitano"))
 	hero["origin"] = str(opts.get("origin", "mercenario"))
+	hero["look"] = Aspetto.fix(opts.get("look", Aspetto.standard()))
 	_terrain()
 	_towns()
 	for f in _realms():
 		rep[f] = 0
-	# some wars to begin with
+	# some wars to begin with: four of them, and nobody on two fronts if it can be helped
 	var fs := _realms()
-	for k in 4:
+	var made := 0
+	for k in 80:
+		if made >= 4:
+			break
 		var a: String = fs[rng.randi_range(0, fs.size() - 1)]
 		var b: String = fs[rng.randi_range(0, fs.size() - 1)]
-		if a != b and neighbours(a, b):
+		if a != b and neighbours(a, b) and not wars.get(_wk(a, b), false) and wars_of(a) < (1 if k < 40 else 2) and wars_of(b) < (1 if k < 40 else 2):
 			wars[_wk(a, b)] = true
 			war_since[_wk(a, b)] = 1
+			made += 1
 	# your company starts near a random town
 	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
 	# a handful of men behind a banner: everything else has to be earned
@@ -122,7 +140,6 @@ func new_game(p_seed: int, opts := {}) -> void:
 			var ls := parties.filter(func(p): return p["kind"] == "lord" and p["f"] == cf and not p.get("king", false))
 			if not ls.is_empty():
 				cs["owner"] = ls[rng.randi_range(0, ls.size() - 1)]["name"]
-	_rivers()
 	for k in 16:
 		_spawn_bandits()
 	Cronache.init(self)
@@ -141,7 +158,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 		"mercante":
 			gold += 400
 			food += 40
-			cargo["vino"] = 10
+			mules = 3
+			cargo["vino"] = 16
 		"nobile":
 			gear["cavallo"] = "corsiero"
 			gear["corpo"] = "cotta"
@@ -192,31 +210,12 @@ func me() -> Dictionary:
 	return parties[0]
 
 # ---------------------------------------------------------------- map
+## heights, then the rivers that carve them, then every sizeable piece of land joined up
 func _terrain() -> void:
-	var n := FastNoiseLite.new()
-	n.seed = seed
-	n.frequency = 0.0055
-	n.fractal_octaves = 5
-	var ridge := FastNoiseLite.new()
-	ridge.seed = seed + 17
-	ridge.frequency = 0.0065
-	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	ridge.fractal_octaves = 3
-	var coast := FastNoiseLite.new()
-	coast.seed = seed + 31
-	coast.frequency = 0.004
-	heights.resize(NG * NG)
-	for j in NG:
-		for i in NG:
-			var x := i * SIZE / (NG - 1)
-			var y := j * SIZE / (NG - 1)
-			var dx := (x - SIZE * 0.5) / (SIZE * 0.5)
-			var dy := (y - SIZE * 0.5) / (SIZE * 0.5)
-			var edge := sqrt(dx * dx + dy * dy) + coast.get_noise_2d(x, y) * 0.35
-			var base := n.get_noise_2d(x, y) * 0.75 + 0.36 - edge * edge * 0.8
-			var r := ridge.get_noise_2d(x, y)
-			var mount := maxf(0.0, r - 0.4) * 0.75 * clampf((base - 0.08) * 5.0, 0.0, 1.0)
-			heights[j * NG + i] = base + mount
+	heights = Mappa.heights(seed)
+	_rivers()
+	heights = Mappa.connect_land(heights)
+	Mappa.build_nav(self)
 
 ## rivers run downhill from the high ground to the sea (drawn on the map; fords everywhere)
 func _rivers() -> void:
@@ -299,7 +298,7 @@ func _towns() -> void:
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
 		var h := height(x, y)
-		if h < 0.05 or h > 0.4:
+		if h < 0.05 or h > 0.4 or not Mappa.reachable(self, x, y):
 			continue
 		var ok := true
 		for t in towns:
@@ -315,7 +314,7 @@ func _towns() -> void:
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
 		var h := height(x, y)
-		if h < 0.12 or h > 0.5:
+		if h < 0.12 or h > 0.5 or not Mappa.reachable(self, x, y):
 			continue
 		var ok := true
 		for t in towns:
@@ -342,11 +341,16 @@ func _towns() -> void:
 		caps.append(best)
 	for k in caps.size():
 		caps[k]["capital"] = fs[k]
+	# every settlement to the capital nearest by road, so that realms hold together
+	Strade.build(self)
+	var reach: Array = []
+	for cp in caps:
+		reach.append(Strade.distances(self, int(cp["id"])))
 	for t in towns:
 		var bi := 0
-		var bd := 1e9
+		var bd := INF
 		for k in caps.size():
-			var d := Vector2(t["x"], t["y"]).distance_to(Vector2(caps[k]["x"], caps[k]["y"]))
+			var d: float = reach[k].get(int(t["id"]), INF)
 			if d < bd:
 				bd = d
 				bi = k
@@ -360,14 +364,11 @@ func _spawn_king(f: String) -> void:
 			cap = t
 	if cap.is_empty():
 		return
-	var cul: String = DB.FACTIONS[f]["culture"]
-	var pool: Array = DB.CULTURES[cul]
-	var regs: Array = []
-	for k in 9:
-		var u: String = pool[(k * 3 + 1) % pool.size()]
-		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * 1.3), "xp": 3})
+	var doctrine := Schiere.doctrine_for(DB.KINGS[f])
+	var regs := Schiere.host(f, doctrine, 8, rng, 1.3, 3, 3, 2)
 	var p := _land_near(cap["x"], cap["y"], 8.0)
 	var king := _party("lord", f, DB.KINGS[f], p.x, p.y, regs, true, 3)
+	king["doctrine"] = doctrine
 	king["king"] = true
 	king["goal"] = "patrol"
 
@@ -378,6 +379,10 @@ func _refill(t: Dictionary) -> void:
 	for u in DB.RECRUITS[cul]["castle" if castle else "town"]:
 		if rng.randf() < (0.55 if castle else 0.85):
 			pool[u] = int(pool.get(u, 0)) + int(DB.UNITS[u]["men"] * rng.randf_range(0.4, 0.8) * (0.6 if castle else 1.0)) + 1
+	# a capital also has the soldiers of glory of its old realm
+	var g := Schiere.glory_of(t)
+	if g != "":
+		pool[g] = rng.randi_range(3, int(DB.UNITS[g]["men"]))
 	t["pool"] = pool
 
 # ---------------------------------------------------------------- parties
@@ -391,25 +396,23 @@ func _party(kind: String, f: String, name: String, x: float, y: float, regs: Arr
 func _land_near(x: float, y: float, r: float) -> Vector2:
 	for k in 40:
 		var p := Vector2(x + rng.randf_range(-r, r), y + rng.randf_range(-r, r))
-		if passable(p.x, p.y):
+		if Mappa.reachable(self, p.x, p.y):
 			return p
-	return Vector2(x, y)
+	return Mappa.snap(self, Vector2(x, y))
 
 func _spawn_lord(f: String) -> void:
 	var mine := towns.filter(func(t): return t["f"] == f)
 	if mine.is_empty():
 		return
 	var t: Dictionary = mine[rng.randi_range(0, mine.size() - 1)]
-	var cul: String = DB.FACTIONS[f]["culture"]
-	var pool: Array = DB.CULTURES[cul]
-	var regs: Array = []
+	var name: String = DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)]
+	var doctrine := Schiere.doctrine_for(name)
 	var nr := int(rng.randi_range(3, 5) * float(DIFF_FX[diff]["lords"])) + mini(5, day() / 20)
-	for k in nr:
-		var u: String = pool[rng.randi_range(0, pool.size() - 1)]
-		regs.append({"type": u, "men": int(DB.UNITS[u]["men"] * rng.randf_range(0.7, 1.3)), "xp": rng.randi_range(0, 2)})
-	var p := _land_near(t["x"], t["y"], 8.0)
 	var rank := clampi(rng.randi_range(1, 3) + int(DIFF_FX[diff]["ai"]) + (1 if day() > 60 and rng.randf() < 0.4 else 0), 0, 3)
-	var lord := _party("lord", f, DB.LORD_NAMES[rng.randi_range(0, DB.LORD_NAMES.size() - 1)], p.x, p.y, regs, true, rank)
+	var regs := Schiere.host(f, doctrine, nr, rng, 1.0, 0, 2, 1 if rng.randf() < 0.12 * rank else 0)
+	var p := _land_near(t["x"], t["y"], 8.0)
+	var lord := _party("lord", f, name, p.x, p.y, regs, true, rank)
+	lord["doctrine"] = doctrine
 	lord["goal"] = "patrol"
 	if not clans.is_empty():
 		var h := Nobili.free_lord(self, f)
@@ -422,7 +425,7 @@ func _spawn_bandits() -> void:
 	for k in 30:
 		var x := rng.randf_range(20, SIZE - 20)
 		var y := rng.randf_range(20, SIZE - 20)
-		if not passable(x, y):
+		if not Mappa.reachable(self, x, y):
 			continue
 		var far := true
 		for t in towns:
@@ -438,6 +441,67 @@ func _spawn_bandits() -> void:
 		var b := _party("bandit", "bandits", "Briganti", x, y, regs, false, 0)
 		b["goal"] = "roam"
 		return
+
+## who else roams the roads, between a handful of cut-throats and a lord's host
+const BANDS := {
+	"disertori": {"day": 3, "most": 4, "rank": 1, "captain": false},
+	"predoni": {"day": 6, "most": 3, "rank": 1, "captain": false},
+	"ventura": {"day": 10, "most": 3, "rank": 2, "captain": true},
+}
+const FREE_COMPANIES := ["Compagnia del Corvo", "Compagnia della Rosa Nera", "Compagnia del Cinghiale", "Compagnia dei Senza Terra",
+	"Compagnia della Luna", "Compagnia del Cane Rosso", "Compagnia dei Fratelli del Passo"]
+
+func _spawn_band(kind: String) -> Dictionary:
+	var m := me()
+	for k in 40:
+		var x := rng.randf_range(20, SIZE - 20)
+		var y := rng.randf_range(20, SIZE - 20)
+		if not Mappa.reachable(self, x, y) or Vector2(x, y).distance_to(Vector2(m["x"], m["y"])) < 70.0:
+			continue
+		var near := false
+		for t in towns:
+			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 25.0:
+				near = true
+		if near:
+			continue
+		# they grow as the months pass
+		var g := 1.0 + minf(0.8, day() / 150.0)
+		var regs: Array = []
+		var name := ""
+		match kind:
+			"disertori":
+				name = "Disertori"
+				regs = [{"type": "militia", "men": int(rng.randi_range(10, 18) * g), "xp": 1}, {"type": "spears", "men": int(rng.randi_range(6, 12) * g), "xp": 1},
+					{"type": "archers", "men": int(rng.randi_range(5, 10) * g), "xp": 1}]
+			"predoni":
+				name = "Predoni a cavallo"
+				regs = [{"type": "lightcav", "men": int(rng.randi_range(8, 14) * g), "xp": 1}, {"type": "stradiots", "men": int(rng.randi_range(3, 8) * g), "xp": 1},
+					{"type": "javelin", "men": int(rng.randi_range(8, 14) * g), "xp": 0}]
+			"ventura":
+				var taken := parties.map(func(p): return p["name"])
+				var free_names := FREE_COMPANIES.filter(func(n): return not taken.has(n))
+				if free_names.is_empty():
+					return {}
+				name = free_names[rng.randi_range(0, free_names.size() - 1)]
+				regs = [{"type": "swords", "men": int(rng.randi_range(12, 22) * g), "xp": 2}, {"type": "spears", "men": int(rng.randi_range(12, 20) * g), "xp": 2},
+					{"type": "xbows", "men": int(rng.randi_range(10, 16) * g), "xp": 1}, {"type": "lightcav", "men": int(rng.randi_range(5, 10) * g), "xp": 2}]
+				if day() > 40:
+					regs.append({"type": "halberds", "men": int(rng.randi_range(8, 14) * g), "xp": 2})
+		var b := _party("bandit", "bandits", name, x, y, regs, BANDS[kind]["captain"], int(BANDS[kind]["rank"]))
+		b["goal"] = "roam"
+		b["band"] = kind
+		b["bounty"] = 40 + men(b) * (6 if kind == "ventura" else 4)
+		return b
+	return {}
+
+func _bands_day() -> void:
+	for kind in BANDS:
+		var d: Dictionary = BANDS[kind]
+		if day() < int(d["day"]):
+			continue
+		var n := parties.filter(func(p): return p.get("band", "") == kind and not p.get("gone", false)).size()
+		if n < int(d["most"]) and rng.randf() < 0.35:
+			_spawn_band(kind)
 
 func men(p: Dictionary) -> int:
 	var m := 0
@@ -456,7 +520,14 @@ func speed(p: Dictionary) -> float:
 	# roads are quick, woods and mountains slow (the world is large: roads matter)
 	s *= Strade.speed_at(self, float(p["x"]), float(p["y"]))
 	if p["kind"] == "player":
-		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self)
+		s *= 1.05 * Cronache.speed_mult(self) * (1.0 + 0.03 * Eroe.old_level(self, "cavalcare")) * (1.0 + Eroe.fx(self, "speed")) * Armeria.load_mult(self) * (1.0 - minf(0.24, wagons * 0.03))
+		s *= 1.0 + minf(0.06, Eroe.sk(self, "atletica") / 3000.0)
+		if wound > 0:
+			s *= Sorte.HURT_PACE
+		# a good scout finds the way through woods and hills
+		var rough := Strade.speed_at(self, float(p["x"]), float(p["y"]))
+		if rough < 1.0:
+			s *= 1.0 + (1.0 / rough - 1.0) * minf(0.6, Eroe.sk(self, "esplorare") / 350.0)
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
 	return s
@@ -473,6 +544,7 @@ func advance(dh: float) -> bool:
 		_move(p, dh)
 	_ai_clashes()
 	Mondo.arrivals(self)
+	Assedi.check_camp(self)
 	var mm := me()
 	if Vector2(mm["x"], mm["y"]).distance_to(Vector2(mm["tx"], mm["ty"])) > 1.0 and rng.randf() < dh * 0.012:
 		event = Cronache.roll_event(self)
@@ -495,42 +567,56 @@ func advance(dh: float) -> bool:
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	return false
 
-## the next point to march to: on long journeys the parties keep to the roads (Strade.route);
-## the player only when travelling to a town (the "road" flag set by the map)
+## the next point to march to: straight when the way is open, otherwise round seas and peaks
+## along the marching grid, which prefers the roads
 func _way(p: Dictionary) -> Vector2:
 	var tgt := Vector2(p["tx"], p["ty"])
 	var pos := Vector2(p["x"], p["y"])
-	if p["kind"] == "player" and not p.get("road", false):
-		return tgt
-	if pos.distance_to(tgt) < 45.0 or roads.is_empty():
+	var d := pos.distance_to(tgt)
+	var by_road: bool = p["kind"] != "player" or p.get("road", false)
+	if d < 1.0 or (Mappa.clear_line(self, pos, tgt) and (not by_road or d < 60.0)):
 		p.erase("way")
+		p.erase("way_to")
 		return tgt
-	var key := "%d_%d" % [int(tgt.x), int(tgt.y)]
-	if str(p.get("way_to", "")) != key:
-		p["way_to"] = key
-		p["way"] = _road_way(pos, tgt)
 	var way: Array = p.get("way", [])
-	while not way.is_empty() and pos.distance_to(Vector2(float(way[0][0]), float(way[0][1]))) < 3.5:
+	var old: Array = p.get("way_to", [])
+	if way.is_empty() or old.is_empty() or tgt.distance_to(Vector2(old[0], old[1])) > 6.0:
+		way = Mappa.path(self, pos, tgt)
+		p["way"] = way
+		p["way_to"] = [tgt.x, tgt.y]
+	while not way.is_empty() and pos.distance_to(Vector2(float(way[0][0]), float(way[0][1]))) < 1.5:
 		way.pop_front()
 	if way.is_empty():
 		return tgt
 	return Vector2(float(way[0][0]), float(way[0][1]))
 
-var route_cache := {}         # "a-b" -> polyline (not saved)
-
-func _road_way(from: Vector2, to: Vector2) -> Array:
-	var a := _nearest_town_id(from, 140.0)
-	var b := _nearest_town_id(to, 140.0)
-	if a < 0 or b < 0 or a == b:
-		return []
-	var key := "%d-%d" % [a, b]
-	if not route_cache.has(key):
-		route_cache[key] = Strade.route(self, a, b)
-	var poly: PackedVector2Array = route_cache[key]
-	var out: Array = []
-	for k in range(0, poly.size(), 3):
-		out.append([poly[k].x, poly[k].y])
-	return out
+func _move(p: Dictionary, dh: float) -> void:
+	var left := speed(p) * dh
+	# several waypoints can be passed in one step (long waits move in hours)
+	for hop in 6:
+		var pos := Vector2(p["x"], p["y"])
+		var tgt := _way(p)
+		var d := pos.distance_to(tgt)
+		if d < 0.5 or left <= 0.05:
+			return
+		if p["kind"] == "player":
+			moved_today = true
+		var stp := minf(d, left)
+		var dir := (tgt - pos) / d
+		var done := false
+		for a in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]:
+			var nd := dir.rotated(a)
+			var np := pos + nd * stp
+			if passable(np.x, np.y):
+				p["x"] = np.x
+				p["y"] = np.y
+				done = true
+				break
+		if not done:
+			# wedged against a shore: find the way afresh next time
+			p.erase("way")
+			return
+		left -= stp
 
 func _nearest_town_id(p: Vector2, rad: float) -> int:
 	var best := -1
@@ -541,24 +627,6 @@ func _nearest_town_id(p: Vector2, rad: float) -> int:
 			bd = d
 			best = int(t["id"])
 	return best
-
-func _move(p: Dictionary, dh: float) -> void:
-	var pos := Vector2(p["x"], p["y"])
-	var tgt := _way(p)
-	var d := pos.distance_to(tgt)
-	if d < 0.5:
-		return
-	if p["kind"] == "player":
-		moved_today = true
-	var stp := minf(d, speed(p) * dh)
-	var dir := (tgt - pos) / d
-	for a in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]:
-		var nd := dir.rotated(a)
-		var np := pos + nd * stp
-		if passable(np.x, np.y):
-			p["x"] = np.x
-			p["y"] = np.y
-			return
 
 func _think(p: Dictionary) -> void:
 	if p["kind"] == "player":
@@ -590,6 +658,18 @@ func _think(p: Dictionary) -> void:
 		p["tx"] = float(dest["x"]) + 3.0
 		p["ty"] = float(dest["y"]) + 3.0
 		return
+	if p["goal"] == "siege":
+		var tt: Dictionary = towns[int(p["goal_id"])]
+		if at_war(p["f"], tt["f"]) and pos.distance_to(Vector2(tt["x"], tt["y"])) < 9.0:
+			p["tx"] = p["x"]
+			p["ty"] = p["y"]
+			return
+	elif p["goal"] == "relieve":
+		if int(siege_camp.get("town", -1)) == int(p["goal_id"]):
+			p["tx"] = me()["x"]
+			p["ty"] = me()["y"]
+			return
+		p["goal"] = "patrol"
 	# chase or flee nearby enemies
 	var best: Dictionary = {}
 	var bd := 45.0
@@ -683,6 +763,8 @@ func _new_day() -> void:
 	for r in m["regs"]:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]) * (1.0 - Eroe.fx(self, "wage")))
+	gold -= Commercio.transport_keep(self)
+	Sorte.new_day(self)
 	Truppe.day(self)
 	Cronache.new_day(self)
 	Mondo.new_day(self)
@@ -710,23 +792,8 @@ func _new_day() -> void:
 			r["men"] = int(r["men"] * 0.9)
 		m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 		_note("Paghe arretrate: alcuni uomini disertano.")
-	# sieges: a lord camped at an enemy town for a day takes it if stronger than the walls
-	for p in parties:
-		if p.get("gone", false) or p["goal"] != "siege":
-			continue
-		var t: Dictionary = towns[p["goal_id"]]
-		if Vector2(p["x"], p["y"]).distance_to(Vector2(t["x"], t["y"])) < 7.0:
-			if power(p) > float(t["garrison"]) * 14.0:
-				if t["f"] == "player":
-					_note("Avete perso %s: l'ha presa %s.", [t["name"], DB.FACTIONS[p["f"]]["name"]])
-				else:
-					_note("%s cade in mano a %s!", [t["name"], DB.FACTIONS[p["f"]]["name"]])
-				t["f"] = p["f"]
-				t["garrison"] = 60
-				t["queue"] = []
-				Politica.new_fief(self, t, p)
-				_bleed(p, 0.15)
-				p["goal"] = "patrol"
+	Assedi.ai_day(self)
+	Ambizioni.check(self)
 	# towns recover
 	for t in towns:
 		t["garrison"] = mini(int(t["garrison"]) + (6 if t["f"] == "player" else 4), Borghi.garrison_cap(t) if t["f"] == "player" else int(Borghi.garrison_cap(t) * 0.75))
@@ -738,10 +805,55 @@ func _new_day() -> void:
 		var owned := towns.filter(func(t): return t["f"] == f).size()
 		if owned > 0 and n < 1 + owned / 2 and rng.randf() < 0.25:
 			_spawn_lord(f)
-	if parties.filter(func(p): return p["kind"] == "bandit").size() < 10 and rng.randf() < 0.5:
+	if parties.filter(func(p): return p["kind"] == "bandit" and not p.has("band")).size() < 10 and rng.randf() < 0.5:
 		_spawn_bandits()
+	_bands_day()
 	if day() % 5 == 0:
 		_politics()
+		_balance()
+
+## how much of the world a realm holds
+func share(f: String) -> float:
+	return float(towns.filter(func(t): return t["f"] == f).size()) / maxf(1.0, towns.size())
+
+func active_wars() -> int:
+	var n := 0
+	for k in wars:
+		if wars[k]:
+			n += 1
+	return n
+
+func _declare(a: String, b: String) -> void:
+	var k := _wk(a, b)
+	wars[k] = true
+	war_since[k] = day()
+	_note("%s dichiara guerra a %s!", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
+
+## the great ones make the others nervous, and a world all at peace does not last
+func _balance() -> void:
+	var fs := _realms().filter(func(f): return not fallen.has(f))
+	if fs.size() < 2:
+		return
+	fs.sort_custom(func(a, b): return share(a) > share(b))
+	var top: String = fs[0]
+	if share(top) > 0.24:
+		var close := fs.filter(func(f): return f != top and neighbours(f, top) and not wars.get(_wk(f, top), false))
+		if not close.is_empty() and rng.randf() < 0.6:
+			var ally: String = close[rng.randi_range(0, close.size() - 1)]
+			# it makes peace elsewhere to face the giant
+			for g in fs:
+				if g != top and wars.get(_wk(ally, g), false):
+					wars[_wk(ally, g)] = false
+					_note("Pace tra %s e %s.", [DB.FACTIONS[ally]["name"], DB.FACTIONS[g]["name"]])
+			_declare(ally, top)
+			return
+	if active_wars() < 3:
+		for k in 12:
+			var a: String = fs[rng.randi_range(0, fs.size() - 1)]
+			var b: String = fs[rng.randi_range(0, fs.size() - 1)]
+			if a != b and neighbours(a, b) and not wars.get(_wk(a, b), false) and wars_of(a) < 2 and wars_of(b) < 2:
+				_declare(a, b)
+				return
 
 ## Realms decide war and peace: neighbours go to war when they feel stronger, tired wars end.
 func realm_power(f: String) -> float:
@@ -810,6 +922,8 @@ func recruit(town_id: int, type: String) -> String:
 	var t: Dictionary = towns[town_id]
 	if not t["pool"].has(type):
 		return "Nessuna recluta di questo tipo."
+	if DB.UNITS[type].has("realm") and not Schiere.glory_open(self, t):
+		return Schiere.GLORY_LOCK
 	if Truppe.room(self) <= 0:
 		return "La compagnia è al completo: servono livelli e talenti di Condotta per guidare più uomini."
 	var n: int = mini(int(t["pool"][type]), Truppe.room(self))
@@ -877,6 +991,7 @@ func sign_contract(town_id: int) -> void:
 	contract = {"f": o["f"], "until": day() + int(o["days"]), "pay": o["pay"], "bounty": o["bounty"]}
 	rep[o["f"]] = rep.get(o["f"], 0) + 3
 	_note("Condotta firmata con %s per %d giorni.", [DB.FACTIONS[o["f"]]["name"], o["days"]])
+	Ambizioni.count(self, "contracts")
 
 # ---------------------------------------------------------------- battles
 func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
@@ -902,6 +1017,9 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	# the captain grows with his level: a small company feels it
 	cap["hp"] = float(cap["hp"]) + 4.0 * int(hero.get("lvl", 1))
 	cap["atk"] = float(cap.get("atk", 0.0)) + 0.15 * int(hero.get("lvl", 1))
+	cap["hp"] = float(cap["hp"]) + Eroe.sk(self, "atletica") / 5.0
+	if wound > 0:
+		mods["cap_hurt"] = Sorte.HURT_HP
 	# lords close by join in: friends at your side, the enemy's friends at his
 	var allies_regs: Array = []
 	var enemy_regs: Array = e["regs"].duplicate()
@@ -923,29 +1041,83 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 		elif at_war("player", o["f"]) and not at_war(o["f"], e["f"]) and o["kind"] == "lord":
 			for r in o["regs"]:
 				enemy_regs.append(r)
-	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"],
+	var theirs := {"morale": -Eroe.fx(self, "enemy_morale")}
+	# scouts who know their trade catch the enemy off guard
+	var ambush := false
+	var roll := absi(hash([seed, pid, int(hours)])) % 1000
+	if roll < int(minf(500.0, Eroe.sk(self, "esplorare") * 2.0)):
+		ambush = true
+		theirs["morale"] = float(theirs["morale"]) - 12.0
+	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"], "ambush": ambush,
 		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
-			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"])}],
-		"mods": [mods, {"morale": -Eroe.fx(self, "enemy_morale")}], "enemy_id": pid, "helpers": helpers}
+			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"]), "doctrine": str(e.get("doctrine", ""))}],
+		"mods": [mods, theirs], "enemy_id": pid, "helpers": helpers, "hero_look": hero["look"]}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
 	var t: Dictionary = towns[town_id]
-	var fake := {"id": -1000 - town_id, "kind": "garrison", "f": t["f"], "name": t["name"], "x": t["x"], "y": t["y"], "tx": t["x"], "ty": t["y"],
-		"regs": Cronache.garrison_army(self, t), "captain": true, "rank": clampi(2 + int(DIFF_FX[diff]["ai"]), 0, 3), "goal": "idle", "goal_id": -1, "wait": 0.0}
-	parties.append(fake)
+	var fake := _garrison_party(t, "garrison", Cronache.garrison_army(self, t))
 	var cfg := battle_cfg(fake["id"], max_per_side)
-	cfg["mods"][1] = {"morale": 12.0 + (6.0 if Politica.has(self, t["f"], "milizie") else 0.0)}
+	var hunger := int(Assedi.camp(self, town_id).get("hunger", 0))
+	cfg["mods"][1] = {"morale": 12.0 + (6.0 if Politica.has(self, t["f"], "milizie") else 0.0) - 5.0 * mini(hunger, 5)}
 	cfg["siege"] = town_id
-	var eng := {"ariete": 0, "torre": 0, "trabucco": 0}
-	if int(siege_camp.get("town", -1)) == town_id:
-		for k in eng:
-			eng[k] = int(siege_camp.get(k, 0))
-	cfg["engines"] = eng
-	cfg["walls"] = int(t.get("build", {}).get("mura", 1))
-	cfg["siege_fx"] = {"gate": 1.0 + Eroe.fx(self, "siege") + Eroe.sk(self, "ingegneria") / 300.0, "climb": 1.0 + Eroe.fx(self, "climb")}
-	if eng["trabucco"] > 0:
-		cfg["mods"][1]["morale"] = float(cfg["mods"][1]["morale"]) - 14.0
+	cfg["def_side"] = 1
+	cfg.merge(Assedi.assault_extras(self, town_id), true)
+	cfg["siege_fx"] = _siege_fx()
+	if int((cfg["engines"] as Dictionary).get("trebuchet", 0)) > 0:
+		cfg["mods"][1]["morale"] = float(cfg["mods"][1]["morale"]) - 8.0
+	return cfg
+
+## the garrison comes out against your camp: a fight in the open
+func sortie_cfg(town_id: int, max_per_side: int) -> Dictionary:
+	var t: Dictionary = towns[town_id]
+	var army: Array = []
+	for r in Cronache.garrison_army(self, t):
+		var n := int(int(r["men"]) * 0.55)
+		if n >= 3:
+			army.append({"type": r["type"], "men": n, "xp": int(r.get("xp", 0))})
+	var fake := _garrison_party(t, "sortie", army)
+	var cfg := battle_cfg(fake["id"], max_per_side)
+	cfg["sortie"] = town_id
+	return cfg
+
+func _garrison_party(t: Dictionary, kind: String, army: Array) -> Dictionary:
+	var fake := {"id": -1000 - int(t["id"]), "kind": kind, "f": t["f"], "name": t["name"], "x": t["x"], "y": t["y"], "tx": t["x"], "ty": t["y"],
+		"regs": army, "captain": true, "rank": clampi(2 + int(DIFF_FX[diff]["ai"]), 0, 3), "goal": "idle", "goal_id": -1, "wait": 0.0, "doctrine": "muro"}
+	parties = parties.filter(func(p): return p["id"] != fake["id"])
+	parties.append(fake)
+	return fake
+
+func _siege_fx() -> Dictionary:
+	return {"gate": 1.0 + Eroe.fx(self, "siege") + Eroe.sk(self, "ingegneria") / 300.0, "climb": 1.0 + Eroe.fx(self, "climb")}
+
+## your town is besieged and you are there: hold the walls with the garrison at your orders
+func defence_cfg(town_id: int, max_per_side: int) -> Dictionary:
+	var t: Dictionary = towns[town_id]
+	var sg: Dictionary = t["siege"]
+	var cfg := battle_cfg(int(sg["by"]), max_per_side)
+	var mine: Dictionary = cfg["armies"][0]
+	var regs: Array = (mine["regs"] as Array).duplicate()
+	var own := regs.size()
+	# garrison entries go after yours, so their losses are counted apart
+	regs.append_array(Cronache.garrison_army(self, t))
+	mine["regs"] = regs
+	var walls := Assedi.walls_of(t)
+	var dmg := {}
+	var batter := clampf((int(sg["day"]) - 2) * 0.16, 0.0, 0.85)
+	if batter > 0.0:
+		dmg[Assedi.GATE - 2] = batter
+		dmg[Assedi.GATE] = batter * 0.5
+	cfg["siege"] = town_id
+	cfg["def_side"] = 0
+	cfg["walls"] = walls
+	cfg["wall_damage"] = dmg
+	cfg["engines"] = Assedi.their_engines(int(sg["day"]))
+	cfg["def_engines"] = Assedi.defences(walls)
+	cfg["mods"][0] = (cfg["mods"][0] as Dictionary).duplicate()
+	cfg["mods"][0]["morale"] = float(cfg["mods"][0].get("morale", 0.0)) + 8.0
+	cfg["defence"] = town_id
+	cfg["own_regs"] = own
 	return cfg
 
 # ---------------------------------------------------------------- the condottiero
@@ -999,6 +1171,17 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 	var won: bool = res["winner"] == 0
 	var rep_txt := ""
 	var rep_a: Array = []
+	var kind := "" if e.is_empty() else str(e["kind"])
+	if res.has("defence"):
+		_after_defence(int(res["defence"]), int(res.get("own_regs", m["regs"].size())), lost0, e, won)
+	elif res.has("sortie"):
+		var st: Dictionary = towns[int(res["sortie"])]
+		var fallen := 0
+		for k in lost1:
+			fallen += int(lost1[k])
+		st["garrison"] = maxi(8, int(st["garrison"]) - int(fallen * 1.6))
+		if not won:
+			_note(Assedi.ignore_sortie(self, int(res["sortie"])))
 	Truppe.battle(self, power(e) if not e.is_empty() else 200.0, won)
 	Truppe.normalize(self)
 	if won:
@@ -1013,12 +1196,17 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			if not contract.is_empty() and wars.get(_wk(contract["f"], e["f"]), false):
 				loot += int(contract["bounty"])
 				rep[contract["f"]] = rep.get(contract["f"], 0) + 4
+			if e.has("band"):
+				loot += int(e.get("bounty", 0))
+				renown += 3 if e["band"] != "ventura" else 8
 			if e["f"] != "bandits":
 				rep[e["f"]] = rep.get(e["f"], 0) - 6
 			else:
 				for f in _realms():
 					rep[f] = rep.get(f, 0) + 1
 			e["gone"] = true
+		if kind == "sortie":
+			loot = 30
 		loot = int(loot * float(DIFF_FX[diff]["loot"]) * (1.0 + Eroe.fx(self, "loot")))
 		morale = minf(100.0, morale + 8.0)
 		if not e.is_empty():
@@ -1050,10 +1238,21 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			if e["kind"] == "lord" and lords.has(Mondo.lord_key(e)):
 				lords[Mondo.lord_key(e)]["rel"] = int(lords[Mondo.lord_key(e)]["rel"]) - 8
 		gain_xp(40 + int(res["kills"][0]) / 4 + (60 if not e.is_empty() and e["kind"] == "lord" else 0))
-		if not e.is_empty() and e["kind"] == "garrison":
-			Cronache.take_town(self, towns[-1000 - int(e["id"])])
+		if kind == "garrison":
+			var taken: Dictionary = towns[-1000 - int(e["id"])]
+			Cronache.take_town(self, taken)
+			taken["fresh"] = day()
+			Assedi.lift(self)
 		rep_txt = "Vittoria! Bottino: %d fiorini."
 		rep_a = [loot]
+		if not e.is_empty() and not (kind in ["sortie"]):
+			Ambizioni.count(self, "wins")
+			if e["kind"] == "bandit":
+				Ambizioni.count(self, "bandit_wins")
+			elif e["kind"] == "lord":
+				Ambizioni.count(self, "lords_beaten")
+				if e.get("king", false):
+					Ambizioni.count(self, "kings_beaten")
 	else:
 		gain_xp(15)
 		morale = maxf(0.0, morale - 12.0)
@@ -1062,18 +1261,23 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 		gold -= take
 		rep_txt = "Sconfitta. Persi %d fiorini nella fuga."
 		rep_a = [take]
-		# the company escapes a little away
-		var q := _land_near(m["x"], m["y"], 20.0)
-		m["x"] = q.x
-		m["y"] = q.y
-		m["tx"] = q.x
-		m["ty"] = q.y
-		if not e.is_empty():
-			e["wait"] = 0.0
-			var away := _land_near(e["x"], e["y"], 25.0)
-			e["tx"] = away.x
-			e["ty"] = away.y
-	parties = parties.filter(func(p): return p["kind"] != "garrison")
+		Commercio.rout(self)
+		if kind == "garrison":
+			# the assault failed: the camp stands, with what the battle changed
+			Assedi.after_assault(self, -1000 - int(e["id"]), res)
+		elif kind != "sortie" and not res.has("defence"):
+			# the company escapes a little away
+			var q := _land_near(m["x"], m["y"], 20.0)
+			m["x"] = q.x
+			m["y"] = q.y
+			m["tx"] = q.x
+			m["ty"] = q.y
+			if not e.is_empty():
+				e["wait"] = 0.0
+				var away := _land_near(e["x"], e["y"], 25.0)
+				e["tx"] = away.x
+				e["ty"] = away.y
+	parties = parties.filter(func(p): return p["kind"] != "garrison" and p["kind"] != "sortie")
 	m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 	if m["regs"].is_empty():
 		m["regs"] = [{"type": "recruit", "men": 6, "xp": 0, "px": 0}]
@@ -1084,7 +1288,24 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			e["gone"] = true
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	_note(rep_txt, rep_a)
+	Sorte.after_battle(self, e, won, res)
+	Ambizioni.check(self)
 	return rep_txt
+
+## the garrison's dead come off the town; a lost wall means a lost town, a held one ends the siege
+func _after_defence(tid: int, own: int, lost0: Dictionary, e: Dictionary, won: bool) -> void:
+	var t: Dictionary = towns[tid]
+	var fallen := 0
+	for k in lost0:
+		if int(k) >= own:
+			fallen += int(lost0[k])
+	t["garrison"] = maxi(8, int(t["garrison"]) - int(fallen * 1.8))
+	if won:
+		t.erase("siege")
+		renown += 15
+		_note("%s è salva: l'assalto si è infranto sulle mura.", [t["name"]])
+	elif not e.is_empty():
+		Assedi.fall(self, t, e)
 
 ## avoid the fight: pay or lose some men
 func flee(pid: int) -> String:
@@ -1117,7 +1338,8 @@ func autoresolve(pid: int) -> Dictionary:
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
-		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "companions": companions, "allies": allies, "maps": maps,
+		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid,
+		"deeds": deeds, "ambitions": ambitions, "follow": follow, "victory": victory, "wound": wound, "captive": captive, "companions": companions, "allies": allies, "maps": maps,
 		"sites": sites, "hero": hero, "diff": diff, "war_since": war_since,
 		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
@@ -1130,7 +1352,6 @@ func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
 	rng.seed = seed
 	_terrain()
-	_rivers()
 	hours = float(d["hours"])
 	towns = d["towns"]
 	parties = d["parties"]
@@ -1150,6 +1371,22 @@ func from_dict(d: Dictionary) -> void:
 	cargo = d.get("cargo", {})
 	for k in cargo:
 		cargo[k] = int(cargo[k])
+	mules = int(d.get("mules", 0))
+	wagons = int(d.get("wagons", 0))
+	paid = d.get("paid", {})
+	deeds = d.get("deeds", {})
+	for k in deeds:
+		deeds[k] = int(deeds[k])
+	ambitions = d.get("ambitions", {})
+	for k in ambitions:
+		ambitions[k] = int(ambitions[k])
+	follow = str(d.get("follow", "passi"))
+	victory = str(d.get("victory", ""))
+	wound = int(d.get("wound", 0))
+	captive = d.get("captive", {})
+	if not captive.is_empty():
+		captive["ransom"] = int(captive["ransom"])
+		captive["tries"] = int(captive.get("tries", 0))
 	companions = d.get("companions", [])
 	allies = d.get("allies", [])
 	maps = int(d.get("maps", 0))
@@ -1162,6 +1399,7 @@ func from_dict(d: Dictionary) -> void:
 	diff = int(d.get("diff", 1))
 	if d.has("hero"):
 		hero = d["hero"]
+		hero["look"] = Aspetto.fix(hero.get("look", {}))
 		for k in ["lvl", "xp", "pts", "fp", "ap"]:
 			if hero.has(k):
 				hero[k] = int(hero[k])
@@ -1231,8 +1469,13 @@ func from_dict(d: Dictionary) -> void:
 		army["lords"] = ids
 	morale = float(d.get("morale", 60.0))
 	siege_camp = d.get("siege_camp", {})
-	for k in siege_camp:
-		siege_camp[k] = int(siege_camp[k])
+	if not siege_camp.is_empty():
+		for k in ["town", "days", "hunger", "asked"]:
+			siege_camp[k] = int(siege_camp.get(k, 0))
+		for k in siege_camp.get("eng", {}):
+			siege_camp["eng"][k] = int(siege_camp["eng"][k])
+		for q in siege_camp.get("queue", []):
+			q["work"] = int(q["work"])
 	heroes = d.get("heroes", [])
 	for h in heroes:
 		for k in ["id", "born", "clan", "rel", "spouse", "party"]:
@@ -1277,6 +1520,11 @@ func from_dict(d: Dictionary) -> void:
 	for t in towns:
 		t["id"] = int(t["id"])
 		t["tourney"] = int(t.get("tourney", 0))
+		if t.has("siege"):
+			for k in t["siege"]:
+				t["siege"][k] = int(t["siege"][k])
+		if t.has("fresh"):
+			t["fresh"] = int(t["fresh"])
 		if t.has("prices"):
 			for k in t["prices"]:
 				t["prices"][k] = int(t["prices"][k])
@@ -1336,40 +1584,3 @@ func _mood() -> void:
 			r["men"] = int(r["men"] * 0.95)
 		m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 		_note("Il morale è a terra: qualcuno se ne va nella notte.")
-
-## siege camp: engines take time and coin, starving the town takes days
-const ENGINES := {"ariete": {"name": "Ariete", "gold": 120, "hours": 12, "desc": "La porta cede molto prima."},
-	"torre": {"name": "Torre d'assedio", "gold": 260, "hours": 24, "desc": "Gli assalitori salgono sulle mura in fretta."},
-	"trabucco": {"name": "Trabucco", "gold": 420, "hours": 36, "desc": "Bombarda le mura: difensori scossi, porta indebolita."}}
-
-func engine_cost(k: String) -> int:
-	return int(ENGINES[k]["gold"] * (1.0 - Eroe.fx(self, "engines")))
-
-func engine_hours(k: String) -> float:
-	return float(ENGINES[k]["hours"]) * (1.0 - Eroe.sk(self, "ingegneria") / 500.0)
-
-func build_engine(tid: int, k: String) -> String:
-	if int(siege_camp.get("town", -1)) != tid:
-		siege_camp = {"town": tid, "ariete": 0, "torre": 0, "trabucco": 0, "days": 0}
-	if int(siege_camp.get(k, 0)) >= (2 if k == "torre" else 1):
-		return "Ne avete già abbastanza."
-	var cost := engine_cost(k)
-	if gold < cost:
-		return "Oro insufficiente."
-	gold -= cost
-	siege_camp[k] = int(siege_camp.get(k, 0)) + 1
-	advance(engine_hours(k))
-	Eroe.practice(self, "ingegneria", 15.0)
-	_note("Gli ingegneri finiscono: %s davanti a %s.", [ENGINES[k]["name"], towns[tid]["name"]])
-	return ""
-
-## tighten the siege one day: the garrison goes hungry
-func starve(tid: int) -> String:
-	if int(siege_camp.get("town", -1)) != tid:
-		siege_camp = {"town": tid, "ariete": 0, "torre": 0, "trabucco": 0, "days": 0}
-	var t: Dictionary = towns[tid]
-	advance(24.0)
-	siege_camp["days"] = int(siege_camp.get("days", 0)) + 1
-	var lose := int(int(t["garrison"]) * (0.05 + 0.02 * int(siege_camp["days"])))
-	t["garrison"] = maxi(10, int(t["garrison"]) - lose)
-	return "Un giorno d'assedio: la guarnigione perde %d uomini per fame e diserzione." % lose

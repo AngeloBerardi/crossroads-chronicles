@@ -4,12 +4,14 @@ extends Node
 signal changed
 
 const PATH := "user://settings.cfg"
+const L_CODES := ["it", "en", "es", "fr", "de", "pt"]  # come L.NAMES, che si carica dopo
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
 var pixel_scale := 2         # size of the pixels of the optional pixel finish (1 = fine, 4 = chunky)
 var outline := false
 var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
+var toured := false          # the guided first steps on the map have been seen (or refused)
 var sfx_volume := 0.8
 var music_volume := 0.6
 var battle_speed := 1.0
@@ -207,6 +209,10 @@ static func last_log(lines := 70) -> String:
 func load_cfg() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
+		# primo avvio: la lingua del telefono, se la sappiamo; gli strumenti restano in italiano
+		if not OS.has_feature("headless") and OS.get_cmdline_user_args().is_empty():
+			var device := OS.get_locale_language()
+			lang = device if L_CODES.has(device) else "en"
 		return
 	var ver := int(c.get_value("game", "version", 1))
 	if ver < 2:
@@ -234,11 +240,14 @@ func load_cfg() -> void:
 	pixel_art = bool(c.get_value("video", "pixel_art", pixel_art))
 	shadows = bool(c.get_value("video", "shadows", shadows))
 	lang = str(c.get_value("game", "lang", lang))
+	if not L_CODES.has(lang):
+		lang = "it"
 	sfx_volume = float(c.get_value("audio", "sfx", sfx_volume))
 	music_volume = float(c.get_value("audio", "music", music_volume))
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
+	toured = bool(c.get_value("game", "toured", toured))
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
@@ -256,5 +265,6 @@ func save_cfg() -> void:
 	c.set_value("game", "battle_speed", battle_speed)
 	c.set_value("game", "camera_invert", camera_invert)
 	c.set_value("video", "lean_battle", lean_battle)
+	c.set_value("game", "toured", toured)
 	c.save(PATH)
 	changed.emit()

@@ -53,7 +53,7 @@ func _troops_and_talents() -> void:
 	var bs := BattleSim.new()
 	bs.setup(cfg)
 	var blocks := bs.regs.filter(func(r): return r.side == 0)
-	check(blocks.size() == 2, "battle: five types make two blocks (foot and shooters): %d" % blocks.size())
+	check(blocks.size() >= 4, "battle: every kind of soldier has his own platoon: %d" % blocks.size())
 	bs.run_to_end(4000)
 	var res := bs.results()
 	var lost := 0
@@ -65,7 +65,7 @@ func army(regs: Array, cap := false, ai := 1, fac := "serrata") -> Dictionary:
 	var a: Array = []
 	for r in regs:
 		a.append({"type": r[0], "men": r[1], "xp": 0})
-	return {"regs": a, "captain": cap, "ai": ai, "faction": fac}
+	return {"regs": a, "captain": cap, "ai": ai, "faction": fac, "doctrine": "martello"}
 
 func battle(a: Dictionary, b: Dictionary, seed: int, maxps := 300) -> BattleSim:
 	var s := BattleSim.new()
@@ -116,11 +116,7 @@ func _initialize() -> void:
 	var c2 := Campaign.new()
 	c2.from_dict(d)
 	check(c2.gold == c.gold and c2.towns.size() == c.towns.size() and c2.parties.size() == c.parties.size(), "campaign: save and load")
-	# arena duel ends with one captain down
-	var ar := BattleSim.new()
-	ar.setup(Cronache.arena_cfg(c, 1, 3))
-	ar.run_to_end()
-	check(ar.phase == "over" and (ar.captain_dead[0] or ar.captain_dead[1]), "arena: a duel ends with a fallen captain (%d ticks)" % ar.tick)
+	_duel(c)
 	# a siege won gives a fief that pays rent
 	var tid := 0
 	var cfg := c.siege_cfg(tid, 150)
@@ -225,7 +221,7 @@ func _initialize() -> void:
 	var gates := []
 	for ram in [0, 1]:
 		var se := BattleSim.new()
-		se.setup({"seed": 24, "max_per_side": 300, "siege": 0, "engines": {"ariete": ram}, "armies": [army([["swords", 80], ["spears", 60]], true, 2), army([["spears", 40]], true, 2)]})
+		se.setup({"seed": 24, "max_per_side": 300, "siege": 0, "engines": {"ram": ram}, "armies": [army([["swords", 80], ["spears", 60]], true, 2), army([["spears", 40]], true, 2)]})
 		se.start()
 		se.step(2400)
 		gates.append(se.gate_hp)
@@ -273,8 +269,10 @@ func _initialize() -> void:
 	check(Borghi.price(tw, "spezie") > Borghi.price(tw, "argilla"), "market: dear goods cost more than cheap ones")
 	cw.vassal_of = DB.REALMS[0]
 	var dcs := Politica._new_decision(cw, cw.vassal_of, "legge", "senato", ["approva", "lascia"], "Senato?")
-	cw.influence = 200
-	Politica.push(cw, int(dcs["id"]), "approva", 200)
+	cw.influence = 600
+	var before: float = Politica.support(cw, dcs)["approva"]
+	Politica.push(cw, int(dcs["id"]), "approva", 600)
+	check(Politica.support(cw, dcs)["approva"] > before, "politics: pushing adds weight (%.2f -> %.2f)" % [before, Politica.support(cw, dcs)["approva"]])
 	dcs["until"] = cw.day()
 	Politica.decisions_day(cw)
 	check(Politica.has(cw, cw.vassal_of, "senato"), "politics: influence carries a vote")
@@ -297,13 +295,99 @@ func _initialize() -> void:
 	var cl := Campaign.new()
 	cl.from_dict(JSON.parse_string(JSON.stringify(dd)))
 	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
+	_war()
+	_sieges()
+	_hosts()
+	_camp()
+	_fortune()
+	_ambitions()
+	_looks()
+	_map()
 	_large_world()
+	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
 
+## six languages: the same texts everywhere, the same placeholders, composed sentences too
+func _tongues() -> void:
+	var lang: Node = root.get_node_or_null("L")
+	var settings: Node = root.get_node_or_null("Settings")
+	check(lang != null and settings != null, "tongues: the translator is there")
+	if lang == null or settings == null:
+		return
+	var es: Dictionary = load("res://scripts/i18n/es.gd").T
+	var en: Dictionary = load("res://scripts/i18n/en.gd").T.duplicate()
+	en.merge(lang.EN)
+	var spec := RegEx.create_from_string("%(?:%|[-+0-9.]*[sdfi])")
+	for code in ["en", "es", "fr", "de", "pt"]:
+		var table: Dictionary = en if code == "en" else load("res://scripts/i18n/%s.gd" % code).T
+		var lost := es.keys().filter(func(k): return not table.has(k))
+		var broken: Array = []
+		for k: String in table:
+			if k.begins_with("unit_") or k.begins_with("ramo_"):
+				continue
+			var a := spec.search_all(k).map(func(m): return m.get_string())
+			if a != spec.search_all(table[k]).map(func(m): return m.get_string()):
+				broken.append(k)
+		check(lost.is_empty(), "tongues: %s has every text (%d missing %s)" % [code, lost.size(), str(lost.slice(0, 3))])
+		check(broken.is_empty(), "tongues: %s keeps the placeholders (%d broken %s)" % [code, broken.size(), str(broken.slice(0, 3))])
+	var before: String = settings.lang
+	settings.lang = "en"
+	check(lang.t("danno 10  ·  attacco +3  ·  1.5 kg") == "damage 10  ·  attack +3  ·  1.5 kg", "tongues: a line of numbers is translated (%s)" % lang.t("danno 10  ·  attacco +3  ·  1.5 kg"))
+	check(lang.t("Libera le terre di Duca Lamberto dai briganti") == "Rid the lands of Duca Lamberto of brigands", "tongues: a filled sentence is recognised")
+	check(lang.t("Rocca Serena") == "Rocca Serena", "tongues: a name stays a name")
+	settings.lang = "it"
+	check(lang.t("danno 10") == "danno 10", "tongues: Italian passes through")
+	settings.lang = before
+
+## the captain the player makes: every choice builds, and it is the same man after saving
+func _looks() -> void:
+	check(Aspetto.random(41) == Aspetto.random(41) and Aspetto.random(41) != Aspetto.random(42), "look: the same seed gives the same face")
+	var bad := Aspetto.fix({"f": 1, "beard": 4, "hat": 999, "color": -3})
+	check(bad["beard"] == 0 and bad["hat"] == Aspetto.count("hat") - 1 and bad["color"] == 0, "look: a broken save is mended")
+	var flat := 0
+	for e in Aspetto.count("emblem"):
+		for poly: PackedVector2Array in Aspetto.emblem_shapes(e):
+			if Geometry2D.triangulate_polygon(poly).is_empty():
+				flat += 1
+	check(flat == 0, "look: every charge can be drawn (%d broken)" % flat)
+	var empty := 0
+	for key in Aspetto.standard():
+		for v in Aspetto.count(key):
+			var l := Aspetto.standard()
+			l[key] = v
+			l = Aspetto.fix(l)
+			for m: ArrayMesh in [HeroFigure.bust(l), HeroFigure.foot(l, false), HeroFigure.rider(l, false), HeroFigure.flag(l)]:
+				if m.get_surface_count() == 0:
+					empty += 1
+	check(empty == 0, "look: every choice makes a body (%d empty)" % empty)
+	var c := Campaign.new()
+	var mine := Aspetto.random(77, 1)
+	c.new_game(3, {"name": "Lucrezia", "look": mine})
+	var back := Campaign.new()
+	back.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Aspetto.fix(back.hero["look"]) == mine, "look: the captain is the same after saving")
+	check(back.battle_cfg(_a_foe(back), 300)["hero_look"] == back.hero["look"] and Cronache.duel_self(back)["look"] == back.hero["look"], "look: battle and duel are given the captain")
+
 ## the larger world: more towns and realms, roads that join them, ports, places of work, trade
+## the world: every settlement reachable on foot, roads joined, realms in one piece
+func _map() -> void:
+	for sd in [11, 777, 4242]:
+		var c := Campaign.new()
+		c.new_game(sd)
+		var cut := c.towns.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size() + c.sites.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size()
+		check(cut == 0, "map %d: every town, castle and site stands on the mainland (cut: %d)" % [sd, cut])
+		var roads: Dictionary = Strade.distances(c, 0)
+		check(roads.size() == c.towns.size(), "map %d: the road net joins all %d settlements (%d)" % [sd, c.towns.size(), roads.size()])
+		var a: Dictionary = c.towns[0]
+		var walked := 0
+		for t in c.towns:
+			if int(t["id"]) % 9 == 0 and not Mappa.path(c, Vector2(a["x"], a["y"]), Vector2(t["x"], t["y"])).is_empty() or int(t["id"]) % 9 != 0:
+				walked += 1
+		check(walked >= c.towns.size() - 1, "map %d: a way is found to the far towns" % sd)
+
 func _large_world() -> void:
 	var tg := Time.get_ticks_msec()
 	var c := Campaign.new()
@@ -338,9 +422,9 @@ func _large_world() -> void:
 	check(not (t0["spec"] as Array).is_empty() and not (t0["want"] as Array).is_empty(), "trade: towns make and lack goods")
 	var g: String = t0["spec"][0]
 	var w: String = t0["want"][0]
-	var ps := Borghi.price(t0, g)
+	var ps := Borghi.price_at(t0, g, Borghi.equilibrium(t0, g))
 	t0["spec"] = []
-	var ps2 := Borghi.price(t0, g)
+	var ps2 := Borghi.price_at(t0, g, Borghi.equilibrium(t0, g))
 	t0["spec"] = [g]
 	check(ps < ps2, "trade: a town's own goods are cheap there (%d < %d)" % [ps, ps2])
 	# the ledger finds routes
@@ -349,6 +433,65 @@ func _large_world() -> void:
 		Commercio.record(c, t)
 	var rts := Commercio.routes(c, 5)
 	check(not rts.is_empty() and int(rts[0]["unit"]) > 0, "ledger: %d profitable routes, best %d a unit" % [rts.size(), int(rts[0]["unit"]) if not rts.is_empty() else 0])
+	# deep markets: a cartload does not double the price, and there is no money to be made
+	# buying and selling in the same square, however good a merchant
+	for tw0 in c.towns:
+		if tw0["f"] != "player":
+			c.rep[tw0["f"]] = 10
+	var ms: Dictionary = {}
+	var bulk := ""
+	for t in c.towns:
+		for sg in t.get("spec", []):
+			if t["kind"] == "town" and int(Borghi.GOODS[sg]["base"]) <= 18 and Cronache.weight(sg) == 1 and ms.is_empty():
+				ms = t
+				bulk = sg
+	Borghi.restock(c, ms)
+	c.gold = 100000
+	c.mules = 6
+	var p_before := Cronache.buy_price(c, ms, bulk)
+	check(Cronache.trade(c, ms, bulk, 40) == "" and Cronache.buy_price(c, ms, bulk) <= int(p_before * 1.25) + 1, "market: 40 loads of %s move the price a little (%d -> %d)" % [bulk, p_before, Cronache.buy_price(c, ms, bulk)])
+	var sk_old: int = c.hero["sk"].get("commercio", 0)
+	c.hero["sk"]["commercio"] = 300
+	var f := Cronache.factors(c)
+	check(f.y < f.x, "market: selling never beats buying in the same square (%.2f < %.2f)" % [f.y, f.x])
+	var purse := c.gold
+	Cronache.trade(c, ms, "vino", 10)
+	Cronache.trade(c, ms, "vino", -10)
+	check(c.gold <= purse, "market: buying and selling back loses")
+	c.hero["sk"]["commercio"] = sk_old
+	var low := float(ms["stock"][bulk])
+	for k in 10:
+		Commercio._produce(c, ms)
+	check(float(ms["stock"][bulk]) > low, "market: stalls fill up again")
+	# the best known load really pays when carried out
+	c.cargo = {}
+	c.paid = {}
+	for t in c.towns:
+		Borghi.ensure_town(c, t)
+		Commercio.record(c, t)
+	var top: Dictionary = Commercio.routes(c, 1)[0]
+	var from: Dictionary = c.towns[int(top["from"])]
+	var dest0: Dictionary = c.towns[int(top["to"])]
+	var g_start := c.gold
+	var bought := Cronache.trade(c, from, top["good"], int(top["n"]))
+	Cronache.trade(c, dest0, top["good"], -int(top["n"]))
+	check(bought == "" and c.gold > g_start, "routes: %d %s from %s to %s earn %d" % [int(top["n"]), top["good"], from["name"], dest0["name"], c.gold - g_start])
+	check(int(top["profit"]) > 60 and float(top["days"]) > 0.0, "routes: the best is worth the march (%d in %.1f days)" % [int(top["profit"]), float(top["days"])])
+	# mules and wagons carry, eat and slow
+	var cap0 := Cronache.capacity(c)
+	var spd0 := c.speed(c.me())
+	check(Commercio.buy_beast(c, "carro") == "" and Cronache.capacity(c) == cap0 + 60 and c.speed(c.me()) < spd0 and Commercio.transport_keep(c) >= 10, "beasts: a wagon carries more, costs more, goes slower")
+	check(Cronache.weight("marmo") == 3 and Cronache.room_for(c, "marmo") == (Cronache.capacity(c) - Cronache.cargo_count(c)) / 3, "cargo: bulky goods take more room")
+	# a shortage pays well and is forgotten afterwards
+	var n0 := c.news.size()
+	Eventi._start(c, "penuria")
+	var sh: Dictionary = c.news[-1]
+	var st_town: Dictionary = c.towns[int(sh["town"])]
+	var short: String = sh["good"]
+	var dear := Borghi.price(st_town, short)
+	Eventi._end(c, sh)
+	c.news.erase(sh)
+	check(c.news.size() == n0 and dear > int(Borghi.price(st_town, short) * 1.4) and Commercio.known_price(c, int(st_town["id"]), short) > 0, "events: a shortage of %s at %s, heard of and then over" % [short, st_town["name"]])
 	# a commission taken and delivered
 	var o: Dictionary = c.orders[0]
 	check(Commercio.take_order(c, int(o["id"])) == "", "guild: a commission is taken")
@@ -376,8 +519,11 @@ func _large_world() -> void:
 				c.rep[t["f"]] = 10
 		c.wars = {}
 		c.gold = 5000
+		c.news = c.news.filter(func(n): return n["kind"] != "tempesta")
 		var d0 := c.day()
 		var r := Commercio.sail(c, b)
+		if r != "":
+			print("  sail: ", r)
 		check(r == "" and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 12.0 and c.day() > d0, "sea: the company sails to %s" % b["name"])
 	# a place of work bought pays every day
 	var wk: Dictionary = works[0]
@@ -419,7 +565,8 @@ func _large_world() -> void:
 		var w0 := c._way(m2)
 		check(not (m2.get("way", []) as Array).is_empty() and w0.distance_to(Vector2(far_t["x"], far_t["y"])) > 1.0, "travel: a long march to a town follows the road (%d waypoints)" % (m2.get("way", []) as Array).size())
 		c.move_to(far_t["x"], far_t["y"])
-		check(c._way(m2) == Vector2(far_t["x"], far_t["y"]), "travel: tapping the land goes straight")
+		var w1 := c._way(m2)
+		check(Mappa.clear_line(c, Vector2(m2["x"], m2["y"]), w1), "travel: the next step is always in the open")
 	# your caravan plans a leg and earns on arrival
 	c.gold = 5000
 	var tw: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player")[0]
@@ -429,7 +576,14 @@ func _large_world() -> void:
 	check(int(cv["goal_id"]) != int(tw["id"]) and cv.has("good") and cv.has("qty"), "caravans: your caravan plans a leg (%d %s)" % [int(cv["qty"]), cv["good"]])
 	var dest: Dictionary = c.towns[int(cv["goal_id"])]
 	Borghi.ensure_town(c, dest)
-	check(Commercio.caravan_profit(c, cv, dest) > 0, "caravans: it sells at the other end")
+	check(int(cv["qty"]) > 0 and Commercio.caravan_profit(c, cv, dest) > 0, "caravans: it sells at the other end (%d)" % int(cv["earned"]))
+	var purse2 := c.gold
+	check(Regno.dismiss_caravan(c, int(cv["id"])) == "" and c.gold >= purse2 + 600 and Regno.own_caravans(c).is_empty(), "caravans: called home with its capital")
+	c.mules = 3
+	c.paid = {"vino": 12.5}
+	var c3 := Campaign.new()
+	c3.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(c3.mules == 3 and c3.wagons == c.wagons and is_equal_approx(float(c3.paid["vino"]), 12.5), "save: beasts and costs kept")
 	# trading posts, smuggling, tavern talk
 	var tf: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player" and not Commercio.can_store(c, t))[0]
 	check(Commercio.buy_fondaco(c, tf) == "" and Commercio.can_store(c, tf), "fondaco: a trading post opens a warehouse")
@@ -449,3 +603,488 @@ func _large_world() -> void:
 	var old := c.to_dict()
 	old["v"] = 1
 	check(int(old["v"]) < Campaign.VERSION, "save: old small worlds are recognised")
+
+## the 0.3 battle: counters work, a line that stands can win, generals differ, sieges are real
+func _war() -> void:
+	var win := func(a: Array, b: Array, runs: int) -> int:
+		var w := 0
+		for k in runs:
+			var flip := k % 2 == 1
+			var s := BattleSim.new()
+			var armies := [army(a, false, 1), army(b, false, 1)]
+			if flip:
+				armies = [army(b, false, 1), army(a, false, 1)]
+			s.setup({"seed": 300 + k, "max_per_side": 300, "armies": armies})
+			s.run_to_end()
+			if s.winner == (1 if flip else 0):
+				w += 1
+		return w
+	var p: int = win.call([["pikes", 40]], [["knights", 24]], 4)
+	check(p >= 3, "counter: pikes stop knights (%d/4)" % p)
+	var h: int = win.call([["halberds", 40]], [["knights", 24]], 4)
+	check(h >= 3, "counter: halberds bring down knights (%d/4)" % h)
+	var m: int = win.call([["macemen", 40]], [["gendarmi", 12]], 4)
+	check(m >= 3, "counter: maces break gendarmes (%d/4)" % m)
+	var cv: int = win.call([["lightcav", 20]], [["archers", 50]], 4)
+	check(cv >= 3, "counter: horse rides down archers (%d/4)" % cv)
+	var tw: int = win.call([["twohanders", 40]], [["spears", 52]], 4)
+	check(tw >= 3, "counter: two-handed swords cut through spears (%d/4)" % tw)
+	var ps: int = win.call([["pikes", 40]], [["spears", 40]], 6)
+	check(ps >= 4, "counter: pikes outreach the spears they come from (%d/6)" % ps)
+	# charging everything at once does not beat a veteran general
+	var vet := 0
+	for k in 4:
+		var s := BattleSim.new()
+		var mixed := [["swords", 40], ["spears", 40], ["archers", 30], ["lightcav", 20]]
+		s.setup({"seed": 3000 + k, "max_per_side": 300, "armies": [army(mixed, false, -1), army(mixed, false, 2)]})
+		s.start()
+		while s.phase == "battle":
+			for r in s.regs:
+				if r.side != 0 or not r.is_active() or (r.order == "attack" and r.target >= 0 and s.regs[r.target].is_active()):
+					continue
+				var best := -1
+				var near := 1e9
+				for foe in s.regs:
+					if foe.side == 1 and foe.is_active() and r.pos.distance_to(foe.pos) < near:
+						near = r.pos.distance_to(foe.pos)
+						best = foe.id
+				if best >= 0:
+					s.order_attack(r.id, best, true)
+			s.step(20)
+		if s.winner == 1:
+			vet += 1
+	check(vet >= 3, "generals: charging everything loses to a veteran (%d/4)" % vet)
+	# a line that holds its ground fights back
+	var held := 0
+	for k in 4:
+		var s := BattleSim.new()
+		s.setup({"seed": 40 + k, "max_per_side": 300, "armies": [army([["spears", 60]], false, -1), army([["swords", 36]], false, 0)]})
+		s.run_to_end()
+		if s.winner == 0:
+			held += 1
+	check(held >= 2, "hold: a standing line fights back (%d/4)" % held)
+	# abilities
+	var ab := BattleSim.new()
+	ab.setup({"seed": 50, "max_per_side": 300, "armies": [army([["pikes", 30], ["archers", 20]], false, -1), army([["swords", 30]], false, 1)]})
+	ab.start()
+	check(ab.use_ability(0) and ab.regs[0].boost == "brace" and not ab.use_ability(0), "ability: set pikes, then it must rest")
+	check(ab.use_ability(1) and ab.regs[1].boost == "volley", "ability: the archers loose a volley")
+	# generals: every doctrine plays a whole battle, and no two armies behave alike
+	var seen := {}
+	for d in AiGeneral.DOCTRINES:
+		var s := BattleSim.new()
+		var a := army([["swords", 30], ["spears", 30], ["archers", 20], ["lightcav", 12]], false, 2)
+		a["doctrine"] = d
+		var b := army([["swords", 30], ["spears", 30], ["archers", 20], ["lightcav", 12]], false, 2)
+		s.setup({"seed": 61, "max_per_side": 300, "armies": [a, b]})
+		s.start()
+		s.step(250)
+		var shape := ""
+		for r in s.regs:
+			if r.side == 0:
+				shape += "%d,%d;" % [int(r.pos.x / 6.0), int(r.pos.y / 6.0)]
+		seen[shape] = true
+		s.run_to_end()
+		if s.phase != "over":
+			seen.clear()
+			break
+	check(seen.size() >= 6, "generals: eight doctrines, %d different openings" % seen.size())
+	# the captain's blows
+	var cp := BattleSim.new()
+	cp.setup({"seed": 70, "max_per_side": 300, "armies": [army([["militia", 10]], true, -1), army([["bandits", 20]], false, 0)]})
+	cp.direct = true
+	cp.start()
+	var ci: int = cp.captain_reg[0]
+	var me: int = cp.regs[ci].members[0]
+	var foe := -1
+	for r in cp.regs:
+		if r.side == 1:
+			foe = r.members[0]
+	cp.sx[foe] = cp.sx[me]
+	cp.sy[foe] = cp.sy[me] - 1.5
+	cp.sfx[me] = 0.0
+	cp.sfy[me] = -1.0
+	var hp0: float = cp.hp[foe]
+	check(cp.direct_attack(true) and cp.stamina < 100.0, "captain: a heavy blow costs breath")
+	for k in 10:
+		cp.step(1)
+		if cp.sst[foe] == 0:
+			cp.sx[foe] = cp.sx[me]
+			cp.sy[foe] = cp.sy[me] - 1.5
+	check(cp.hp[foe] < hp0 or cp.sst[foe] != 0, "captain: and it lands")
+	check(cp.direct_dodge() and cp.dodge_t > 0, "captain: he can dodge")
+
+func _sieges() -> void:
+	var attackers := [["swords", 60], ["spears", 40], ["archers", 30]]
+	var defenders := [["spears", 24], ["xbows", 16]]
+	var run := func(engines: Dictionary, seed: int) -> BattleSim:
+		var s := BattleSim.new()
+		s.setup({"seed": seed, "max_per_side": 300, "siege": 0, "walls": 1, "engines": engines, "def_engines": {"ballista": 1},
+			"armies": [army(attackers, false, 2), army(defenders, false, 2)]})
+		s.run_to_end()
+		return s
+	var bare: BattleSim = run.call({}, 5)
+	check(bare.phase == "over" and bare.ladders.size() > 0, "siege: without machines they go up the ladders (%d raised, winner %d)" % [bare.ladders.size(), bare.winner])
+	var full: BattleSim = run.call({"ram": 1, "tower": 2, "catapult": 1, "trebuchet": 1, "ladders": 1}, 5)
+	var broken := 0
+	var hurt := 0.0
+	for sg in full.segs:
+		if float(sg["hp"]) <= 0.0:
+			broken += 1
+		hurt += float(sg["max"]) - float(sg["hp"])
+	var docked := full.regs.filter(func(r): return r.machine == "tower" and r.docked).size()
+	check(broken >= 1 and hurt > 1000.0, "siege: the machines open the walls (%d breaches, %d damage, %d towers on the wall)" % [broken, int(hurt), docked])
+	check(full.winner == 0, "siege: with a siege train the town falls (%d ticks)" % full.tick)
+	# the player can be the one inside
+	var def := BattleSim.new()
+	def.setup({"seed": 8, "max_per_side": 300, "siege": 0, "def_side": 0, "walls": 2, "engines": {"ram": 1}, "def_engines": {"catapult": 1},
+		"armies": [army([["spears", 40], ["xbows", 30]], false, 2), army([["swords", 50], ["spears", 30]], false, 2)]})
+	check(def.inside(def.H - 20.0) and not def.inside(20.0), "siege: the walls can be ours")
+	def.run_to_end()
+	check(def.phase == "over", "siege: the defence ends (winner %d)" % def.winner)
+
+func _hosts() -> void:
+	var c := Campaign.new()
+	c.new_game(4242)
+	var mixes := {}
+	var glories := 0
+	for p in c.parties:
+		if p["kind"] != "lord":
+			continue
+		check(Schiere.MIX.has(str(p.get("doctrine", ""))), "every lord has a character: " + str(p["name"]))
+		var types: Array = []
+		for r in p["regs"]:
+			if not (r["type"] in types):
+				types.append(r["type"])
+			if DB.UNITS[r["type"]].has("realm"):
+				glories += 1
+		types.sort()
+		mixes[",".join(PackedStringArray(types))] = true
+	check(mixes.size() >= 12, "hosts differ from one another (%d mixes)" % mixes.size())
+	check(glories >= 9, "kings march with their realm's own soldiers (%d)" % glories)
+	var reach := {}
+	for t in Truppe.branches("recruit"):
+		reach[t] = true
+	for u in DB.UNITS:
+		var d: Dictionary = DB.UNITS[u]
+		if d.has("realm") or u in ["recruit", "guard", "bandits", "brigands"]:
+			continue
+		check(reach.has(u), "the tree reaches " + u)
+	var cap: Dictionary = {}
+	for t in c.towns:
+		if t.get("capital", "") == "selva":
+			cap = t
+	check(cap["pool"].has("foresters"), "a capital raises its soldiers of glory")
+	c.rep["selva"] = 0
+	c.renown = 0
+	c.gold = 100000
+	check(c.recruit(int(cap["id"]), "foresters") == Schiere.GLORY_LOCK, "they refuse a stranger")
+	c.rep["selva"] = 25
+	check(c.recruit(int(cap["id"]), "foresters") == "", "they follow a friend of the realm")
+	var g := Schiere.garrison("selva", cap, 80)
+	var kinds := {}
+	for r in g:
+		kinds[r["type"]] = true
+	check(kinds.size() >= 4 and kinds.has("foresters"), "a capital's garrison is varied (%d kinds)" % kinds.size())
+
+## the siege camp on the map: engines cost timber and iron, walls break day by day, towns give in,
+## lords lay real sieges and a town of yours can be held in person
+# ---------------------------------------------------------------- the duel
+func _pair(seed: int, style := "irruento", level := 1) -> DuelSim:
+	var d := DuelSim.new()
+	d.setup({"seed": seed, "style": style, "level": level, "fighters": [{"name": "A"}, {"name": "B"}]})
+	d.ai_on = [false, false]
+	d.f[0].pos = Vector2(0, 0.7)
+	d.f[1].pos = Vector2(0, -0.7)
+	return d
+
+func _duel(c: Campaign) -> void:
+	var cfg := Cronache.duel_cfg(c, 1, 3)
+	var d := DuelSim.new()
+	d.setup(cfg)
+	d.ai_on = [true, true]
+	d.step(20000)
+	check(d.over and d.winner >= 0, "duel: a fight ends with a man down (%d ticks)" % d.tick)
+	var again := DuelSim.new()
+	again.setup(cfg)
+	again.ai_on = [true, true]
+	again.step(20000)
+	check(again.tick == d.tick and again.winner == d.winner and again.f[0].hp == d.f[0].hp, "duel: same fighters, same fight")
+	# a guard on the right side stops the blow, on the wrong side it does not
+	d = _pair(1)
+	d.guard(1, DuelSim.LEFT)
+	d.step(20)
+	d.attack(0, DuelSim.LEFT)
+	d.step(d.f[0].t)
+	check(d.f[1].hp == d.f[1].hp_max and d.f[1].wind < 100.0, "duel: a guard on the right side stops the blow and costs breath")
+	d = _pair(1)
+	d.guard(1, DuelSim.RIGHT)
+	d.step(20)
+	d.attack(0, DuelSim.HIGH)
+	d.step(60)
+	check(d.f[1].hp < d.f[1].hp_max, "duel: a guard on the wrong side lets it through")
+	# raised at the last instant it is a parry, and the attacker is thrown off balance
+	d = _pair(2)
+	d.attack(0, DuelSim.HIGH)
+	d.step(d.f[0].t - 4)
+	d.guard(1, DuelSim.HIGH)
+	d.step(4)
+	check(d.f[0].state == DuelSim.S.STAGGER and d.f[1].riposte > 0 and d.f[1].parries == 1, "duel: a guard raised at the last instant is a parry")
+	# a change of side before the blow falls is a feint
+	d = _pair(3)
+	d.attack(0, DuelSim.LEFT)
+	d.step(6)
+	check(d.attack(0, DuelSim.RIGHT) and d.f[0].dir == DuelSim.RIGHT, "duel: a feint changes the side of the blow")
+	d.step(d.f[0].t - 2)
+	check(not d.attack(0, DuelSim.HIGH) and d.f[0].dir == DuelSim.RIGHT, "duel: too late to feint")
+	# the kick opens a guard, the step aside avoids the blow
+	d = _pair(4)
+	d.guard(1, DuelSim.HIGH)
+	d.step(20)
+	d.kick(0)
+	d.step(10)
+	check(d.f[1].state == DuelSim.S.STAGGER, "duel: a kick breaks a guard")
+	d = _pair(5)
+	d.attack(0, DuelSim.HIGH, true)
+	d.step(d.f[0].t - 5)
+	d.dodge(1, Vector2(1, 0))
+	d.step(6)
+	check(d.f[1].hp == d.f[1].hp_max, "duel: a dodge avoids a heavy blow")
+	# out of breath the arm is slow and a held guard gives way
+	d = _pair(6)
+	d.f[1].wind = 3.0
+	d.guard(1, DuelSim.LEFT)
+	d.step(10)
+	d.f[1].wind = 3.0
+	d.attack(0, DuelSim.LEFT)
+	d.step(40)
+	check(d.f[1].hp < d.f[1].hp_max, "duel: without breath the guard breaks")
+	var long := _pair(7)
+	long.f[0].weapon = "lancia"
+	long.f[0].w = DuelSim.WEAPONS["lancia"]
+	long.f[0].pos = Vector2(0, 1.4)
+	long.f[1].pos = Vector2(0, -1.4)
+	long.attack(0, DuelSim.THRUST)
+	long.step(60)
+	check(long.f[1].hp < long.f[1].hp_max, "duel: the spear reaches where the sword does not")
+	for style in DuelSim.STYLES:
+		var easy := _pair(8, style, 3)
+		easy.ai_on = [false, true]
+		easy.step(900)
+		check(easy.f[0].hp < easy.f[0].hp_max, "duel: %s lands blows on a man who stands still" % style)
+
+## a bad day costs: wounds that weigh, captivity paid in gold, time or a night escape
+func _fortune() -> void:
+	var c := Campaign.new()
+	c.new_game(31)
+	var pace := c.speed(c.me())
+	var hp := float((c.battle_cfg(_a_foe(c), 200)["mods"][0] as Dictionary).get("cap_hurt", 1.0))
+	Sorte.wound(c, 6)
+	check(Sorte.wounded(c) and c.speed(c.me()) < pace and hp == 1.0, "fortune: a wounded captain slows the company")
+	check(float(c.battle_cfg(_a_foe(c), 200)["mods"][0].get("cap_hurt", 1.0)) < 1.0, "fortune: and takes the field weakened")
+	var days := c.wound
+	for i in days:
+		Sorte.new_day(c)
+	check(not Sorte.wounded(c), "fortune: wounds heal in %d days" % days)
+	var foe := {"name": "Conte di Prova", "f": "serrata", "kind": "lord"}
+	c.gold = 5000
+	Sorte.capture(c, foe)
+	check(not c.captive.is_empty() and int(c.captive["ransom"]) > 500, "fortune: a lord asks a real ransom (%d)" % int(c.captive.get("ransom", 0)))
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(int(saved.captive.get("ransom", 0)) == int(c.captive["ransom"]), "fortune: captivity survives save and load")
+	var sum := int(c.captive["ransom"])
+	var day := c.day()
+	var coin := c.gold
+	check(Sorte.pay(c) == "" and c.captive.is_empty() and c.day() > day and c.gold <= coin - sum + 200, "fortune: the ransom frees the captain")
+	Sorte.capture(c, foe)
+	c.gold = 10
+	check(Sorte.pay(c) != "" and not c.captive.is_empty(), "fortune: no gold, no ransom")
+	var tries := 0
+	while not c.captive.is_empty() and tries < 20:
+		Sorte.escape(c)
+		tries += 1
+	check(c.captive.is_empty(), "fortune: sooner or later the captain escapes (%d tries)" % tries)
+	Sorte.capture(c, foe)
+	c.gold = 1000
+	var men := c.men(c.me())
+	var waited := Sorte.wait_out(c)
+	check(waited >= 7 and c.captive.is_empty() and c.gold < 1000 and c.men(c.me()) <= men and c.men(c.me()) > 0, "fortune: waiting costs days, coin and men (%d days)" % waited)
+	# defeats lead there: out of many lost battles some end in chains, some in bandages
+	var chains := 0
+	var bandages := 0
+	for i in 60:
+		c.captive = {}
+		c.wound = 0
+		Sorte.after_battle(c, foe, false, {"captain_dead": [true, false]})
+		chains += int(not c.captive.is_empty())
+		bandages += int(c.wound > 0)
+	check(chains > 15 and bandages > 5, "fortune: a lost battle can mean chains (%d) or wounds (%d)" % [chains, bandages])
+	c.captive = {}
+	Sorte.after_battle(c, foe, true, {"captain_dead": [false, false]})
+	check(c.captive.is_empty(), "fortune: the winner goes home free")
+
+func _a_foe(c: Campaign) -> int:
+	for p in c.parties:
+		if p["kind"] == "bandit" and not p.get("gone", false):
+			return int(p["id"])
+	return -1
+
+## the roads to victory, the bands between bandits and lords, a world that keeps fighting
+func _ambitions() -> void:
+	var c := Campaign.new()
+	c.new_game(52)
+	var s := Ambizioni.current(c, "passi")
+	check(not s.is_empty() and c.follow == "passi", "ambitions: a new captain has a first goal (%s)" % s.get("title", ""))
+	var coin := c.gold
+	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
+	Ambizioni.check(c)
+	check(Ambizioni.step_of(c, "passi") == 1 and c.gold > coin, "ambitions: reaching it pays and opens the next")
+	for k in ["bandit_wins", "quests", "contracts"]:
+		Ambizioni.count(c, k)
+	Ambizioni.count(c, "trade", 500)
+	Ambizioni.count(c, "promoted", 12)
+	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "corona" and c.victory == "", "ambitions: after the first steps the road to the crown")
+	c.renown = 900
+	Ambizioni.count(c, "wins", 12)
+	Ambizioni.count(c, "tourneys")
+	Ambizioni.count(c, "lords_beaten", 5)
+	check(c.victory == "", "ambitions: the legend wants a beaten king first")
+	Ambizioni.count(c, "kings_beaten")
+	check(c.victory == "gloria", "ambitions: a road walked to its end is a victory")
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Ambizioni.step_of(saved, "gloria") == Ambizioni.STEPS["gloria"].size() and saved.follow == c.follow, "ambitions: survive save and load")
+	# middle enemies
+	for kind in Campaign.BANDS:
+		var b := c._spawn_band(kind)
+		check(not b.is_empty() and int(b["bounty"]) > 40 and c.men(b) >= 20, "bands: %s, %d men, bounty %d" % [kind, c.men(b), int(b.get("bounty", 0))])
+	var band: Dictionary = c.parties.filter(func(p): return p.has("band"))[0]
+	c.gold = 100
+	var lost := c.renown
+	c.apply_battle(int(band["id"]), {"winner": 0, "lost": [{}, {}], "kills": [10, 0], "captain_dead": [false, false]})
+	check(c.gold >= 100 + int(band["bounty"]) and c.renown > lost, "bands: beating one pays its bounty")
+	# the world: months pass, wars go on, nobody swallows everything
+	var w := Campaign.new()
+	w.new_game(4242)
+	var wars := 99
+	var biggest := 0.0
+	var flips := 0
+	var was := w.towns.map(func(t): return t["f"])
+	for h in 120 * 12:
+		w.advance(2.0)
+		w.pending = -1
+		w.event = -1
+		if h % 12 != 11:
+			continue
+		if h > 120:
+			wars = mini(wars, w.active_wars())
+		for i in w.towns.size():
+			if w.towns[i]["f"] != was[i]:
+				flips += 1
+				was[i] = w.towns[i]["f"]
+	for f in w._realms():
+		biggest = maxf(biggest, w.share(f))
+	check(wars >= 1 and flips >= 3, "world: after four months still at war, %d places changed hands" % flips)
+	check(biggest < 0.5, "world: no realm holds half of the world (%d%%)" % int(biggest * 100.0))
+	check(w.parties.any(func(p): return p.has("band")), "world: bands roam between bandits and lords")
+
+func _camp() -> void:
+	var c := Campaign.new()
+	c.new_game(77)
+	var t: Dictionary = {}
+	for x in c.towns:
+		if x["f"] != "player" and x.get("kind", "town") == "town" and t.is_empty():
+			t = x
+	var tid := int(t["id"])
+	var foe: String = t["f"]
+	c.rep[foe] = -80
+	c.gold = 20000
+	c.food = 5000
+	c.me()["x"] = float(t["x"])
+	c.me()["y"] = float(t["y"]) + 3.0
+	c.me()["tx"] = c.me()["x"]
+	c.me()["ty"] = c.me()["y"]
+	c.me()["regs"] = [{"type": "swords", "men": 120, "xp": 3, "px": 0}, {"type": "archers", "men": 60, "xp": 2, "px": 0}]
+	c.cargo = {"legno": 40, "ferro": 8}
+	var bare := Assedi.cost(c, "trebuchet")
+	check(int(bare["extra"]) == 0 and int(bare["total"]) == int(bare["gold"]), "camp: timber and iron from your wagons cost nothing extra")
+	check(Assedi.order(c, tid, "trebuchet") == "" and int(c.cargo["legno"]) == 10, "camp: the engineers use your timber")
+	check(int(Assedi.cost(c, "catapult")["extra"]) > 0, "camp: missing materials are paid at a markup")
+	check(Assedi.order(c, tid, "catapult") == "" and Assedi.order(c, tid, "ladders") == "", "camp: engines are queued")
+	var days := 0
+	while days < 40 and (Assedi.breaches(c) == 0 or Assedi.built(c, "ladders") == 0):
+		Assedi.day(c, tid)
+		c.pending = -1
+		c.me()["x"] = float(t["x"])
+		c.me()["y"] = float(t["y"]) + 3.0
+		days += 1
+		if c.siege_camp.is_empty():
+			break
+	check(Assedi.built(c, "trebuchet") + Assedi.built(c, "catapult") >= 1, "camp: engines get built (%d days)" % days)
+	check(Assedi.breaches(c) >= 1, "camp: the bombardment opens a breach (%d days)" % days)
+	var cfg := c.siege_cfg(tid, 200)
+	check(int(cfg["engines"].get("ladders", 0)) == 1 and not (cfg["wall_damage"] as Dictionary).is_empty(), "camp: the assault brings engines and finds the breaches")
+	var sim := BattleSim.new()
+	sim.setup(cfg)
+	check(sim.openings().size() >= 1, "camp: a breach on the map is a hole in the wall on the field")
+	c.parties = c.parties.filter(func(p): return p["kind"] != "garrison")
+	var saved := Campaign.new()
+	saved.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Assedi.breaches(saved) == Assedi.breaches(c) and Assedi.built(saved, "ladders") == 1, "camp: survives save and load")
+	t["garrison"] = 12
+	t["foodst"] = 0.0
+	c.siege_camp["hunger"] = 6
+	check(Assedi.terms_chance(c, tid) > 0.8, "camp: a starved, breached town is ready to give in")
+	var tries := 0
+	while t["f"] != "player" and tries < 12:
+		c.siege_camp["asked"] = -1
+		Assedi.offer_terms(c, tid)
+		tries += 1
+	check(t["f"] == "player" and c.siege_camp.is_empty(), "camp: terms hand you the town")
+	var coin := c.gold
+	check(Assedi.sack(c, tid) == "" and c.gold > coin, "camp: a town just taken can be sacked, once")
+	check(Assedi.sack(c, tid) != "", "camp: not twice")
+	# a lord comes for it
+	var lord: Dictionary = {}
+	for p in c.parties:
+		if p["kind"] == "lord" and p["f"] == foe and lord.is_empty():
+			lord = p
+	check(not lord.is_empty(), "camp: the old owner still has lords")
+	if lord.is_empty():
+		return
+	lord["x"] = float(t["x"]) + 4.0
+	lord["y"] = float(t["y"])
+	lord["goal"] = "siege"
+	lord["goal_id"] = tid
+	c.alarm = -1
+	Assedi.ai_day(c)
+	check(t.has("siege") and c.alarm == tid, "camp: your town under siege raises the alarm")
+	var stay := Vector2(lord["x"], lord["y"])
+	c._think(lord)
+	check(lord["goal"] == "siege" and Vector2(lord["tx"], lord["ty"]).distance_to(stay) < 0.1, "camp: besiegers hold their camp")
+	var d := c.defence_cfg(tid, 200)
+	check(int(d["def_side"]) == 0 and (d["armies"][0]["regs"] as Array).size() > int(d["own_regs"]), "camp: the garrison fights at your orders")
+	var before := int(t["garrison"])
+	var lost := {}
+	lost[int(d["own_regs"])] = 5
+	c.apply_battle(int(lord["id"]), {"winner": 0, "lost": [lost, {}], "kills": [20, 0], "captain_dead": [false, false], "defence": tid, "own_regs": d["own_regs"], "siege": true})
+	check(not t.has("siege") and int(t["garrison"]) < before and t["f"] == "player", "camp: a held wall ends the siege and costs the garrison")
+	# left alone, a weak town falls
+	var any: Dictionary = {}
+	for p in c.parties:
+		if p["kind"] == "lord" and p["f"] == foe and not p.get("gone", false):
+			any = p
+	if any.is_empty():
+		return
+	t["garrison"] = 8
+	any["x"] = float(t["x"]) + 4.0
+	any["y"] = float(t["y"])
+	any["goal"] = "siege"
+	any["goal_id"] = tid
+	any["regs"] = [{"type": "swords", "men": 200, "xp": 3}]
+	for i in 30:
+		Assedi.ai_day(c)
+		if t["f"] == foe:
+			break
+	check(t["f"] == foe and not t.has("siege"), "camp: a town nobody relieves falls")

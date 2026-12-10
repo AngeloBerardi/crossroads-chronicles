@@ -12,13 +12,16 @@ extends RefCounted
 
 ## the tree: from each type, what it can become
 const TREE := {
-	"recruit": ["militia", "archers"],
-	"militia": ["spears", "swords", "lightcav"],
+	"recruit": ["militia", "javelin", "archers"],
+	"militia": ["lightcav", "swords", "spears", "macemen"],
+	"javelin": ["marines", "handgunners"],
+	"archers": ["longbow", "xbows"],
+	"lightcav": ["knights", "stradiots", "mcrossbow"],
+	"swords": ["rotellieri", "twohanders"],
 	"spears": ["pikes", "halberds"],
-	"swords": ["rotellieri", "halberds"],
-	"archers": ["xbows"],
-	"xbows": ["pavesari"],
-	"lightcav": ["knights"],
+	"macemen": ["halberds", "twohanders"],
+	"marines": ["rotellieri"],
+	"xbows": ["pavesari", "mcrossbow"],
 	"knights": ["gendarmi"],
 	"bandits": ["militia"],
 	"brigands": ["archers"],
@@ -150,6 +153,7 @@ static func promote(c: Campaign, from: String, to: String, n: int) -> String:
 	normalize(c)
 	Eroe.practice(c, "comando", 2.0 + n * 0.5)
 	c._note("%d uomini promossi: ora sono %s.", [n, "unit_" + to])
+	Ambizioni.count(c, "promoted", n)
 	return ""
 
 ## how many promotions are waiting (for the badges)

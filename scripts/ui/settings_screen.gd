@@ -55,13 +55,16 @@ func _ready() -> void:
 	_toggle(L.t("Ombre"), Settings.shadows, func(x): Settings.shadows = x)
 	_slider(L.t("Effetti sonori"), 0, 1, 0.1, Settings.sfx_volume, func(x): Settings.sfx_volume = x)
 	_slider(L.t("Musica"), 0, 1, 0.1, Settings.music_volume, func(x): Settings.music_volume = x)
-	var lang := UI.hbox(10)
-	lang.add_child(UI.label(L.t("Lingua"), 22))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lang.add_child(sp)
-	lang.add_child(UI.button("Italiano", func(): _lang("it"), 140, 48))
-	lang.add_child(UI.button("English", func(): _lang("en"), 140, 48))
+	v.add_child(UI.label(L.t("Lingua"), 22))
+	var lang := GridContainer.new()
+	lang.columns = 3
+	lang.add_theme_constant_override("h_separation", 10)
+	lang.add_theme_constant_override("v_separation", 8)
+	for code in L.NAMES:
+		var lc: String = code
+		var lb := UI.pill(L.NAMES[lc], func(): _lang(lc), Settings.lang == lc, 170, 48)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lang.add_child(lb)
 	v.add_child(lang)
 	var sc := Pager.new()
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)

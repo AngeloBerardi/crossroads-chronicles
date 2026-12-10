@@ -14,7 +14,8 @@ uniform vec3 zone_col : source_color = vec3(1.0, 0.84, 0.36);
 uniform vec3 earth : source_color = vec3(0.62, 0.50, 0.34);
 uniform vec3 rock : source_color = vec3(0.70, 0.65, 0.55);
 uniform float detail = 1.0;
-uniform float town_z = -100000.0;       // sieges: streets and yards inside the walls (z < town_z)
+uniform float town_z = -100000.0;       // sieges: streets and yards inside the walls
+uniform float town_dir = 1.0;           // 1: the town is at z < town_z, -1: beyond it
 uniform vec4 plot_rect[4];              // cultivated plots: centre x, z, half width, half depth
 uniform vec4 plot_info[4];              // angle, kind (0 wheat, 1 vines, 2 orchard, 3 ploughed, 4 young), used
 varying vec3 wnrm;
@@ -86,7 +87,7 @@ void fragment() {
 	float sn = snow * smoothstep(0.3, 0.12, slope) * (0.78 + 0.22 * fine.r);
 	c = mix(c, lin(vec3(0.93, 0.95, 0.99)) * (0.9 + 0.1 * stroke), clamp(sn, 0.0, 1.0));
 	// inside the walls: packed earth and cobbles
-	if (wpos.z < town_z) {
+	if ((wpos.z - town_z) * town_dir < 0.0) {
 		vec4 cb = texture(noise_tex, p * 0.07);
 		vec3 cob = lin(mix(vec3(0.80, 0.73, 0.61), vec3(0.90, 0.84, 0.70), cb.b)) * (0.78 + 0.22 * smoothstep(0.15, 0.45, cb.a));
 		c = mix(lin(vec3(0.78, 0.67, 0.48)) * (0.9 + 0.2 * fine.r), cob, smoothstep(0.4, 0.6, mid.r));

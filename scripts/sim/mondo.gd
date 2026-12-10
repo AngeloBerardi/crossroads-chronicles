@@ -115,9 +115,15 @@ static func arrivals(c: Campaign) -> void:
 			if p.get("escort", false):
 				progress(c, "arrived", int(p["id"]))
 			if p.get("own", false):
+				var had := int(p.get("qty", 0))
 				var prof := Commercio.caravan_profit(c, p, t)
-				c.gold += prof
-				c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
+				c.gold = maxi(0, c.gold + prof)
+				if prof > 0:
+					Ambizioni.count(c, "caravan_gain", prof)
+				if had > 0 and prof > 0:
+					c._note("La carovana della compagnia vende %s a %s: %d fiorini di guadagno.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"], prof])
+				elif had > 0:
+					c._note("La carovana della compagnia svende %s a %s: il mercato è cambiato.", [Borghi.GOOD_NAME.get(g, g).to_lower(), t["name"]])
 				Regno.next_leg(c, p)
 				continue
 			p["gone"] = true
@@ -126,22 +132,28 @@ static func arrivals(c: Campaign) -> void:
 static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 	if p["kind"] != "caravan" and p["kind"] != "villagers":
 		return
+	if p.get("own", false):
+		c._note("La vostra carovana è stata assalita: carico e capitale sono perduti.")
 	var tid := int(p.get("goal_id", -1))
 	if tid < 0 or tid >= c.towns.size():
 		return
 	var t: Dictionary = c.towns[tid]
 	var g: String = p.get("good", "grano")
-	if t.has("prices") and t["prices"].has(g):
-		t["prices"][g] = int(t["prices"][g] * 1.15) + 1
+	if t.has("stock") and t["prices"].has(g):
+		t["stock"][g] = float(t["stock"].get(g, 0.0)) * 0.8
+		t["prices"][g] = Borghi.price(t, g)
 	t["prosper"] = maxf(0.5, float(t.get("prosper", 1.0)) - 0.05)
 
 static func new_day(c: Campaign) -> void:
+	# a trip lasts a day or two: each morning many set out again, or the roads fall empty
 	var cv := c.parties.filter(func(p): return p["kind"] == "caravan").size()
-	if cv < 22 and c.rng.randf() < 0.8:
-		spawn_caravan(c)
+	for k in mini(10, 22 - cv):
+		if c.rng.randf() < 0.85:
+			spawn_caravan(c)
 	var vl := c.parties.filter(func(p): return p["kind"] == "villagers").size()
-	if vl < 18 and c.rng.randf() < 0.7:
-		spawn_villagers(c)
+	for k in mini(8, 18 - vl):
+		if c.rng.randf() < 0.8:
+			spawn_villagers(c)
 	# workshops pay out
 	Borghi.workshop_day(c)
 	# quests run out
@@ -175,13 +187,16 @@ static func new_day(c: Campaign) -> void:
 					var heirs := c._realms().filter(func(g): return not c.fallen.has(g))
 					if not heirs.is_empty():
 						p["f"] = heirs[c.rng.randi_range(0, heirs.size() - 1)]
-	# lords grow their armies at home in peace
+	# lords grow their armies at home in peace, as far as their lands can feed them;
+	# a realm down to its last towns raises men in a hurry
+	var held := {}
+	for t in c.towns:
+		held[t["f"]] = int(held.get(t["f"], 0)) + 1
 	for p in c.parties:
-		if p["kind"] == "lord" and c.rng.randf() < 0.15:
-			var cul: String = DB.FACTIONS.get(p["f"], DB.FACTIONS["valdor"])["culture"]
-			var pool: Array = DB.CULTURES[cul]
-			var u: String = pool[c.rng.randi_range(0, pool.size() - 1)]
-			p["regs"].append({"type": u, "men": int(DB.UNITS[u]["men"] * 0.7), "xp": 0})
+		var cap := 70 + mini(50, c.day() / 4) + (40 if p.get("king", false) else 0)
+		var urge := 0.3 if int(held.get(p["f"], 0)) <= 4 else 0.15
+		if p["kind"] == "lord" and c.men(p) < cap and c.rng.randf() < urge:
+			p["regs"].append(Schiere.squad(str(p["f"]), str(p.get("doctrine", "martello")), c.rng.randi_range(0, 5), c.rng, 0.7))
 
 # ---------------------------------------------------------------- talking
 ## options the player can say to a party (key, text)
@@ -518,6 +533,7 @@ static func progress(c: Campaign, event: String, arg: int) -> void:
 				if c.lords.has(q["lord"]):
 					c.lords[q["lord"]]["rel"] = int(c.lords[q["lord"]]["rel"]) + 12
 			c._note("Incarico compiuto: %s. Ricompensa: %d fiorini.", [q["title"], int(q["reward"])])
+			Ambizioni.count(c, "quests")
 
 # ---------------------------------------------------------------- workshops
 const WORKSHOP_COST := 900

@@ -39,7 +39,7 @@ static func town_entries(w: Node, v: VBoxContainer, tid: int) -> void:
 			w._open_town(tid), c.gold >= Commercio.FONDACO_COST)
 	for n2 in c.news:
 		if int(n2.get("town", -1)) == tid:
-			v.add_child(UI.chip(L.t(Eventi.describe(c, n2)), UI.BRASS, 14))
+			v.add_child(UI.chip(Eventi.describe(c, n2, L.t), UI.BRASS, 14))
 
 static func page(w: Node, v: VBoxContainer, tid: int, tab: String) -> void:
 	match tab:
@@ -51,104 +51,282 @@ static func page(w: Node, v: VBoxContainer, tid: int, tab: String) -> void:
 
 # ---------------------------------------------------------------- market
 
+const MARKET_TABS := [["compra", "Compra"], ["vendi", "Vendi"], ["viveri", "Viveri"], ["trasporto", "Trasporto"], ["carovane", "Carovane"]]
+static var sub := "compra"          # the open tab of the market
+static var show_all := false        # every good, or only the ones worth a look
+static var capital := 1             # the caravan being planned
+static var escort := 0
+static var route_pick := -1
+
 static func _market(w: Node, v: VBoxContainer, tid: int) -> void:
 	var c: Campaign = w.c
 	var t: Dictionary = c.towns[tid]
 	Borghi.ensure_town(c, t)
 	Commercio.record(c, t)
+	var tabs := UI.hbox(6)
+	for m in MARKET_TABS:
+		var key: String = m[0]
+		tabs.add_child(UI.pill(L.t(m[1]), func():
+			sub = key
+			w._open_town(tid, "mercato"), sub == key, 112, 46))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(gap)
+	var used := Cronache.cargo_count(c)
+	var room := Cronache.capacity(c)
+	tabs.add_child(UI.ichip("bag", "%d / %d" % [used, room], UI.RED if used >= room else UI.PARCH, L.t("Carico"), 17))
+	tabs.add_child(UI.ichip("coin", "%d" % c.gold, UI.PARCH, L.t("Fiorini"), 17))
+	var duty := Commercio.duty(c, t)
+	if duty > 0.0:
+		tabs.add_child(UI.ichip("scales", "%d%%" % int(round(duty * 100.0)), UI.PARCH, L.t("Dazio sulle vendite"), 17))
+	v.add_child(tabs)
+	match sub:
+		"vendi": _sell_tab(w, v, tid)
+		"viveri": _food_tab(w, v, tid)
+		"trasporto": _carry_tab(w, v, tid)
+		"carovane": _caravan_tab(w, v, tid)
+		_: _buy_tab(w, v, tid)
+
+## cheap, fair or dear against the good's usual worth
+static func _verdict(price: int, g: String) -> Array:
+	var k := float(price) / float(Borghi.GOODS[g]["base"])
+	if k <= 0.78:
+		return ["a buon prezzo", UI.GREEN]
+	if k >= 1.3:
+		return ["caro", UI.RED]
+	return ["nella norma", UI.MUTED]
+
+static func _event_tag(t: Dictionary, g: String) -> String:
+	var ev := float((t.get("ev", {}) as Dictionary).get(g, 1.0))
+	if ev > 1.05:
+		return "  ·  " + L.t("rincaro")
+	if ev < 0.95:
+		return "  ·  " + L.t("ribasso")
+	return ""
+
+static func _cell(width: float, top: String, bottom: String, col := UI.PARCH, bcol := UI.MUTED, size := 19) -> VBoxContainer:
+	var box := UI.vbox(0)
+	box.custom_minimum_size = Vector2(width, 0)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	var a := UI.label(top, size, col)
+	a.clip_text = true
+	box.add_child(a)
+	var b := UI.label(bottom, 13, bcol)
+	b.clip_text = true
+	box.add_child(b)
+	return box
+
+static func _line(v: VBoxContainer) -> HBoxContainer:
+	var card := UI.card(6)
+	var h := UI.hbox(8)
+	card.add_child(h)
+	v.add_child(card)
+	return h
+
+static func _buy_tab(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var t: Dictionary = c.towns[tid]
+	var rows: Array = []
+	var free := Cronache.capacity(c) - Cronache.cargo_count(c)
+	for g in Borghi.GOODS:
+		var best := Commercio.best_market(c, g, tid)
+		var plan := {"n": 0, "cost": 0, "revenue": 0}
+		if not best.is_empty():
+			plan = Commercio.load_plan(c, tid, int(best["town"]), g, free, c.gold)
+		var gain := int(plan["revenue"]) - int(plan["cost"])
+		var spec: bool = (t.get("spec", []) as Array).has(g)
+		if show_all or gain > 0 or spec:
+			rows.append({"g": g, "best": best, "n": int(plan["n"]), "gain": gain, "spec": spec})
+	rows.sort_custom(func(a, b): return a["gain"] > b["gain"] if a["gain"] != b["gain"] else a["spec"] and not b["spec"])
+	var h0 := UI.hbox(8)
+	var hint := UI.wrap(L.t("Comprate dove la merce abbonda, rivendete dove manca: ogni carico comprato alza il prezzo, ogni carico venduto lo abbassa."), 15, UI.MUTED)
+	h0.add_child(hint)
+	h0.add_child(UI.pill(L.t("Tutte le merci"), func():
+		show_all = not show_all
+		w._open_town(tid, "mercato"), show_all, 170, 44))
+	v.add_child(h0)
+	if rows.is_empty():
+		v.add_child(UI.wrap(L.t("Qui non c'è nulla che convenga portare altrove, per quanto ne sapete. Visitate altri mercati e ascoltate i mercanti."), 18, UI.MUTED))
+	for r in rows:
+		var g: String = r["g"]
+		var h := _line(v)
+		var stock := int(float(t["stock"].get(g, 0.0)))
+		var note := L.t("specialità del luogo") if r["spec"] else (L.t("qui manca") if (t.get("want", []) as Array).has(g) else "")
+		if Cronache.weight(g) > 1:
+			note += ("  ·  " if note != "" else "") + L.t("ingombro %d") % Cronache.weight(g)
+		h.add_child(_cell(235, gname(g), note + _event_tag(t, g)))
+		var price := Cronache.buy_price(c, t, g)
+		var ver := _verdict(price, g)
+		h.add_child(_cell(105, "%d" % price, L.t(ver[0]), ver[1], ver[1], 22))
+		h.add_child(_cell(90, "%d" % stock, L.t("in piazza"), UI.PARCH, UI.MUTED, 18))
+		var best: Dictionary = r["best"]
+		if best.is_empty():
+			h.add_child(_cell(300, L.t("nessun mercato noto"), "", UI.MUTED, UI.MUTED, 16))
+		else:
+			var to: String = c.towns[int(best["town"])]["name"]
+			var bottom := L.t("%.1f giorni  ·  visto %s") % [float(best.get("days", 0.0)), _age(c, int(best["town"]))]
+			if int(r["gain"]) > 0:
+				h.add_child(_cell(300, L.t("a %s: +%d con %d carichi") % [to, int(r["gain"]), int(r["n"])], bottom, UI.GREEN, UI.MUTED, 17))
+			else:
+				h.add_child(_cell(300, L.t("a %s si vende a %d") % [to, int(best["price"])], bottom, UI.MUTED, UI.MUTED, 16))
+		var gg := g
+		for q in [1, 10]:
+			var qq: int = q
+			var b := UI.button("+%d" % q, func():
+				w._say(Cronache.trade(c, t, gg, qq))
+				w._open_town(tid, "mercato"), 66, 46)
+			b.disabled = stock < 1 or Cronache.room_for(c, g) < 1 or c.gold < price
+			h.add_child(b)
+		var n := int(r["n"])
+		var all := UI.button("+%d" % n if n > 0 else "+0", func():
+			w._say(Cronache.trade(c, t, gg, n))
+			w._open_town(tid, "mercato"), 76, 46)
+		all.disabled = n <= 0
+		all.tooltip_text = L.t("Il carico che conviene portare")
+		h.add_child(all)
+
+static func _sell_tab(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var t: Dictionary = c.towns[tid]
+	var duty := Commercio.duty(c, t)
+	if c.cargo.is_empty():
+		v.add_child(UI.wrap(L.t("I carri sono vuoti."), 19, UI.MUTED))
+		return
+	if duty > 0.0:
+		v.add_child(UI.wrap(L.t("Di nascosto: il contrabbandiere compra senza dazio e paga meglio; se vi colgono, merce sequestrata e multa."), 15, UI.MUTED))
+	for g in c.cargo.keys():
+		var gg: String = g
+		var have := int(c.cargo[g])
+		var h := _line(v)
+		var cost := float(c.paid.get(g, 0.0))
+		h.add_child(_cell(220, "%s  x %d" % [gname(g), have], (L.t("pagato %d a carico") % int(round(cost))) if cost > 0.0 else "", UI.BRASS))
+		var price := Cronache.sell_price(c, t, g)
+		var margin := price - int(round(cost))
+		var col := UI.PARCH if cost <= 0.0 else (UI.GREEN if margin > 0 else UI.RED)
+		var all := Cronache.quote(c, t, g, -have)
+		h.add_child(_cell(150, "%d" % price, L.t("tutto: %d") % int(all["gold"]), col, UI.MUTED, 22))
+		var best := Commercio.best_market(c, g, tid)
+		if best.is_empty():
+			h.add_child(_cell(260, "", "", UI.MUTED))
+		else:
+			var better := int(best["price"]) > price
+			h.add_child(_cell(260, L.t("a %s: %d") % [c.towns[int(best["town"])]["name"], int(best["price"])],
+				L.t("%.1f giorni  ·  visto %s") % [float(best.get("days", 0.0)), _age(c, int(best["town"]))], UI.GREEN if better else UI.MUTED, UI.MUTED, 17))
+		for q in [1, 10]:
+			var qq: int = q
+			h.add_child(UI.button("-%d" % q, func():
+				w._say(Cronache.trade(c, t, gg, -qq))
+				w._open_town(tid, "mercato"), 64, 46))
+		h.add_child(UI.button(L.t("Tutto"), func():
+			w._say(Cronache.trade(c, t, gg, -have))
+			w._open_town(tid, "mercato"), 82, 46))
+		if duty > 0.0:
+			var s := UI.button(L.t("Di nascosto"), func():
+				w._say(Commercio.smuggle(c, t, gg, mini(10, have)))
+				w._open_town(tid, "mercato"), 130, 46)
+			s.tooltip_text = L.t("Fino a dieci carichi senza dazio")
+			h.add_child(s)
+
+static func _food_tab(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var t: Dictionary = c.towns[tid]
 	var fp := Cronache.food_price(c, t)
-	v.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 20))
-	var fh := UI.hbox(8)
-	for q in [20, 60]:
+	v.add_child(UI.label(L.t("Viveri: %d (bastano %d giorni)") % [c.food, c.food / maxi(1, Cronache.food_per_day(c))], 22, UI.BRASS))
+	v.add_child(UI.wrap(L.t("Il pane segue il prezzo del grano: nelle pianure costa poco, in carestia moltissimo."), 16, UI.MUTED))
+	for q in [20, 60, 200]:
 		var qq: int = q
-		fh.add_child(UI.button(L.t("Compra %d viveri") % q + "  (%d)" % int(ceil(q * fp)), func():
+		w._row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(ceil(q * fp)), func():
 			if not Cronache.buy_food(c, qq, fp):
 				w._toast(L.t("Oro insufficiente."))
-			w._open_town(tid, "mercato"), 230, 46))
-	v.add_child(fh)
-	w._row(v, "horse", L.t("Fonda una carovana della compagnia (gira le città e porta guadagni)"), "1000", func():
-		w._say(Regno.own_caravan(c, tid))
-		w._open_town(tid, "mercato"), c.gold >= 1000, 110)
-	var duty := Commercio.duty(c, t)
-	if duty > 0.0 and not c.cargo.is_empty():
-		var h2 := UI.hbox(8)
-		var l2 := UI.wrap(L.t("Il contrabbandiere compra senza dazio e paga meglio; se vi colgono, merce sequestrata e multa."), 15, UI.MUTED)
-		l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h2.add_child(l2)
-		var g0: String = c.cargo.keys()[0]
-		h2.add_child(UI.button(L.t("Contrabbanda 5 %s") % gname(g0).to_lower(), func():
-			w._say(Commercio.smuggle(c, t, g0, 5))
-			w._open_town(tid, "mercato"), 250, 46))
-		v.add_child(h2)
-	var info := L.t("Carri %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)]
-	if duty > 0.0:
-		info += "  ·  " + L.t("dazio sulle vendite %d%%") % int(round(duty * 100.0))
-	if Commercio.discount(c) > 0.0:
-		info += "  ·  " + L.t("sconto della gilda %d%%") % int(round(Commercio.discount(c) * 100.0))
-	v.add_child(UI.label(info, 18, UI.BRASS))
-	var spec := (t.get("spec", []) as Array).map(func(g): return gname(g))
-	var want := (t.get("want", []) as Array).map(func(g): return gname(g))
-	v.add_child(UI.wrap(L.t("Qui si fa: %s.  Qui manca: %s.") % [", ".join(spec), ", ".join(want)], 16, UI.MUTED))
-	# goods: yours first, then what the town makes, then the rest
-	var goods: Array = Borghi.GOODS.keys()
-	goods.sort_custom(func(a, b): return _order(c, t, a) < _order(c, t, b))
-	for g in goods:
-		var gg: String = g
-		var buy := Cronache.buy_price(c, t, g)
-		var sell := Cronache.sell_price(c, t, g)
-		var have := int(c.cargo.get(g, 0))
-		var tag := ""
-		if (t.get("spec", []) as Array).has(g):
-			tag = "  ·  " + L.t("specialità")
-		elif (t.get("want", []) as Array).has(g):
-			tag = "  ·  " + L.t("ricercato")
-		var ev := float((t.get("ev", {}) as Dictionary).get(g, 1.0))
-		if ev > 1.05:
-			tag += "  ·  " + L.t("rincaro")
-		elif ev < 0.95:
-			tag += "  ·  " + L.t("ribasso")
-		var best := _best_elsewhere(c, tid, g)
-		var sub := L.t("compra %d  ·  vendi %d  ·  sui carri %d") % [buy, sell, have]
-		if not best.is_empty():
-			sub += "  ·  " + L.t("a %s si vende a %d (%s)") % [c.towns[int(best["t"])]["name"], int(best["p"]), _age(c, int(best["t"]))]
-		var h := UI.hbox(8)
-		var tv := UI.vbox(0)
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_child(UI.label(gname(g) + tag, 19, UI.PARCH if have == 0 else UI.BRASS))
-		tv.add_child(UI.label(sub, 14, UI.MUTED))
-		h.add_child(tv)
-		for q in [1, 5]:
-			var qq: int = q
-			h.add_child(UI.button("+%d" % q, func():
-				w._say(Cronache.trade(c, t, gg, qq))
-				w._open_town(tid, "mercato"), 58, 46))
-		for q in [1, 5]:
-			var qq2: int = q
-			var b := UI.button("-%d" % q, func():
-				w._say(Cronache.trade(c, t, gg, -qq2))
-				w._open_town(tid, "mercato"), 58, 46)
-			b.disabled = have <= 0
-			h.add_child(b)
-		v.add_child(h)
+			w._open_town(tid, "mercato"), c.gold >= int(ceil(q * fp)), 130)
 
-static func _order(c: Campaign, t: Dictionary, g: String) -> int:
-	if int(c.cargo.get(g, 0)) > 0:
-		return 0
-	if (t.get("spec", []) as Array).has(g):
-		return 1
-	if (t.get("want", []) as Array).has(g):
-		return 2
-	return 3
+static func _carry_tab(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var packs := Cronache.capacity(c) - c.mules * int(Commercio.BEASTS["mulo"]["room"]) - c.wagons * int(Commercio.BEASTS["carro"]["room"])
+	v.add_child(UI.label(L.t("Potete portare %d carichi: %d a spalla, %d sui muli, %d sui carri.") % [Cronache.capacity(c), packs,
+		c.mules * int(Commercio.BEASTS["mulo"]["room"]), c.wagons * int(Commercio.BEASTS["carro"]["room"])], 20, UI.BRASS))
+	v.add_child(UI.label(L.t("Bestie e carovane costano %d fiorini al giorno.  ·  I carri rallentano la marcia del %d%%.") % [Commercio.transport_keep(c), int(round(minf(0.24, c.wagons * 0.03) * 100.0))], 17, UI.MUTED))
+	for kind in Commercio.BEASTS:
+		var k: String = kind
+		var b: Dictionary = Commercio.BEASTS[k]
+		var h := _line(v)
+		h.add_child(_cell(230, "%s  x %d" % [L.t(b["name"]), Commercio.beasts(c, k)], L.t("al massimo %d") % Commercio.beast_limit(c, k), UI.BRASS, UI.MUTED, 21))
+		var d := _cell(420, L.t(b["desc"]), L.t("costa %d, mantenerlo %d al giorno") % [int(b["cost"]), int(b["keep"])], UI.PARCH, UI.MUTED, 17)
+		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(d)
+		var buy := UI.button(L.t("Compra") + "  %d" % int(b["cost"]), func():
+			w._say(Commercio.buy_beast(c, k))
+			w._open_town(tid, "mercato"), 170, 48)
+		buy.disabled = c.gold < int(b["cost"]) or Commercio.beasts(c, k) >= Commercio.beast_limit(c, k)
+		h.add_child(buy)
+		var sell := UI.button(L.t("Vendi") + "  %d" % (int(b["cost"]) / 2), func():
+			w._say(Commercio.sell_beast(c, k))
+			w._open_town(tid, "mercato"), 150, 48)
+		sell.disabled = Commercio.beasts(c, k) <= 0
+		h.add_child(sell)
 
-static func _best_elsewhere(c: Campaign, tid: int, g: String) -> Dictionary:
-	var best := {}
-	for k in c.ledger:
-		if int(k) == tid:
-			continue
-		var p := Commercio.known_price(c, int(k), g)
-		if p > 0 and (best.is_empty() or p > int(best["p"])):
-			best = {"t": int(k), "p": int(p * 0.82)}
-	return best
+static func _caravan_tab(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var mine := Regno.own_caravans(c)
+	v.add_child(UI.label(L.t("Carovane del clan: %d di %d") % [mine.size(), Regno.caravan_limit(c)], 20, UI.BRASS))
+	for p in mine:
+		var pid := int(p["id"])
+		var h := _line(v)
+		var to: String = c.towns[int(p.get("goal_id", 0))]["name"]
+		var load := (L.t("Porta %d carichi di %s a %s") % [int(p.get("qty", 0)), gname(p.get("good", "grano")).to_lower(), to]) if int(p.get("qty", 0)) > 0 else (L.t("Viaggia scarica verso %s") % to)
+		var left := _cell(520, load, L.t("%d viaggi  ·  guadagno %d  ·  capitale %d") % [int(p.get("trips", 0)), int(p.get("earned", 0)), int(p.get("capital", 600))], UI.PARCH, UI.MUTED, 18)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(left)
+		h.add_child(UI.button(L.t("Richiama"), func():
+			w._say(Regno.dismiss_caravan(c, pid))
+			w._open_town(tid, "mercato"), 150, 46))
+	if mine.size() >= Regno.caravan_limit(c):
+		v.add_child(UI.wrap(L.t("Per mantenerne altre deve crescere il rango del clan."), 16, UI.MUTED))
+		return
+	v.add_child(UI.section(L.t("Una nuova carovana")))
+	var cr := UI.hbox(6)
+	cr.add_child(_cell(110, L.t("Capitale"), L.t("per le merci")))
+	for k in Regno.CARAVAN_CAPITAL.size():
+		var kk: int = k
+		cr.add_child(UI.pill("%d" % Regno.CARAVAN_CAPITAL[k], func():
+			capital = kk
+			w._open_town(tid, "mercato"), capital == k, 110, 46))
+	v.add_child(cr)
+	var er := UI.hbox(6)
+	er.add_child(_cell(110, L.t("Scorta"), L.t("contro i briganti")))
+	for k in 3:
+		var kk2: int = k
+		var name: String = ["9 uomini", "19 uomini", "33 uomini"][k]
+		er.add_child(UI.pill(L.t(name) + ("  +%d" % Regno.CARAVAN_GUARDS[k] if k > 0 else ""), func():
+			escort = kk2
+			w._open_town(tid, "mercato"), escort == k, 160, 46))
+	v.add_child(er)
+	var known := Commercio.routes(c, 3, tid, Commercio.caravan_room(c), Regno.CARAVAN_CAPITAL[capital])
+	if route_pick >= known.size():
+		route_pick = -1
+	var rr := HFlowContainer.new()
+	rr.add_theme_constant_override("h_separation", 6)
+	rr.add_theme_constant_override("v_separation", 6)
+	rr.add_child(UI.pill(L.t("Decide il capocarovana"), func():
+		route_pick = -1
+		w._open_town(tid, "mercato"), route_pick < 0, 230, 46))
+	for k in known.size():
+		var kk3: int = k
+		var r: Dictionary = known[k]
+		rr.add_child(UI.pill(L.t("%s a %s  +%d") % [gname(r["good"]), c.towns[int(r["to"])]["name"], int(r["profit"])], func():
+			route_pick = kk3
+			w._open_town(tid, "mercato"), route_pick == k, 0, 46))
+	v.add_child(rr)
+	var cost := Regno.caravan_cost(Regno.CARAVAN_CAPITAL[capital], escort)
+	var go := UI.primary(L.t("Fonda la carovana") + "  %d" % cost, func():
+		var route := {}
+		if route_pick >= 0:
+			var r: Dictionary = known[route_pick]
+			route = {"a": tid, "b": int(r["to"]), "good": r["good"]}
+		w._say(Regno.own_caravan(c, tid, Regno.CARAVAN_CAPITAL[capital], escort, route))
+		w._open_town(tid, "mercato"), 360, 54)
+	go.disabled = c.gold < cost
+	v.add_child(go)
 
 static func _age(c: Campaign, tid: int) -> String:
 	var a := Commercio.age(c, tid)

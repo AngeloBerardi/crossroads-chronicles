@@ -9,11 +9,11 @@ extends RefCounted
 # ---------------------------------------------------------------- goods
 const GOODS := {
 	"grano": {"base": 10, "food": true}, "pesce": {"base": 14, "food": true}, "uva": {"base": 12, "food": true}, "olive": {"base": 13, "food": true},
-	"lana": {"base": 18}, "pelli": {"base": 16}, "ferro": {"base": 26}, "legno": {"base": 12}, "argilla": {"base": 8}, "sale": {"base": 24, "food": true},
+	"lana": {"base": 18}, "pelli": {"base": 16}, "ferro": {"base": 26, "w": 2}, "legno": {"base": 12, "w": 2}, "argilla": {"base": 8, "w": 2}, "sale": {"base": 24, "food": true},
 	"spezie": {"base": 60, "food": true},
 	"vino": {"base": 28, "food": true}, "olio": {"base": 30, "food": true}, "birra": {"base": 20, "food": true}, "panno": {"base": 46},
-	"cuoio": {"base": 38}, "attrezzi": {"base": 52}, "vasellame": {"base": 26}, "arredi": {"base": 40},
-	"formaggio": {"base": 22, "food": true}, "miele": {"base": 26, "food": true}, "marmo": {"base": 34}, "argento": {"base": 110},
+	"cuoio": {"base": 38}, "attrezzi": {"base": 52}, "vasellame": {"base": 26, "w": 2}, "arredi": {"base": 40, "w": 2},
+	"formaggio": {"base": 22, "food": true}, "miele": {"base": 26, "food": true}, "marmo": {"base": 34, "w": 3}, "argento": {"base": 110},
 	"seta": {"base": 95}, "vetro": {"base": 48}, "carta": {"base": 44}, "tinture": {"base": 40},
 }
 const GOOD_NAME := {"grano": "Grano", "pesce": "Pesce", "uva": "Uva", "olive": "Olive", "lana": "Lana", "pelli": "Pelli", "ferro": "Ferro", "legno": "Legname",
@@ -106,12 +106,8 @@ static func ensure_town(c: Campaign, t: Dictionary) -> void:
 		t["tax"] = 1
 	if not t.has("gov"):
 		t["gov"] = ""
-	var st := {}
-	for g in GOODS:
-		st[g] = float(c.rng.randi_range(4, 20))
-	t["stock"] = st
 	t["low"] = 0
-	_prices(c, t)
+	restock(c, t)
 
 static func ensure_village(c: Campaign, s: Dictionary) -> void:
 	if s.has("prod"):
@@ -226,6 +222,8 @@ static func new_day(c: Campaign) -> void:
 			var tt: Dictionary = c.towns[int(p["goal_id"])]
 			if Vector2(p["x"], p["y"]).distance_to(Vector2(tt["x"], tt["y"])) < 9.0:
 				besieged[int(tt["id"])] = true
+	if not c.siege_camp.is_empty():
+		besieged[int(c.siege_camp["town"])] = true
 	var near_bandits := {}
 	for p in c.parties:
 		if p["kind"] == "bandit" and not p.get("gone", false):
@@ -347,16 +345,7 @@ static func _town_day(c: Campaign, t: Dictionary, sieged: bool, food_in: float, 
 		var opts: Array = (BUILD_TOWN if town else BUILD_CASTLE).filter(func(k): return int(b[k]) < 3)
 		if not opts.is_empty():
 			t["queue"].append(opts[c.rng.randi_range(0, opts.size() - 1)])
-	# market: people consume, workshops work, prices follow stock
-	for g in t["stock"]:
-		var d := demand(t, g)
-		t["stock"][g] = maxf(0.0, float(t["stock"][g]) - d)
-	for w in t.get("ws", []):
-		_work(t, w, 2.0)
-	if _culture(t) == "coast" and town:
-		t["stock"]["spezie"] = float(t["stock"].get("spezie", 0.0)) + 0.3
-	if town and c.day() % 2 == 0:
-		_prices(c, t)
+	# (the market itself settles in Commercio._produce)
 	# influence from the palace of the people
 	if f == "player" and _lv(b, "foro") > 0:
 		c.influence_f += _lv(b, "foro") * 0.5
@@ -387,13 +376,37 @@ static func _revolt(c: Campaign, t: Dictionary) -> void:
 	var rc := Nobili.ruling_clan(c, to)
 	t["clan"] = int(rc.get("id", -1))
 
-static func demand(t: Dictionary, g: String) -> float:
-	var base := float(t["pro"]) / 16000.0
-	if GOODS[g].get("food", false):
-		base *= 1.4
-	if int(GOODS[g]["base"]) > 35:
-		base *= 0.6
-	return base * (1.0 if t["kind"] == "town" else 0.3)
+## how much of a good a market of this size holds in an ordinary week: deep for cheap goods,
+## shallow for precious ones, so that a few bales of silk already move the price
+static func depth(t: Dictionary, g: String) -> float:
+	var size := clampf(float(t.get("pro", 3000.0)) / 4000.0, 0.6, 2.0)
+	if t.get("kind", "town") != "town":
+		size *= 0.4
+	return clampf(1500.0 / float(GOODS[g]["base"]), 14.0, 130.0) * size
+
+## what the stalls settle to: heaped where the thing is made, bare where it is wanted
+static func equilibrium(t: Dictionary, g: String) -> float:
+	var k := 1.0
+	if (t.get("spec", []) as Array).has(g):
+		k = 2.8
+	elif (t.get("want", []) as Array).has(g):
+		k = 0.28
+	for w in t.get("ws", []):
+		var io: Array = WORKSHOPS.get(w, ["grano", "birra"])
+		if io[1] == g:
+			k *= 1.35
+		elif io[0] == g:
+			k *= 0.75
+	if t.get("port", false) and Commercio.LUXURY.has(g):
+		k *= 1.9
+	return depth(t, g) * k
+
+static func restock(c: Campaign, t: Dictionary) -> void:
+	var st := {}
+	for g in GOODS:
+		st[g] = equilibrium(t, g) * c.rng.randf_range(0.85, 1.15)
+	t["stock"] = st
+	_prices(c, t)
 
 static func _work(t: Dictionary, w: String, rate: float) -> float:
 	var io: Array = WORKSHOPS.get(w, ["grano", "birra"])
@@ -410,17 +423,14 @@ static func _prices(c: Campaign, t: Dictionary) -> void:
 	t["prices"] = p
 
 static func price(t: Dictionary, g: String) -> int:
-	var base := float(GOODS[g]["base"])
-	var d := demand(t, g)
-	var ratio := float(t["stock"].get(g, 0.0)) / (d * 60.0 + 8.0)
-	# what the town makes is cheap there, what it lacks is dear; fairs, famines and gluts (Eventi)
-	var k := 1.0
-	if (t.get("spec", []) as Array).has(g):
-		k *= 0.8
-	if (t.get("want", []) as Array).has(g):
-		k *= 1.3
-	k *= float((t.get("ev", {}) as Dictionary).get(g, 1.0))
-	return maxi(2, int(base * clampf(1.55 - 0.55 * ratio, 0.5, 1.9) * k))
+	return price_at(t, g, float(t["stock"].get(g, 0.0)))
+
+## the price when the stalls hold `stock`; fairs, famines and shortages (Eventi) weigh on top
+static func price_at(t: Dictionary, g: String, stock: float) -> int:
+	var ref := depth(t, g)
+	var ratio := (maxf(0.0, stock) + 0.25 * ref) / (1.25 * ref)
+	var k := clampf(pow(ratio, -0.55), 0.5, 2.4) * float((t.get("ev", {}) as Dictionary).get(g, 1.0))
+	return maxi(2, int(round(float(GOODS[g]["base"]) * k)))
 
 ## the player's workshop: buys its input in town, sells its output, keeps the difference
 static func workshop_income(c: Campaign, t: Dictionary, w: String) -> int:
@@ -561,12 +571,14 @@ static func village_price(c: Campaign, s: Dictionary) -> int:
 
 static func buy_produce(c: Campaign, sid: int, qty: int) -> String:
 	var s: Dictionary = c.sites[sid]
+	qty = mini(qty, Cronache.room_for(c, s["prod"]))
+	if qty <= 0:
+		return "I carri sono pieni."
 	var cost := village_price(c, s) * qty
 	if c.gold < cost:
 		return "Oro insufficiente."
-	if Cronache.cargo_count(c) + qty > Cronache.capacity(c):
-		return "I carri sono pieni."
 	c.gold -= cost
+	Commercio.note_cost(c, s["prod"], qty, cost)
 	c.cargo[s["prod"]] = int(c.cargo.get(s["prod"], 0)) + qty
 	if GOODS[s["prod"]].get("food", false):
 		c.food += qty * 2
@@ -756,6 +768,7 @@ static func _reward(c: Campaign, n: Dictionary) -> void:
 	c.rep[f] = int(c.rep.get(f, 0)) + 2
 	c.quests = c.quests.filter(func(q): return not (q.get("kind", "") == "favore" and int(q.get("nid", -1)) == int(n["id"])))
 	c._note("Favore reso a %s: %d fiorini e la sua amicizia.", [n["name"], int(iss["reward"])])
+	Ambizioni.count(c, "quests")
 	n["issue"] = {}
 
 ## a party was beaten: favours about it are cleared

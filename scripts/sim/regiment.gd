@@ -47,13 +47,37 @@ var fight_t := 0
 var rally_cd := 0
 var kills := 0
 
+# abilities: `power` is the one the platoon can call, `boost` the one working now
+var power := ""
+var boost := ""
+var boost_t := 0
+var cd := 0
+var skirm := false                  # skirmishers keep their distance by themselves
+var braced := 0                     # ticks standing still with long weapons: they stop a charge
+var shocked := 0                    # ticks before another charge can break its morale
+
+# siege engines: the soldiers are the crew
+var machine := ""                   # ram | tower | catapult | trebuchet | ballista
+var mhp := 0.0
+var mmax := 0.0
+var aim := {}                       # {"reg": id} | {"seg": index} | {} (the crew picks)
+var docked := false                 # a tower against the wall
+
 func kind() -> String:
 	return u["kind"]
 
 func is_active() -> bool:
 	return alive > 0 and mstate < M.ROUTING
 
+func is_ranged() -> bool:
+	return machine == "" and float(u.get("rng", 0.0)) > 0.0
+
+func can_use() -> bool:
+	return power != "" and alive > 0 and mstate != M.GONE and cd <= 0 and (mstate != M.ROUTING or power == "rally")
+
 func spacing() -> Vector2:
+	if u["kind"] == "engine":
+		return Vector2(1.5, 1.5)
 	if u["kind"] == "cav":
 		return Vector2(1.9, 3.2)
 	var s := Vector2(1.05, 1.3)
@@ -65,8 +89,25 @@ func spacing() -> Vector2:
 		s *= 0.78
 	return s
 
-## combat effects of the formation
+## combat effects of the formation and of the ability working now
 func form_fx() -> Dictionary:
+	var fx := _form_only()
+	if boost == "wall":
+		fx["def"] = float(fx["def"]) + 0.14
+		fx["spd"] = float(fx["spd"]) * 0.55
+		fx["miss"] = float(fx["miss"]) * 0.55
+	elif boost == "brace":
+		fx["def"] = float(fx["def"]) + 0.06
+		fx["spd"] = float(fx["spd"]) * 0.3
+	elif boost == "rush":
+		fx["spd"] = float(fx["spd"]) * 1.6
+		fx["chg"] = float(fx["chg"]) * 1.5
+	elif boost == "lance":
+		fx["spd"] = float(fx["spd"]) * 1.15
+		fx["chg"] = float(fx["chg"]) * 1.6
+	return fx
+
+func _form_only() -> Dictionary:
 	match form:
 		"serrata": return {"def": 0.07, "chg": 0.9, "spd": 0.85, "miss": 1.15, "flank": false}
 		"sparsa": return {"def": -0.06, "chg": 0.8, "spd": 1.0, "miss": 0.6, "flank": false}
@@ -78,6 +119,8 @@ func form_fx() -> Dictionary:
 
 func default_width() -> int:
 	var n := maxi(alive, 1)
+	if machine != "":
+		return clampi(int(ceil(n / 2.0)), 2, 6)
 	match u["kind"]:
 		"cav":
 			return clampi(int(ceil(n / 2.0)), 1, 20)

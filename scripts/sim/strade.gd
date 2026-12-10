@@ -17,7 +17,7 @@ static func build(c: Campaign) -> void:
 	var n := nodes.size()
 	if n == 0:
 		return
-	# minimum spanning tree over the towns (Prim), then a second link to the nearest neighbour
+	# a minimum spanning tree over the settlements (Prim), then links to the nearest neighbours
 	var edges := {}
 	var inside := PackedByteArray()
 	inside.resize(n)
@@ -27,7 +27,7 @@ static func build(c: Campaign) -> void:
 	best.resize(n)
 	from.resize(n)
 	for i in n:
-		best[i] = _cost(c, nodes[0], nodes[i])
+		best[i] = nodes[0].distance_to(nodes[i])
 		from[i] = 0
 	for step in n - 1:
 		var pick := -1
@@ -36,15 +36,15 @@ static func build(c: Campaign) -> void:
 			if inside[i] == 0 and best[i] < bd:
 				bd = best[i]
 				pick = i
-		if pick < 0 or bd == INF:
+		if pick < 0:
 			break
 		inside[pick] = 1
-		edges[_key(pick, from[pick])] = true
+		edges[_key(pick, from[pick])] = bd
 		for i in n:
 			if inside[i] == 0:
-				var cst := _cost(c, nodes[pick], nodes[i])
-				if cst < best[i]:
-					best[i] = cst
+				var d: float = nodes[pick].distance_to(nodes[i])
+				if d < best[i]:
+					best[i] = d
 					from[i] = pick
 	for i in n:
 		var near: Array = []
@@ -54,16 +54,20 @@ static func build(c: Campaign) -> void:
 		near.sort()
 		for k in mini(2, near.size()):
 			var j: int = near[k][1]
-			if nodes[i].distance_to(nodes[j]) < LINK and _cost(c, nodes[i], nodes[j]) < INF:
-				edges[_key(i, j)] = true
-	for key in edges:
+			if nodes[i].distance_to(nodes[j]) < LINK:
+				edges[_key(i, j)] = nodes[i].distance_to(nodes[j])
+	var grid := _builder(c)
+	# long roads first: the later ones run into them and share the way
+	var keys: Array = edges.keys()
+	keys.sort_custom(func(x, y): return float(edges[x]) > float(edges[y]))
+	for key in keys:
 		var ab: PackedStringArray = (key as String).split("-")
 		var a := int(ab[0])
 		var b := int(ab[1])
-		var pts := path(c, nodes[a], nodes[b], a * 31 + b)
+		var pts := _lay(c, grid, nodes[a], nodes[b])
 		if pts.size() > 1:
 			c.roads.append({"a": a, "b": b, "pts": pts, "kind": "strada"})
-	# lanes to the villages, abbeys, inns and the new places of work
+	# lanes to the villages, abbeys, inns and the places of work
 	for s in c.sites:
 		var sp := Vector2(s["x"], s["y"])
 		var bi := -1
@@ -73,59 +77,96 @@ static func build(c: Campaign) -> void:
 			if d < bdist:
 				bdist = d
 				bi = i
-		if bi >= 0 and bdist < 160.0:
-			var pts2 := path(c, sp, nodes[bi], int(s["id"]) * 7 + 3)
+		if bi >= 0 and bdist < 200.0:
+			var pts2 := _lay(c, grid, sp, nodes[bi])
 			if pts2.size() > 1:
 				c.roads.append({"a": bi, "b": -1 - int(s["id"]), "pts": pts2, "kind": "sentiero"})
 	_grid(c)
 	_bridges(c)
 	_ports(c)
+	if not c.land.is_empty():
+		Mappa.build_nav(c)
 
 static func _key(a: int, b: int) -> String:
 	return "%d-%d" % [mini(a, b), maxi(a, b)]
 
-## straight-line cost between two places: INF if the way crosses the sea or the high peaks
-static func _cost(c: Campaign, a: Vector2, b: Vector2) -> float:
-	var d := a.distance_to(b)
-	if d > LINK * 1.8:
-		return INF
-	var steps := maxi(2, int(d / 10.0))
-	var climb := 0.0
-	for k in range(1, steps):
-		var p := a.lerp(b, float(k) / steps)
-		var h := c.height(p.x, p.y)
-		if h < 0.0:
-			return INF
-		climb += maxf(0.0, h - 0.3) * 30.0
-	return d + climb
+## the surveyor's grid: slopes are dear, and the ground has its own little preferences
+static func _builder(c: Campaign) -> AStarGrid2D:
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, Mappa.NG, Mappa.NG)
+	g.cell_size = Vector2(Mappa.CELL, Mappa.CELL)
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.update()
+	var wob := FastNoiseLite.new()
+	wob.seed = c.seed + 61
+	wob.frequency = 0.03
+	for k in Mappa.NG * Mappa.NG:
+		var id := Vector2i(k % Mappa.NG, k / Mappa.NG)
+		var h := c.heights[k]
+		if h <= 0.0 or h >= Mappa.HIGH:
+			g.set_point_solid(id, true)
+			continue
+		var w := 1.0 + maxf(0.0, h - 0.24) * 7.0 + maxf(0.0, wob.get_noise_2d(id.x * Mappa.CELL, id.y * Mappa.CELL)) * 1.3
+		g.set_point_weight_scale(id, w)
+	return g
 
-## a winding road from a to b that keeps to dry land below the peaks
-static func path(c: Campaign, a: Vector2, b: Vector2, salt: int) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	var d := a.distance_to(b)
-	var n := maxi(3, int(d / 4.0))
-	var side := (b - a).normalized().orthogonal()
-	var ph := float(salt % 97)
-	for k in n + 1:
-		var t := float(k) / n
-		var w := sin(t * PI) * (sin(t * 7.0 + ph) * 5.0 + sin(t * 19.0 + ph * 1.7) * 1.6)
-		var p := a.lerp(b, t) + side * w
-		if not _dry(c, p):
-			var fixed := false
-			for off in [6.0, -6.0, 12.0, -12.0, 20.0, -20.0]:
-				var q: Vector2 = p + side * off
-				if _dry(c, q):
-					p = q
-					fixed = true
-					break
-			if not fixed:
-				return PackedVector2Array()
-		pts.append(p)
+## one road along the surveyor's best line, smoothed a little; later roads reuse it
+static func _lay(c: Campaign, g: AStarGrid2D, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var from := Mappa.cell_of(a)
+	var to := Mappa.cell_of(b)
+	if g.is_point_solid(from):
+		from = Mappa.cell_of(Mappa.snap(c, a))
+	if g.is_point_solid(to):
+		to = Mappa.cell_of(Mappa.snap(c, b))
+	var raw: PackedVector2Array = g.get_point_path(from, to)
+	if raw.size() < 2:
+		return PackedVector2Array()
+	for p in raw:
+		var id := Mappa.cell_of(p)
+		g.set_point_weight_scale(id, 0.62)
+	var pts := raw.duplicate()
+	for pass_ in 2:
+		var prev := pts.duplicate()
+		for k in range(1, pts.size() - 1):
+			var q: Vector2 = prev[k] * 0.5 + (prev[k - 1] + prev[k + 1]) * 0.25
+			if c.passable(q.x, q.y):
+				pts[k] = q
+	pts[0] = a
+	pts[pts.size() - 1] = b
 	return pts
 
-static func _dry(c: Campaign, p: Vector2) -> bool:
-	var h := c.height(p.x, p.y)
-	return h > 0.005 and h < 0.62
+## road distance from a settlement to all the others: id -> map units
+static func distances(c: Campaign, a: int) -> Dictionary:
+	var adj := {}
+	for r in c.roads:
+		if int(r["b"]) < 0:
+			continue
+		var pts: PackedVector2Array = r["pts"]
+		var w := 0.0
+		for k in pts.size() - 1:
+			w += pts[k].distance_to(pts[k + 1])
+		adj.get_or_add(int(r["a"]), []).append([int(r["b"]), w])
+		adj.get_or_add(int(r["b"]), []).append([int(r["a"]), w])
+	var dist := {a: 0.0}
+	var open: Array = [[0.0, a]]
+	while not open.is_empty():
+		var bi := 0
+		for k in range(1, open.size()):
+			if float(open[k][0]) < float(open[bi][0]):
+				bi = k
+		var cur: Array = open[bi]
+		open.remove_at(bi)
+		var u: int = cur[1]
+		if float(cur[0]) > float(dist.get(u, INF)):
+			continue
+		for e in adj.get(u, []):
+			var nd := float(cur[0]) + float(e[1])
+			if nd < float(dist.get(e[0], INF)):
+				dist[e[0]] = nd
+				open.append([nd, e[0]])
+	return dist
 
 static func _grid(c: Campaign) -> void:
 	var g := int(Campaign.SIZE / CELL) + 1

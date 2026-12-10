@@ -16,7 +16,8 @@ static func build(lib: Libro, body: Control) -> void:
 	left.add_child(UI.label(L.t("Il mercante"), 24, UI.BRASS))
 	left.add_child(UI.label(L.t("Rango: %s") % L.t(Commercio.rank_name(c)), 18))
 	left.add_child(UI.label(L.t("Credito con la gilda: %d") % c.guild, 16, UI.MUTED))
-	left.add_child(UI.label(L.t("Carri: %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)], 16, UI.MUTED))
+	left.add_child(UI.label(L.t("Carico: %d / %d") % [Cronache.cargo_count(c), Cronache.capacity(c)], 16, UI.MUTED))
+	left.add_child(UI.label(L.t("Muli: %d  ·  carri: %d") % [c.mules, c.wagons], 16, UI.MUTED))
 	left.add_child(UI.label(L.t("Conto al banco: %d") % int(c.bank.get("dep", 0)), 16, UI.MUTED))
 	if int(c.bank.get("loan", 0)) > 0:
 		left.add_child(UI.label(L.t("Debito: %d  ·  scade il giorno %d") % [int(c.bank["loan"]), int(c.bank["due"])], 16, UI.RED))
@@ -46,16 +47,13 @@ static func _routes(lib: Libro, v: VBoxContainer) -> void:
 	if rts.is_empty():
 		v.add_child(UI.label(L.t("Ancora troppo pochi prezzi noti: visitate qualche mercato."), 18, UI.MUTED))
 		return
-	var cap := Cronache.capacity(c) - Cronache.cargo_count(c)
 	for r in rts:
 		var a: Dictionary = c.towns[int(r["from"])]
 		var b: Dictionary = c.towns[int(r["to"])]
-		var qty := maxi(0, mini(cap, c.gold / maxi(1, int(r["buy"]))))
-		var detail := L.t("compra a %d, vendi a %d  ·  %d a pezzo  ·  %d leghe  ·  prezzi di %d giorni fa") % [int(r["buy"]), int(r["sell"]), int(r["unit"]), int(float(r["dist"]) / 10.0), int(r["age"])]
-		if qty > 0:
-			detail += "  ·  " + L.t("con %d pezzi: %d fiorini") % [qty, qty * int(r["unit"])]
+		var detail := L.t("%d carichi: spesa %d, incasso %d  ·  %.1f giorni di marcia  ·  rende %d al giorno  ·  prezzi visti %s") % [int(r["n"]), int(r["cost"]), int(r["revenue"]), float(r["days"]), int(r["per_day"]),
+			TradeUI._age(c, int(r["from"]) if Commercio.age(c, int(r["from"])) > Commercio.age(c, int(r["to"])) else int(r["to"]))]
 		var tid := int(r["from"])
-		lib._row(v, "coin", "%s: %s → %s" % [TradeUI.gname(r["good"]), a["name"], b["name"]], detail, L.t("Vai"), func():
+		lib._row(v, "coin", "+%d  ·  %s: %s → %s" % [int(r["profit"]), TradeUI.gname(r["good"]), a["name"], b["name"]], detail, L.t("Vai"), func():
 			lib.ws.close_book()
 			lib.ws.go_to_town(tid), true, 90)
 
@@ -173,7 +171,7 @@ static func _holdings(lib: Libro, v: VBoxContainer) -> void:
 			any = true
 			var to: Dictionary = c.towns[int(p.get("goal_id", 0))]
 			var from_t: String = (c.towns[int(p["from"])]["name"] + " → ") if int(p.get("from", -1)) >= 0 else ""
-			lib._row(v, "horse", L.t("Carovana della compagnia"), L.t("%s%s  ·  porta %d %s") % [from_t, to["name"], int(p.get("qty", 0)), TradeUI.gname(p.get("good", "grano")).to_lower()], "", func(): pass)
+			lib._row(v, "horse", L.t("Carovana della compagnia"), L.t("%s%s  ·  porta %d %s  ·  %d viaggi, guadagno %d") % [from_t, to["name"], int(p.get("qty", 0)), TradeUI.gname(p.get("good", "grano")).to_lower(), int(p.get("trips", 0)), int(p.get("earned", 0))], "", func(): pass)
 	for w in c.workshops:
 		any = true
 		var tw: Dictionary = c.towns[int(w["town"])]
@@ -206,6 +204,6 @@ static func _news(lib: Libro, v: VBoxContainer) -> void:
 	list.reverse()
 	for n in list:
 		var tid := int(n.get("town", -1))
-		lib._row(v, "scroll", L.t(Eventi.describe(c, n)), "", L.t("Vai") if tid >= 0 else "", func():
+		lib._row(v, "scroll", Eventi.describe(c, n, L.t), "", L.t("Vai") if tid >= 0 else "", func():
 			lib.ws.close_book()
 			lib.ws.go_to_town(tid), tid >= 0, 90)

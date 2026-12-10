@@ -16,6 +16,7 @@ const KINDS := {
 	"incendio": {"name": "Incendio", "days": 6, "w": [0.6, 1.4, 0.8, 0.6]},
 	"embargo": {"name": "Embargo", "days": 15, "w": [1.0, 1.0, 1.0, 1.0]},
 	"mercanti": {"name": "Mercanti stranieri", "days": 7, "w": [1.5, 2.0, 1.5, 0.5]},
+	"penuria": {"name": "Penuria", "days": 12, "w": [4.0, 3.0, 4.0, 4.0]},
 }
 const FOOD := ["grano", "pesce", "formaggio", "olio", "vino", "birra", "miele"]
 const CRAFT := ["panno", "cuoio", "attrezzi", "vasellame", "arredi", "vetro", "carta"]
@@ -56,6 +57,19 @@ static func _start(c: Campaign, kind: String) -> void:
 	var until := day + int(KINDS[kind]["days"])
 	var ev := {"kind": kind, "town": -1, "good": "", "until": until, "d": day}
 	match kind:
+		"penuria":
+			var t8 := _town(c, func(t): return t.get("kind", "town") == "town" and not _busy(c, t) and not (t.get("want", []) as Array).is_empty())
+			if t8.is_empty():
+				return
+			var wants: Array = t8["want"]
+			var short: String = wants[c.rng.randi() % wants.size()]
+			ev["town"] = int(t8["id"])
+			ev["good"] = short
+			_mult(t8, short, 1.8)
+			t8["stock"][short] = float(t8["stock"].get(short, 0.0)) * 0.3
+			t8["prices"][short] = Borghi.price(t8, short)
+			Commercio.rumour(c, t8, short)
+			c._note("A %s c'è penuria di %s: per %d giorni chi ne porta fa affari d'oro.", [t8["name"], Borghi.GOOD_NAME[short].to_lower(), int(KINDS[kind]["days"])])
 		"fiera":
 			var t := _town(c, func(t): return t.get("kind", "town") == "town" and not _busy(c, t))
 			if t.is_empty():
@@ -193,6 +207,9 @@ static func _end(c: Campaign, n: Dictionary) -> void:
 			if tid >= 0:
 				for g in Commercio.LUXURY:
 					_mult(c.towns[tid], g, 1.0 / 0.7)
+		"penuria":
+			if tid >= 0:
+				_mult(c.towns[tid], str(n.get("good", "")), 1.0 / 1.8)
 	# tidy the factors back to exactly 1.0 when they are close
 	if tid >= 0:
 		var ev: Dictionary = c.towns[tid].get("ev", {})
@@ -228,8 +245,9 @@ static func on_enter(c: Campaign, t: Dictionary) -> String:
 	m["regs"] = m["regs"].filter(func(r): return int(r["men"]) >= 3)
 	return "La pestilenza a %s si porta via %d uomini." % [t["name"], lost]
 
-## a line of news for the merchant's book
-static func describe(c: Campaign, n: Dictionary) -> String:
+## a line of news for the merchant's book; `say` translates the pieces (the engine stays pure)
+static func describe(c: Campaign, n: Dictionary, say := Callable()) -> String:
+	var tr := func(k: String) -> String: return str(say.call(k)) if say.is_valid() else k
 	var where := ""
 	if int(n.get("town", -1)) >= 0:
 		where = c.towns[int(n["town"])]["name"]
@@ -241,4 +259,6 @@ static func describe(c: Campaign, n: Dictionary) -> String:
 		var ab := str(n["realms"]).split("|")
 		where = "%s / %s" % [DB.FACTIONS.get(ab[0], DB.FACTIONS["valdor"])["name"], DB.FACTIONS.get(ab[1], DB.FACTIONS["valdor"])["name"]]
 	var left := int(n["until"]) - c.day()
-	return "%s%s  ·  ancora %d giorni" % [KINDS[n["kind"]]["name"], (" a " + where) if where != "" else "", maxi(0, left)]
+	var what: String = tr.call(" di %s") % str(tr.call(Borghi.GOOD_NAME[n["good"]])).to_lower() if Borghi.GOOD_NAME.has(n.get("good", "")) else ""
+	var at: String = tr.call(" a %s") % where if where != "" else ""
+	return "%s%s%s  ·  %s" % [tr.call(KINDS[n["kind"]]["name"]), what, at, tr.call("ancora %d giorni") % maxi(0, left)]

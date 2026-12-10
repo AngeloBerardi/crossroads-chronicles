@@ -34,6 +34,9 @@ const SITE_NAMES := {
 static func init(c: Campaign) -> void:
 	for t in c.towns:
 		specialize(c, t)
+	for t in c.towns:
+		if t.has("stock"):
+			Borghi.restock(c, t)
 	_place_works(c)
 	Strade.build(c)       # the new places get their lanes
 	for t in c.towns:
@@ -111,15 +114,31 @@ static func specialize(c: Campaign, t: Dictionary) -> void:
 			seen[g] = true
 			out.append(g)
 	t["spec"] = out.slice(0, 4)
-	var want: Array = []
-	var pool: Array = Borghi.GOODS.keys()
+	# what is lacking follows from the land: miners want bread, ports want timber, plains want salt
+	var pool: Array
+	if high > 0.45:
+		pool = ["grano", "vino", "sale", "panno", "olio", "legno", "birra"]
+	elif wet >= 3:
+		pool = ["legno", "ferro", "lana", "grano", "attrezzi", "formaggio", "pelli"]
+	elif cul == "north":
+		pool = ["vino", "olio", "sale", "uva", "vetro", "miele", "pesce"]
+	elif cul == "coast":
+		pool = ["grano", "ferro", "legno", "attrezzi", "cuoio", "birra", "arredi"]
+	else:
+		pool = ["legno", "pelli", "ferro", "lana", "formaggio", "carta", "sale"]
 	var r := RandomNumberGenerator.new()
 	r.seed = c.seed * 13 + int(t["id"]) * 101
+	var want: Array = []
 	while want.size() < 3 and pool.size() > 0:
 		var g: String = pool[r.randi() % pool.size()]
 		pool.erase(g)
 		if not (t["spec"] as Array).has(g):
 			want.append(g)
+	# great towns also hanker after one luxury
+	if t.get("kind", "town") == "town":
+		var fine: Array = ["spezie", "seta", "argento", "vetro", "tinture", "marmo"].filter(func(g): return not (t["spec"] as Array).has(g) and not want.has(g))
+		if not fine.is_empty():
+			want.append(fine[r.randi() % fine.size()])
 	t["want"] = want
 
 ## mines in the mountains, quarries on the hills, salt pans on the coast, sawmills in the woods, mills by rivers
@@ -149,10 +168,10 @@ static func _place_works(c: Campaign) -> void:
 					ok = h > 0.15 and h < 0.4
 				"mulino":
 					ok = h > 0.03 and h < 0.25 and _near_river(c, x, y) < 22.0
-			if not ok or Cronache._crowded(c, x, y, 30.0):
+			if not ok or not Mappa.reachable(c, x, y) or Cronache._crowded(c, x, y, 30.0):
 				continue
 			var g: Array = WORK[kind]["goods"]
-			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][placed % 4]),
+			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][placed % 4]),
 				"x": x, "y": y, "used": -99, "comp": "", "prod": g[placed % g.size()], "owner": "", "guard": 0, "stock": 0.0})
 			id += 1
 			placed += 1
@@ -186,19 +205,17 @@ static func new_day(c: Campaign) -> void:
 		_new_orders(c)
 	_gossip(c)
 
-## the town's own trades fill its market; ports bring luxuries from overseas
+## the market settles back to what the town is: its trades heap up what it makes, its people eat
+## into what it lacks, and what a merchant has changed fades in a couple of weeks
 static func _produce(c: Campaign, t: Dictionary) -> void:
 	var st: Dictionary = t["stock"]
-	var k := clampf(float(t.get("pro", 3000.0)) / 4000.0, 0.4, 2.0)
-	for g in t.get("spec", []):
-		st[g] = minf(float(st.get(g, 0.0)) + 1.6 * k, 200.0)
-	if t.get("port", false) and not Eventi.sea_closed(c):
-		for g in LUXURY:
-			st[g] = minf(float(st.get(g, 0.0)) + 0.5 * k, 60.0)
-	# everything is slowly used up: what is wanted goes faster
-	for g in st:
-		var use := 0.35 * k * (1.8 if (t.get("want", []) as Array).has(g) else 1.0)
-		st[g] = maxf(0.0, float(st[g]) - use * 0.25)
+	var closed: bool = t.get("port", false) and Eventi.sea_closed(c)
+	for g in Borghi.GOODS:
+		var e := Borghi.equilibrium(t, g)
+		if closed and LUXURY.has(g):
+			e *= 0.4
+		var now := float(st.get(g, 0.0))
+		st[g] = now + (e - now) * 0.07
 	Borghi._prices(c, t)
 
 static func duty(c: Campaign, t: Dictionary) -> float:
@@ -231,7 +248,10 @@ static func discount(c: Campaign) -> float:
 static func record(c: Campaign, t: Dictionary) -> void:
 	if not t.has("prices") or t.get("kind", "town") != "town":
 		return
-	c.ledger[int(t["id"])] = {"d": c.day(), "p": (t["prices"] as Dictionary).duplicate()}
+	var seen := {}
+	for g in t["stock"]:
+		seen[g] = int(float(t["stock"][g]))
+	c.ledger[int(t["id"])] = {"d": c.day(), "p": (t["prices"] as Dictionary).duplicate(), "s": seen}
 
 ## merchants met on the road bring news of the prices elsewhere
 static func _gossip(c: Campaign) -> void:
@@ -257,10 +277,58 @@ static func known_price(c: Campaign, tid: int, g: String) -> int:
 		return -1
 	return int((c.ledger[tid]["p"] as Dictionary).get(g, -1))
 
-## the best things to carry from one town to another, from what you know:
-## [{good, from, to, buy, sell, unit, dist, age}] most profitable first
-static func routes(c: Campaign, max_n := 10, from_only := -1) -> Array:
-	var out: Array = []
+## word of mouth about one good in one town (a shortage, a fair)
+static func rumour(c: Campaign, t: Dictionary, g: String) -> void:
+	var tid := int(t["id"])
+	if not c.ledger.has(tid):
+		c.ledger[tid] = {"d": c.day(), "p": {}, "s": {}}
+	var e: Dictionary = c.ledger[tid]
+	(e["p"] as Dictionary)[g] = Borghi.price(t, g)
+	(e.get_or_add("s", {}) as Dictionary)[g] = int(float(t["stock"].get(g, 0.0)))
+
+## what a load would earn between two markets as you remember them, unit by unit: every bale
+## bought raises the price here, every bale sold lowers it there. Returns {n, cost, revenue}
+static func load_plan(c: Campaign, a: int, b: int, g: String, room: int, purse: int) -> Dictionary:
+	var ta: Dictionary = c.towns[a]
+	var tb: Dictionary = c.towns[b]
+	var sa := _seen_stock(c, a, g)
+	var sb := _seen_stock(c, b, g)
+	var f := Cronache.factors(c)
+	var keep := 1.0 - duty(c, tb)
+	var n := 0
+	var cost := 0
+	var revenue := 0
+	while (n + 1) * Cronache.weight(g) <= room and sa >= 1.0:
+		var buy := int(ceil(Borghi.price_at(ta, g, sa) * f.x))
+		var sell := int(Borghi.price_at(tb, g, sb + 1.0) * f.y * keep)
+		if sell <= buy or cost + buy > purse:
+			break
+		cost += buy
+		revenue += sell
+		sa -= 1.0
+		sb += 1.0
+		n += 1
+	return {"n": n, "cost": cost, "revenue": revenue}
+
+static func _seen_stock(c: Campaign, tid: int, g: String) -> float:
+	var e: Dictionary = c.ledger.get(tid, {})
+	if e.has("s"):
+		return float((e["s"] as Dictionary).get(g, 0.0))
+	return Borghi.equilibrium(c.towns[tid], g)
+
+## days of march along the roads from one town to another
+static func travel_days(c: Campaign, a: int, b: int) -> float:
+	return Strade.road_length(c, a, b) / (Cronache.march_speed(c) * 24.0)
+
+## the best loads to carry, from what you know, with the carts and money you have:
+## [{good, from, to, n, cost, revenue, profit, buy, sell, unit, days, per_day, age}]
+static func routes(c: Campaign, max_n := 10, from_only := -1, room := -1, purse := -1) -> Array:
+	if room < 0:
+		room = Cronache.capacity(c)
+	if purse < 0:
+		purse = maxi(300, c.gold)
+	var found: Array = []
+	var f := Cronache.factors(c)
 	var ids: Array = c.ledger.keys()
 	for a in ids:
 		if from_only >= 0 and int(a) != from_only:
@@ -275,31 +343,128 @@ static func routes(c: Campaign, max_n := 10, from_only := -1) -> Array:
 			if c.hostile_to_player(tb["f"]) and tb["f"] != "player":
 				continue
 			var dist := Vector2(ta["x"], ta["y"]).distance_to(Vector2(tb["x"], tb["y"]))
+			var keep := 1.0 - duty(c, tb)
 			for g in Borghi.GOODS:
 				var pa := known_price(c, int(a), g)
 				var pb := known_price(c, int(b), g)
 				if pa <= 0 or pb <= 0:
 					continue
-				var buy := int(ceil(pa * (1.0 - discount(c))))
-				var sell := int(pb * 0.82 * (1.0 - duty(c, tb)))
-				var unit := sell - buy
-				if unit <= 2:
+				var unit := pb * f.y * keep - pa * f.x
+				if unit <= 2.0:
 					continue
-				out.append({"good": g, "from": int(a), "to": int(b), "buy": buy, "sell": sell, "unit": unit, "dist": dist,
-					"age": maxi(age(c, int(a)), age(c, int(b))), "score": float(unit) / (1.0 + dist / 300.0)})
-	out.sort_custom(func(x, y): return float(x["score"]) > float(y["score"]))
-	# variety: at most two routes for the same good
+				var rough := unit * minf(float(room) / Cronache.weight(g), _seen_stock(c, int(a), g) * 0.6)
+				found.append([rough / (2.0 + dist / 160.0), g, int(a), int(b)])
+	found.sort_custom(func(x, y): return x[0] > y[0])
+	# only the most promising are worked out in full
+	var out: Array = []
 	var per := {}
-	var res: Array = []
-	for r in out:
-		var g: String = r["good"]
+	for k in mini(found.size(), 8 * max_n):
+		var g: String = found[k][1]
 		if int(per.get(g, 0)) >= 2:
 			continue
+		var a: int = found[k][2]
+		var b: int = found[k][3]
+		var p := load_plan(c, a, b, g, room, purse)
+		var profit := int(p["revenue"]) - int(p["cost"])
+		if int(p["n"]) <= 0 or profit < 10:
+			continue
 		per[g] = int(per.get(g, 0)) + 1
-		res.append(r)
-		if res.size() >= max_n:
-			break
-	return res
+		var days := travel_days(c, a, b)
+		var n := int(p["n"])
+		out.append({"good": g, "from": a, "to": b, "n": n, "cost": int(p["cost"]), "revenue": int(p["revenue"]), "profit": profit,
+			"buy": int(p["cost"]) / n, "sell": int(p["revenue"]) / n, "unit": profit / n, "days": days, "per_day": profit / (0.5 + days),
+			"age": maxi(age(c, a), age(c, b))})
+	out.sort_custom(func(x, y): return float(x["per_day"]) > float(y["per_day"]))
+	return out.slice(0, max_n)
+
+## where, among the markets you know, a good sells best: {town, price, days, age} or {}
+static func best_market(c: Campaign, g: String, from: int) -> Dictionary:
+	var f := Cronache.factors(c)
+	var best := {}
+	var score := 0.0
+	for k in c.ledger:
+		var tid := int(k)
+		var t: Dictionary = c.towns[tid]
+		if tid == from or (c.hostile_to_player(t["f"]) and t["f"] != "player"):
+			continue
+		var p := int(known_price(c, tid, g) * f.y * (1.0 - duty(c, t)))
+		var d := Vector2(t["x"], t["y"]).distance_to(Vector2(c.towns[from]["x"], c.towns[from]["y"])) if from >= 0 else 0.0
+		var s := p / (1.0 + d / 1500.0)
+		if p > 0 and s > score:
+			score = s
+			best = {"town": tid, "price": p, "age": age(c, tid)}
+	if not best.is_empty() and from >= 0:
+		best["days"] = travel_days(c, from, int(best["town"]))
+	return best
+
+# ---------------------------------------------------------------- beasts of burden
+const BEASTS := {
+	"mulo": {"name": "Mulo", "cost": 90, "room": 18, "keep": 1, "desc": "Porta 18 carichi, mangia poco."},
+	"carro": {"name": "Carro", "cost": 380, "room": 60, "keep": 4, "desc": "Porta 60 carichi, ma rallenta la marcia."},
+}
+
+static func beasts(c: Campaign, kind: String) -> int:
+	return c.mules if kind == "mulo" else c.wagons
+
+static func beast_limit(c: Campaign, kind: String) -> int:
+	return 12 + 4 * Regno.tier(c) if kind == "mulo" else 2 + 2 * Regno.tier(c)
+
+static func buy_beast(c: Campaign, kind: String) -> String:
+	if beasts(c, kind) >= beast_limit(c, kind):
+		return "Il clan non può mantenerne altri."
+	var cost := int(BEASTS[kind]["cost"])
+	if c.gold < cost:
+		return "Oro insufficiente."
+	c.gold -= cost
+	if kind == "mulo":
+		c.mules += 1
+	else:
+		c.wagons += 1
+	return ""
+
+static func sell_beast(c: Campaign, kind: String) -> String:
+	if beasts(c, kind) <= 0:
+		return "Non ne avete."
+	if Cronache.cargo_count(c) > Cronache.capacity(c) - int(BEASTS[kind]["room"]):
+		return "Prima alleggerite il carico."
+	c.gold += int(BEASTS[kind]["cost"]) / 2
+	if kind == "mulo":
+		c.mules -= 1
+	else:
+		c.wagons -= 1
+	return ""
+
+static func beasts_keep(c: Campaign) -> int:
+	return c.mules * int(BEASTS["mulo"]["keep"]) + c.wagons * int(BEASTS["carro"]["keep"])
+
+## remember what the loads cost, to say what a sale earns (call before adding them to the cargo)
+static func note_cost(c: Campaign, g: String, n: int, gold: int) -> void:
+	var had := int(c.cargo.get(g, 0))
+	var before := float(c.paid.get(g, float(gold) / maxi(1, n)))
+	c.paid[g] = (before * had + gold) / maxi(1, had + n)
+
+## what beasts and caravans cost every day
+static func transport_keep(c: Campaign) -> int:
+	var tot := beasts_keep(c)
+	for p in c.parties:
+		if p["kind"] == "caravan" and p.get("own", false) and not p.get("gone", false):
+			tot += 5 + 5 * int(p.get("guards", 0))
+	return tot
+
+## a rout: part of the load is left on the road, and now and then a wagon with it
+static func rout(c: Campaign) -> void:
+	var lost := 0
+	for g in c.cargo.keys():
+		var n := int(ceil(int(c.cargo[g]) / 3.0))
+		c.cargo[g] = int(c.cargo[g]) - n
+		lost += n
+		if int(c.cargo[g]) <= 0:
+			c.cargo.erase(g)
+	if c.wagons > 0 and c.rng.randf() < 0.4:
+		c.wagons -= 1
+		lost += 1
+	if lost > 0:
+		c._note("Nella fuga avete abbandonato parte del carico.")
 
 # ---------------------------------------------------------------- the guild's commissions
 
@@ -322,9 +487,9 @@ static func _new_orders(c: Campaign) -> void:
 		var wants: Array = to.get("want", [])
 		var g: String = wants[c.rng.randi() % wants.size()] if not wants.is_empty() else "panno"
 		var dist := Vector2(from["x"], from["y"]).distance_to(Vector2(to["x"], to["y"]))
-		var qty := c.rng.randi_range(6, 14) + 4 * rank(c)
+		var qty := clampi(int(Borghi.depth(to, g) * c.rng.randf_range(0.2, 0.45)) + 4 * rank(c), 6, 70)
 		var base := float(Borghi.GOODS[g]["base"])
-		var reward := int(base * qty * (1.35 + dist / 900.0) * (1.0 + 0.08 * rank(c)))
+		var reward := int(base * qty * (1.5 + dist / 900.0) * (1.0 + 0.08 * rank(c)))
 		c.next_id += 1
 		c.orders.append({"id": c.next_id, "town": int(from["id"]), "to": int(to["id"]), "good": g, "qty": qty,
 			"until": c.day() + 12 + int(dist / 40.0), "reward": reward, "taken": false})
@@ -357,6 +522,7 @@ static func deliver(c: Campaign, oid: int, tid: int) -> String:
 		if int(c.cargo[o["good"]]) <= 0:
 			c.cargo.erase(o["good"])
 		c.gold += int(o["reward"])
+		Ambizioni.count(c, "trade", maxi(0, int(o["reward"]) - int(round(float(c.paid.get(o["good"], 0.0)) * int(o["qty"])))))
 		c.guild += 3
 		Eroe.practice(c, "commercio", 6.0)
 		c._note("Commessa consegnata a %s: %d fiorini dalla gilda.", [c.towns[tid]["name"], int(o["reward"])])
@@ -530,7 +696,8 @@ static func store(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 		var n2 := mini(-qty, int(box.get(g, 0)))
 		if n2 <= 0:
 			return "Nel magazzino non ce n'è."
-		if Cronache.cargo_count(c) + n2 > Cronache.capacity(c):
+		n2 = mini(n2, Cronache.room_for(c, g))
+		if n2 <= 0:
 			return "I carri sono pieni."
 		box[g] = int(box[g]) - n2
 		if int(box[g]) <= 0:
@@ -564,13 +731,15 @@ static func buy_at_source(c: Campaign, s: Dictionary, qty: int) -> String:
 	qty = mini(qty, have)
 	if qty <= 0:
 		return "Non c'è nulla di pronto da vendere."
-	if Cronache.cargo_count(c) + qty > Cronache.capacity(c):
+	qty = mini(qty, Cronache.room_for(c, s["prod"]))
+	if qty <= 0:
 		return "I carri sono pieni."
 	var cost := source_price(c, s) * qty
 	if c.gold < cost:
 		return "Oro insufficiente."
 	c.gold -= cost
 	s["stock"] = float(s["stock"]) - qty
+	note_cost(c, s["prod"], qty, cost)
 	c.cargo[s["prod"]] = int(c.cargo.get(s["prod"], 0)) + qty
 	return ""
 
@@ -648,62 +817,119 @@ static func holdings_income(c: Campaign) -> int:
 
 # ---------------------------------------------------------------- your caravans
 
-## the next leg of one of your caravans: it buys at the town where it stands what sells best within
-## a few days' march (from the prices you know, else from what the towns make and lack)
+const CARAVAN_REACH := 700.0
+
+## room on the caravan's mules
+static func caravan_room(c: Campaign) -> int:
+	return 60 + 20 * Regno.tier(c)
+
+## the next leg of one of your caravans. With a fixed route it goes back and forth carrying that
+## good (and whatever pays on the way home); without one it buys where it stands what sells best
+## within a few days' march, from the prices you know. It only buys what will earn.
 static func caravan_leg(c: Campaign, cv: Dictionary) -> void:
 	var here := c._nearest_town_id(Vector2(cv["x"], cv["y"]), 40.0)
-	var tier := Regno.tier(c)
-	var qty := 20 + 6 * tier
-	var plan := {}
+	var room := caravan_room(c)
+	var capital := int(cv.get("capital", 600))
+	var route: Dictionary = cv.get("route", {})
+	var to := -1
+	var good := ""
 	if here >= 0:
 		var t: Dictionary = c.towns[here]
 		Borghi.ensure_town(c, t)
 		record(c, t)
-		for r in routes(c, 6, here):
-			var b: Dictionary = c.towns[int(r["to"])]
-			if Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < 520.0:
-				plan = {"to": int(r["to"]), "good": r["good"], "buy": int(r["buy"])}
-				break
-		if plan.is_empty():
-			# no known route: carry a speciality to a town that lacks it
-			for g in t.get("spec", []):
-				for b in c.towns:
-					if b.get("kind", "town") == "town" and (b.get("want", []) as Array).has(g) and not c.hostile_to_player(b["f"]) \
-						and Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < 520.0:
-						plan = {"to": int(b["id"]), "good": g, "buy": Borghi.price(t, g)}
-						break
-				if not plan.is_empty():
+		if not route.is_empty():
+			if here == int(route["a"]):
+				to = int(route["b"])
+				good = str(route["good"])
+			else:
+				to = int(route["a"])
+				good = _best_load(c, here, to, room, capital)
+		else:
+			for r in routes(c, 8, here, room, capital):
+				var b: Dictionary = c.towns[int(r["to"])]
+				if Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < CARAVAN_REACH:
+					to = int(r["to"])
+					good = r["good"]
 					break
-	if plan.is_empty():
-		var ok := c.towns.filter(func(t): return t.get("kind", "town") == "town" and not c.hostile_to_player(t["f"]) \
-			and Vector2(t["x"], t["y"]).distance_to(Vector2(cv["x"], cv["y"])) < 520.0)
+			if to < 0:
+				# no known route: carry a speciality to a town that lacks it
+				for g in t.get("spec", []):
+					for b2 in c.towns:
+						if b2.get("kind", "town") == "town" and (b2.get("want", []) as Array).has(g) and not c.hostile_to_player(b2["f"]) \
+							and Vector2(b2["x"], b2["y"]).distance_to(Vector2(t["x"], t["y"])) < CARAVAN_REACH:
+							to = int(b2["id"])
+							good = g
+							break
+					if to >= 0:
+						break
+	elif not route.is_empty():
+		to = int(route["a"])
+	if to < 0 or to == here:
+		var ok := c.towns.filter(func(o): return o.get("kind", "town") == "town" and int(o["id"]) != here and not c.hostile_to_player(o["f"]) \
+			and Vector2(o["x"], o["y"]).distance_to(Vector2(cv["x"], cv["y"])) < CARAVAN_REACH)
 		if ok.is_empty():
-			ok = c.towns.filter(func(t): return t.get("kind", "town") == "town")
-		var d: Dictionary = ok[c.rng.randi_range(0, ok.size() - 1)]
-		plan = {"to": int(d["id"]), "good": "grano", "buy": 0}
-		qty = 0
-	if here >= 0 and qty > 0:
+			ok = c.towns.filter(func(o): return o.get("kind", "town") == "town" and int(o["id"]) != here)
+		to = int(ok[c.rng.randi_range(0, ok.size() - 1)]["id"])
+		good = ""
+	var dest: Dictionary = c.towns[to]
+	Borghi.ensure_town(c, dest)
+	var qty := 0
+	var cost := 0
+	if here >= 0 and good != "":
 		var src: Dictionary = c.towns[here]
-		src["stock"][plan["good"]] = maxf(0.0, float(src["stock"].get(plan["good"], 0.0)) - qty)
-	var dest: Dictionary = c.towns[int(plan["to"])]
+		var stock := float(src["stock"].get(good, 0.0))
+		var sink := float(dest["stock"].get(good, 0.0))
+		var keep := 1.0 - duty(c, dest)
+		while (qty + 1) * Cronache.weight(good) <= room and stock >= 1.0:
+			var buy := Borghi.price_at(src, good, stock)
+			if cost + buy > capital or Borghi.price_at(dest, good, sink + 1.0) * 0.92 * keep <= buy:
+				break
+			cost += buy
+			stock -= 1.0
+			sink += 1.0
+			qty += 1
+		src["stock"][good] = stock
+		src["prices"][good] = Borghi.price(src, good)
 	cv["goal"] = "trade"
-	cv["goal_id"] = int(plan["to"])
-	cv["good"] = plan["good"]
+	cv["goal_id"] = to
+	cv["good"] = good if good != "" else "grano"
 	cv["qty"] = qty
-	cv["buy"] = int(plan["buy"])
+	cv["cost"] = cost
 	cv["from"] = here
 	cv["tx"] = float(dest["x"]) + 3.0
 	cv["ty"] = float(dest["y"]) + 3.0
 
-## what one of your caravans earns when it arrives: the goods sold at the market, less the duty
+static func _best_load(c: Campaign, a: int, b: int, room: int, purse: int) -> String:
+	var best := ""
+	var gain := 0
+	for g in Borghi.GOODS:
+		if known_price(c, a, g) <= 0 or known_price(c, b, g) <= 0:
+			continue
+		var p := load_plan(c, a, b, g, room, purse)
+		if int(p["revenue"]) - int(p["cost"]) > gain:
+			gain = int(p["revenue"]) - int(p["cost"])
+			best = g
+	return best
+
+## what one of your caravans earns when it arrives: the load sold at the market, less the duty
+## and what it cost
 static func caravan_profit(c: Campaign, cv: Dictionary, t: Dictionary) -> int:
 	var g: String = cv.get("good", "grano")
 	var qty := int(cv.get("qty", 0))
-	var sell := int(Borghi.price(t, g) * 0.85 * (1.0 - duty(c, t)))
-	var prof := 40 + qty * (sell - int(cv.get("buy", 0)))
-	if qty > 0:
-		t["stock"][g] = float(t["stock"].get(g, 0.0)) + qty
-		t["prices"][g] = Borghi.price(t, g)
+	cv["trips"] = int(cv.get("trips", 0)) + 1
+	if qty <= 0:
+		record(c, t)
+		return 0
+	var stock := float(t["stock"].get(g, 0.0))
+	var keep := 1.0 - duty(c, t)
+	var revenue := 0
+	for k in qty:
+		revenue += int(Borghi.price_at(t, g, stock + k + 1.0) * 0.92 * keep)
+	var prof := revenue - int(cv.get("cost", 0))
+	t["stock"][g] = stock + qty
+	t["prices"][g] = Borghi.price(t, g)
+	cv["earned"] = int(cv.get("earned", 0)) + prof
+	cv["qty"] = 0
 	record(c, t)
 	return prof
 
@@ -741,9 +967,12 @@ static func smuggle(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 		c.rep[t["f"]] = int(c.rep.get(t["f"], 0)) - 4
 		c._note("I gabellieri di %s vi colgono a contrabbandare: merce sequestrata e %d fiorini di multa.", [t["name"], fine])
 		return "Presi! Merce sequestrata e multa di %d." % fine
-	var price := int(Borghi.price(t, g) * 0.86)
-	c.gold += price * have
-	t["stock"][g] = float(t["stock"].get(g, 0.0)) + have
+	var stock := float(t["stock"].get(g, 0.0))
+	var f := Cronache.factors(c)
+	for k in have:
+		c.gold += int(Borghi.price_at(t, g, stock + k + 1.0) * minf(1.05, f.y * 1.15))
+	t["stock"][g] = stock + have
+	t["prices"][g] = Borghi.price(t, g)
 	Eroe.practice(c, "commercio", have * 0.3)
 	return ""
 

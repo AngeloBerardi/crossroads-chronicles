@@ -4,6 +4,13 @@ extends Control
 func _ready() -> void:
 	Game.main = self
 	get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lang=") and L.NAMES.has(a.substr(7)):
+			Settings.lang = a.substr(7)
+		if a.begins_with("--audit="):
+			var au: Node = load("res://scripts/tools/pseudo_audit.gd").new()
+			au.out = a.substr(8)
+			add_child(au)
 	Game.goto("menu")
 	if "--smoke" in OS.get_cmdline_user_args():
 		smoke()
@@ -24,6 +31,22 @@ func _ready() -> void:
 			var lu: Node = load("res://scripts/tools/look_ui.gd").new()
 			lu.out = a.substr(5)
 			add_child(lu)
+		if a.begins_with("--siege="):
+			var ls: Node = load("res://scripts/tools/look_siege.gd").new()
+			ls.out = a.substr(8)
+			add_child(ls)
+		if a.begins_with("--duel="):
+			var ld: Node = load("res://scripts/tools/look_duel.gd").new()
+			ld.dir = a.substr(7)
+			add_child(ld)
+		if a.begins_with("--lessons="):
+			var le: Node = load("res://scripts/tools/look_lessons.gd").new()
+			le.out = a.substr(10)
+			add_child(le)
+		if a.begins_with("--hud="):
+			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
+			lh.out = a.substr(6)
+			add_child(lh)
 		if a.begins_with("--units="):
 			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
 			u.out = a.substr(8)
@@ -62,19 +85,65 @@ func smoke() -> void:
 	b._o_ai(true)
 	b.speed = 4.0
 	await tree.create_timer(3.0).timeout
+	b._on_card(-1)
+	b.cmd_bar.refresh()
+	for id in b.sel:
+		b.sim.use_ability(id)
 	b._set_direct(true)
 	b.joy_vec = Vector2(0, -1)
+	b.sim.direct_attack(false)
+	b.sim.direct_block(true)
 	await tree.create_timer(1.0).timeout
+	b.sim.direct_dodge()
+	b.sim.direct_attack(true)
+	await tree.create_timer(0.6).timeout
 	b._set_direct(false)
 	print("smoke: battle ticks ", b.sim.tick)
 	b._show_end()
 	Game.battle_finished(b.sim.results())
 	await tree.create_timer(0.3).timeout
+	print("smoke: sieges")
+	for def_side in [1, 0]:
+		var mine := {"regs": [{"type": "swords", "men": 30, "xp": 1}, {"type": "archers", "men": 30, "xp": 1}], "captain": true, "faction": "player", "ai": -1}
+		var theirs := {"regs": [{"type": "spears", "men": 30, "xp": 1}], "captain": true, "faction": "valdor", "ai": 1, "doctrine": "muro"}
+		Game.start_battle({"biome": "green", "seed": 9, "siege": 1, "walls": 2, "def_side": def_side,
+			"engines": {"ladders": 1, "ram": 1, "tower": 1, "catapult": 1, "trebuchet": 1, "ballista": 1},
+			"def_engines": {"ballista": 1, "catapult": 1, "oil": 2}, "armies": [mine, theirs]}, "quick")
+		await tree.create_timer(0.3).timeout
+		var s = Game.screen
+		s._start()
+		s.sel = s.sim.regs.filter(func(r): return r.side == 0 and not r.captain).map(func(r): return r.id)
+		s.speed = 4.0
+		await tree.create_timer(1.0).timeout
+		s.cmd_bar.refresh()
+		s._tap(s._wall_screen(s.sim.gate_i + 2))
+		s.sim.open_gate(true)
+		s.sim.pour_oil()
+		await tree.create_timer(2.0).timeout
+		s._set_direct(true)
+		await tree.create_timer(0.5).timeout
+		print("smoke: siege ticks ", s.sim.tick, " gate ", int(s.sim.gate_hp))
+	print("smoke: captain")
+	Game.goto("newgame")
+	await tree.create_timer(0.5).timeout
+	var ed: LookEditor = Game.screen.editor
+	for t in ["viso", "capelli", "abiti", "stemma", "destriero", "storia"]:
+		ed.tab = t
+		ed._rebuild()
+		await tree.process_frame
+	ed._random()
+	ed._set_part("f", 1)
+	await tree.process_frame
 	print("smoke: campaign")
-	Game.new_campaign()
+	Game.new_campaign({"name": "Lucrezia", "look": ed.look})
 	await tree.create_timer(0.5).timeout
 	var w = Game.screen
 	var c: Campaign = Game.campaign
+	w.open_book("personaggio")
+	w.modal.edit_look()
+	await tree.create_timer(0.3).timeout
+	w.relook()
+	w.close_book()
 	for tab in ["reclute", "mercato", "bottega", "condotta"]:
 		w._open_town(0, tab)
 	c.towns[0]["tourney"] = c.day() + 5
@@ -109,7 +178,18 @@ func smoke() -> void:
 	w._open_town(0, "festa")
 	Regno.attend(c)
 	Regno.woo(c)
-	w._open_town(0, "mercato")
+	c.gold += 6000
+	c.cargo["vino"] = 6
+	Commercio.buy_beast(c, "mulo")
+	Commercio.buy_beast(c, "carro")
+	Regno.own_caravan(c, 0, 1500, 2)
+	for m in TradeUI.MARKET_TABS:
+		TradeUI.sub = m[0]
+		w._open_town(0, "mercato")
+		await get_tree().process_frame
+	TradeUI.sub = "compra"
+	for p in Regno.own_caravans(c):
+		Regno.dismiss_caravan(c, int(p["id"]))
 	Regno.own_caravan(c, 0)
 	if not c.companions.is_empty():
 		Regno.send_band(c, c.companions[0])
@@ -264,27 +344,66 @@ func smoke() -> void:
 			foe = int(t["id"])
 	if foe >= 0:
 		w._open_town(foe)
-		c.build_engine(foe, "ariete")
-		c.starve(foe)
+		w._open_town(foe)
+		Assedi.open(c, foe)
+		c.gold += 3000
+		for k in Assedi.ENGINES:
+			Assedi.order(c, foe, k)
+		Assedi.day(c, foe)
+		w._open_town(foe)
+		Assedi.offer_terms(c, foe)
 		w._open_town(foe)
 		c.event = -1
 		c.pending = -1
 	w._close()
+	print("smoke: fortune")
+	w.open_book("missioni", "ambizioni")
+	await get_tree().process_frame
+	w.close_book()
+	c._spawn_band("ventura")
+	w._open_town(0, "incarichi")
+	await get_tree().process_frame
+	w._close()
+	c.gold += 3000
+	Sorte.capture(c, {"name": "Briganti", "f": "bandits", "kind": "bandit"})
+	w._fate()
+	await get_tree().process_frame
+	Sorte.escape(c)
+	if not c.captive.is_empty():
+		w._captivity("...")
+		await get_tree().process_frame
+		Sorte.pay(c)
+	w._after_fate()
+	c.victory = "banco"
+	w._fate()
+	await get_tree().process_frame
+	c.victory = ""
+	w._close()
+	c.pending = -1
+	c.event = -1
 	print("smoke: panels")
 	c.gold += 5000
 	c.hero["pts"] = 2
 	c.raise_skill("forza")
 	Cronache.buy_equip(c, "arma", 2)
 	Cronache.trade(c, c.towns[0], "vino", 5)
-	print("smoke: arena")
+	print("smoke: duel")
 	Game.tourney_round = 1
 	Game.tourney_town = 0
-	Game.start_battle(Cronache.arena_cfg(c, 1, 5), "tourney")
+	Game.start_battle(Game.tourney_cfg(), "tourney")
 	await tree.create_timer(0.5).timeout
 	var ar = Game.screen
-	ar.speed = 4.0
-	await tree.create_timer(2.0).timeout
-	print("smoke: arena ticks ", ar.sim.tick)
+	ar._begin()
+	ar.sim.ai_on = [true, true]
+	ar._pause()
+	ar.paused = false
+	ar._close_card()
+	ar._dodge()
+	ar.sim.kick(0)
+	await tree.create_timer(0.5).timeout
+	ar.sim.step(6000)
+	await tree.create_timer(2.8).timeout
+	print("smoke: duel ticks ", ar.sim.tick, " winner ", ar.sim.winner)
 	Game.battle_from = "duel"
 	Game.battle_finished(ar.sim.results())
 	await tree.create_timer(0.5).timeout
@@ -324,6 +443,28 @@ func smoke() -> void:
 	await tree.create_timer(0.3).timeout
 	Game.goto("menu")
 	await tree.create_timer(0.5).timeout
+	print("smoke: lessons")
+	Lessons.start("battle")
+	await tree.create_timer(0.8).timeout
+	var lb = Game.screen
+	await _play_battle_lesson(lb, _guide_of(lb))
+	Lessons.start("duel")
+	await tree.create_timer(0.8).timeout
+	var ld = Game.screen
+	await _play_duel_lesson(ld, _guide_of(ld))
+	Game.new_campaign()
+	await tree.create_timer(0.8).timeout
+	var wg := Lessons.world(Game.screen)
+	for k in 8:
+		await tree.process_frame
+		if not is_instance_valid(wg):
+			break
+		_poke(wg)
+		wg.advance()
+	Game.goto("menu")
+	await tree.create_timer(0.5).timeout
+	Game.screen._lessons()
+	await tree.create_timer(0.3).timeout
 	print("smoke: done")
 	tree.quit()
 
@@ -467,3 +608,95 @@ func shots(dir: String) -> void:
 	await tree.create_timer(12.0).timeout
 	await snap.call("siege")
 	tree.quit()
+
+## every question a lesson asks of the screen, asked once
+func _poke(g: Guide) -> void:
+	if g.at < 0 or g.at >= g.steps.size():
+		return
+	var s: Dictionary = g.steps[g.at]
+	if s.has("tick"):
+		s["tick"].call(0.1)
+	if s.has("target"):
+		s["target"].call()
+	if s.has("done"):
+		s["done"].call()
+
+func _guide_of(screen: Node) -> Guide:
+	for ch in screen.get_children():
+		if ch is Guide:
+			return ch
+	return null
+
+## a pupil who does what each card says: every step of the lessons must be reachable by playing
+func _play_battle_lesson(b: Control, g: Guide) -> void:
+	var sim: BattleSim = b.sim
+	var mine := func(type: String) -> int:
+		for r in sim.regs:
+			if r.side == 0 and r.type == type:
+				return r.id
+		return -1
+	var spears: int = mine.call("spears")
+	var horse: int = mine.call("lightcav")
+	var last := -1
+	var waited := 0
+	while is_instance_valid(g) and g.at < g.steps.size() - 1 and waited < 600:
+		await get_tree().create_timer(0.05).timeout
+		waited += 1
+		if not is_instance_valid(g):
+			break
+		var step := g.at
+		var first := step != last
+		last = step
+		match step:
+			0: b.pivot += Vector3(0.6, 0, 0)
+			1: b._on_card(spears) if first else null
+			2: sim.order_move(spears, sim.regs[spears].pos + Vector2(8, 0), Vector2(0, -1)) if first else null
+			3: b._start() if first else null
+			4:
+				if first:
+					b._on_card(-1)
+					for id in b.sel:
+						sim.order_move(id, sim.regs[id].pos + Vector2(0, -20), Vector2(0, -1), true)
+			5: sim.order_attack(horse, b._nearest_enemy(sim.regs[horse].pos), true) if first else null
+			6: sim.use_ability(spears)
+			7: b._set_direct(true) if first else null
+			8: sim.direct_attack(false)
+			9: b._set_direct(false) if first else null
+	print("smoke: battle lesson reached step ", g.at + 1 if is_instance_valid(g) else -1, " of 11 after ", waited, " turns")
+
+func _play_duel_lesson(screen: Control, g: Guide) -> void:
+	var sim: DuelSim = screen.sim
+	var waited := 0
+	while is_instance_valid(g) and g.at < g.steps.size() - 1 and waited < 900:
+		await get_tree().create_timer(0.05).timeout
+		waited += 1
+		if not is_instance_valid(g):
+			break
+		var me: DuelSim.Fighter = sim.f[0]
+		var him: DuelSim.Fighter = sim.f[1]
+		if me.pos.distance_to(him.pos) > 1.8:
+			me.move = (him.pos - me.pos).normalized()
+		var coming := him.state == DuelSim.S.WINDUP
+		match g.at:
+			0, 1:
+				if coming and him.t <= 5:
+					sim.guard(0, him.dir)
+				elif not coming:
+					sim.lower(0)
+			2:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.THRUST)
+			3:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.HIGH, true)
+			4:
+				if sim.can_act(0):
+					sim.attack(0, DuelSim.HIGH)
+				elif me.state == DuelSim.S.WINDUP:
+					sim.attack(0, DuelSim.LEFT)
+			5:
+				sim.kick(0)
+			6:
+				sim.dodge(0)
+		sim.step(2)
+	print("smoke: duel lesson reached step ", g.at + 1 if is_instance_valid(g) else -1, " of 8 after ", waited, " turns")

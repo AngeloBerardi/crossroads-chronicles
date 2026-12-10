@@ -70,7 +70,7 @@ static func _overview(book: Libro, area: Control) -> void:
 	fam.add_theme_constant_override("h_separation", 18)
 	fam.add_theme_constant_override("v_separation", 8)
 	left.add_child(fam)
-	fam.add_child(_person(Portraits.bust("captain", str(c.hero["name"]), false, 144),
+	fam.add_child(_person(Portraits.captain(c.hero["look"], 144),
 		L.t("%s (livello %d)") % [str(c.hero["name"]), int(c.hero["lvl"])], UI.chip(L.t("Capitano"), UI.BRASS, 13)))
 	var heirs := Nobili.heirs(c)
 	for h in Nobili.player_family(c):

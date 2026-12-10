@@ -171,20 +171,53 @@ static func band_think(c: Campaign, p: Dictionary) -> void:
 		p["ty"] = float(m["y"]) + 8.0
 
 ## your own caravans: they go round friendly towns and bring home their profit
-static func own_caravan(c: Campaign, tid: int) -> String:
-	var mine := c.parties.filter(func(p): return p["kind"] == "caravan" and p.get("own", false)).size()
-	if mine >= 1 + tier(c) / 2:
+const CARAVAN_FEE := 400                    # mules, carts and drivers
+const CARAVAN_CAPITAL := [600, 1500, 3500]  # what it can spend on a load
+const CARAVAN_GUARDS := [0, 250, 600]       # what a stronger escort costs
+
+static func own_caravans(c: Campaign) -> Array:
+	return c.parties.filter(func(p): return p["kind"] == "caravan" and p.get("own", false) and not p.get("gone", false))
+
+static func caravan_limit(c: Campaign) -> int:
+	return 1 + tier(c) / 2
+
+static func caravan_cost(capital: int, guards: int) -> int:
+	return CARAVAN_FEE + capital + int(CARAVAN_GUARDS[guards])
+
+## found a caravan in a town. route: {} to let the caravan master choose, or {a, b, good}
+static func own_caravan(c: Campaign, tid: int, capital := 600, guards := 0, route := {}) -> String:
+	if own_caravans(c).size() >= caravan_limit(c):
 		return "Il clan non può mantenere altre carovane."
-	if c.gold < 1000:
+	var cost := caravan_cost(capital, guards)
+	if c.gold < cost:
 		return "Oro insufficiente."
-	c.gold -= 1000
+	c.gold -= cost
 	var t: Dictionary = c.towns[tid]
-	var cv := c._party("caravan", "player", "Carovana della compagnia", t["x"] + 3.0, t["y"] + 3.0, [{"type": "spears", "men": 6, "xp": 1}, {"type": "lightcav", "men": 3, "xp": 1}], false, 0)
+	var regs: Array = [{"type": "spears", "men": 6, "xp": 1}, {"type": "lightcav", "men": 3, "xp": 1}]
+	if guards >= 1:
+		regs.append({"type": "crossbows", "men": 10, "xp": 1})
+	if guards >= 2:
+		regs.append({"type": "swords", "men": 14, "xp": 2})
+	var cv := c._party("caravan", "player", "Carovana della compagnia", t["x"] + 3.0, t["y"] + 3.0, regs, false, 0)
 	cv["own"] = true
-	cv["good"] = "spezie"
+	cv["capital"] = capital
+	cv["guards"] = guards
+	cv["route"] = route.duplicate()
+	cv["earned"] = 0
+	cv["trips"] = 0
 	next_leg(c, cv)
 	c._note("Una carovana della compagnia parte da %s.", [t["name"]])
 	return ""
+
+## call a caravan home: the capital comes back, and half the cost of the beasts
+static func dismiss_caravan(c: Campaign, pid: int) -> String:
+	for p in own_caravans(c):
+		if int(p["id"]) == pid:
+			c.gold += int(p.get("capital", 600)) + CARAVAN_FEE / 2
+			p["gone"] = true
+			c.parties.erase(p)
+			return ""
+	return "Carovana sconosciuta."
 
 static func next_leg(c: Campaign, cv: Dictionary) -> void:
 	Commercio.caravan_leg(c, cv)
