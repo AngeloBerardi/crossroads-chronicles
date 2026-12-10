@@ -136,6 +136,8 @@ static func tint(src: ArrayMesh, team: Color, accent := Color(0.92, 0.86, 0.7)) 
 	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 	for k in cols.size():
 		var c := cols[k]
+		if c.a < 0.75:
+			continue
 		if c.r > 0.5 and c.g < 0.1 and c.b > 0.5:
 			cols[k] = Color(team.r * c.r, team.g * c.r, team.b * c.r)
 		elif c.r < 0.1 and c.g > 0.5 and c.b > 0.5:

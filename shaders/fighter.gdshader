@@ -15,7 +15,10 @@ varying vec3 col;
 
 void vertex() {
 	vec3 vert = VERTEX;
-	col = man_color(COLOR.rgb, man_id, team, accent, vert);
+	col = COLOR.rgb;
+	if (COLOR.a > 0.75) {
+		col = man_color(COLOR.rgb, man_id, team, accent, vert);
+	}
 	VERTEX = vert;
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = max(mix(vec3(lum), col, 1.18), vec3(0.0)) * 0.98;

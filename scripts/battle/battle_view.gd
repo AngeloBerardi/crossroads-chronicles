@@ -3,7 +3,7 @@ extends Node3D
 ## Draws a BattleSim: terrain, meadows, woods, far hills and crags, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
-const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
+const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
 
 var sim: BattleSim
@@ -31,6 +31,7 @@ var motes_list: Array = []  # [pos, vel, age, life, size0, size1, colour, gravit
 var fx_seen := 0
 var shake := 0.0            # the screen adds it to the camera: walls falling, stones landing
 var hour := -1.0           # time of day of the light (set before build; else drawn from the seed)
+var hero_look := {}        # the captain of side 0 as the player made him (set before build)
 var meadow: Meadow
 var motes: CPUParticles3D  # pollen by day, fireflies by night
 var birds: Array = []
@@ -47,11 +48,11 @@ func build(p_sim: BattleSim) -> void:
 	Settings.crumb("vista: terreno")
 	soldier_mat = ShaderMaterial.new()
 	soldier_mat.shader = load("res://shaders/soldier.gdshader")
-	soldier_mat.set_shader_parameter("team0", DB.faction_color(sim.factions[0]))
-	var c1 := DB.faction_color(sim.factions[1])
-	if c1.is_equal_approx(DB.faction_color(sim.factions[0])):
-		c1 = Color(0.7, 0.18, 0.16)
-	soldier_mat.set_shader_parameter("team1", c1)
+	var c0 := DB.faction_color(sim.factions[0])
+	soldier_mat.set_shader_parameter("team0", c0)
+	if not hero_look.is_empty():
+		soldier_mat.set_shader_parameter("accent0", Aspetto.accent(hero_look))
+	soldier_mat.set_shader_parameter("team1", _apart(DB.faction_color(sim.factions[1]), c0))
 	if Settings.outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
@@ -65,6 +66,8 @@ func build(p_sim: BattleSim) -> void:
 	for i in sim.n:
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var k: String = r.u["mesh"]
+		if r.captain and r.side == 0 and not hero_look.is_empty():
+			k = "hero"
 		kind_of[i] = k
 		slot_of[i] = counts[k]
 		counts[k] += 1
@@ -77,7 +80,7 @@ func build(p_sim: BattleSim) -> void:
 		m.transform_format = MultiMesh.TRANSFORM_3D
 		m.use_custom_data = true
 		m.use_colors = true   # white: some renderers multiply COLOR by the instance colour
-		m.mesh = MeshKit.soldier(k)
+		m.mesh = HeroFigure.rider(hero_look, false) if k == "hero" else MeshKit.soldier(k)
 		m.instance_count = counts[k]
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = m
@@ -331,9 +334,19 @@ func _read_impacts() -> void:
 		var at := world(im[1], im[2])
 		burst(kind, at + Vector3(0, 1.5 if kind == "ram" else 0.2, 0))
 
+## the enemy never wears a colour that can be taken for yours
+static func _apart(theirs: Color, ours: Color) -> Color:
+	var far := func(a: Color, b: Color) -> float: return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length()
+	if far.call(theirs, ours) > 0.34:
+		return theirs
+	for other: Color in [Color(0.70, 0.18, 0.16), Color(0.82, 0.66, 0.20), Color(0.18, 0.46, 0.24), Color(0.17, 0.16, 0.18), Color(0.85, 0.83, 0.78)]:
+		if far.call(other, ours) > 0.5:
+			return other
+	return theirs
+
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
-	var m := MeshKit.tint(MeshKit.flag(), col)
+	var m := MeshKit.tint(MeshKit.flag() if side == 1 or hero_look.is_empty() else HeroFigure.flag(hero_look), col)
 	m.surface_set_material(0, MeshKit.material(true, 0.05, 1.0, true))
 	return m
 

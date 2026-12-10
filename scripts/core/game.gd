@@ -34,7 +34,8 @@ func save_summary() -> Dictionary:
 		for r in parties[0].get("regs", []):
 			men += int(r.get("men", 0))
 	var hero: Dictionary = d.get("hero", {})
-	return {"name": str(hero.get("name", "")), "lvl": int(hero.get("lvl", 1)), "men": men, "gold": int(d.get("gold", 0)), "day": int(float(d.get("hours", 0.0)) / 24.0) + 1}
+	return {"name": str(hero.get("name", "")), "lvl": int(hero.get("lvl", 1)), "men": men, "gold": int(d.get("gold", 0)), "day": int(float(d.get("hours", 0.0)) / 24.0) + 1,
+		"look": Aspetto.fix(hero.get("look", {}))}
 
 func goto(name: String) -> void:
 	if not name in ["battle", "duel"] and Settings.in_battle:
@@ -135,6 +136,7 @@ func battle_finished(res: Dictionary) -> void:
 func new_campaign(opts := {}) -> void:
 	campaign = Campaign.new()
 	campaign.new_game(randi() % 1000000, opts)
+	dress_company()
 	save_campaign()
 	goto("world")
 
@@ -164,7 +166,12 @@ func load_campaign() -> bool:
 		return false
 	campaign = Campaign.new()
 	campaign.from_dict(d)
+	dress_company()
 	return true
+
+## the whole company wears the captain's colours
+func dress_company() -> void:
+	DB.player_color = Aspetto.colour(campaign.hero["look"])
 
 func save_campaign() -> void:
 	if campaign == null:

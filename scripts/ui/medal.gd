@@ -28,6 +28,10 @@ var icon_col := UI.PARCH
 var icon_scale := 0.62
 
 var mono := true
+var tex: Texture2D:               # a portrait in place of the icon
+	set(v):
+		tex = v
+		queue_redraw()
 
 func _draw() -> void:
 	var s := minf(size.x, size.y)
@@ -44,8 +48,22 @@ func _draw() -> void:
 		draw_arc(c, r - s * 0.045, -PI * 0.5, -PI * 0.5 + TAU, 40, Color(0, 0, 0, 0.55), maxf(2.0, s * 0.07), true)
 		if progress > 0.0:
 			draw_arc(c, r - s * 0.045, -PI * 0.5, -PI * 0.5 + TAU * clampf(progress, 0.0, 1.0), 40, progress_col, maxf(2.0, s * 0.07), true)
-	var isz := s * icon_scale
-	Glyph.paint(self, kind, c - Vector2(isz, isz) * 0.5, isz, UI.BRASS if mono else icon_col, mono)
+	if tex:
+		var inner := r - maxf(3.2, s * 0.095)
+		var pts := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		for k in 48:
+			var d := Vector2(cos(TAU * k / 48.0), sin(TAU * k / 48.0))
+			pts.append(c + d * inner)
+			uvs.append(Vector2(0.5, 0.5) + d * 0.5)
+		draw_polygon(pts, PackedColorArray([Color.WHITE]), uvs, tex)
+		draw_arc(c, inner, 0.0, TAU, 48, Color(0, 0, 0, 0.5), 1.5, true)
+		# the picture fills in a frame or two after it is asked for
+		if not tex.changed.is_connected(queue_redraw):
+			tex.changed.connect(queue_redraw)
+	else:
+		var isz := s * icon_scale
+		Glyph.paint(self, kind, c - Vector2(isz, isz) * 0.5, isz, UI.BRASS if mono else icon_col, mono)
 	if badge != "":
 		var f := UI.BOLD if UI.BOLD else get_theme_default_font()
 		var fs := int(maxf(12.0, s * 0.26))

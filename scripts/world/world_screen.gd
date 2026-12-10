@@ -447,7 +447,7 @@ func _party_node(p: Dictionary) -> Node3D:
 	var n := Node3D.new()
 	var col := DB.faction_color(p["f"])
 	var fig := MeshInstance3D.new()
-	var grp := Places.party(str(p["kind"]), col)
+	var grp := Places.party(str(p["kind"]), col, c.hero["look"] if p["kind"] == "player" else {})
 	grp.surface_set_material(0, _vc_mat())
 	fig.mesh = grp
 	fig.scale = Vector3.ONE * 2.3
@@ -492,6 +492,13 @@ func _party_node(p: Dictionary) -> Node3D:
 	world3d.add_child(n)
 	party_nodes[id] = n
 	return n
+
+## the captain changed: draw him and his banner anew
+func relook() -> void:
+	if party_nodes.has(0):
+		party_nodes[0].queue_free()
+		party_nodes.erase(0)
+	hud_ui.crest.tex = Portraits.captain(c.hero["look"], 128)
 
 func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 	var m := MeshKit.tint(src, col)
@@ -1212,8 +1219,8 @@ func _town_view(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
 	var own: bool = t["f"] == "player"
 	_show_view("t%d%s" % [tid, t["f"]], {"kind": "castle" if t.get("kind", "town") == "castle" else "town", "seed": tid * 13 + 7,
-		"banner": UI.BLUE if own else DB.faction_color(t["f"]), "capital": t.has("capital") and t["f"] == t["capital"],
-		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "panel": SIDE_W / maxf(1.0, get_viewport_rect().size.x),
+		"banner": DB.faction_color("player") if own else DB.faction_color(t["f"]), "capital": t.has("capital") and t["f"] == t["capital"],
+		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "look": c.hero["look"], "panel": SIDE_W / maxf(1.0, get_viewport_rect().size.x),
 		"season": Cronache.season(c)})
 
 func back() -> void:
@@ -1777,7 +1784,7 @@ func _open_site(sid: int) -> void:
 	var st: Dictionary = c.sites[sid]
 	var kinds := {"villaggio": "village", "monastero": "abbey", "locanda": "inn", "rovina": "lair" if st.get("lair", false) else "ruin"}
 	_show_view("s%d%s" % [sid, kinds.get(st["kind"], "work")], {"kind": kinds.get(st["kind"], "work"), "work": st["kind"], "seed": sid * 17 + 3,
-		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "panel": 660.0 / maxf(1.0, get_viewport_rect().size.x), "season": Cronache.season(c)})
+		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "look": c.hero["look"], "panel": 660.0 / maxf(1.0, get_viewport_rect().size.x), "season": Cronache.season(c)})
 	var v := _modal(L.t(st["name"]), 640, true, true)
 	if Commercio.is_work(st):
 		TradeUI.site(self, v, sid)

@@ -506,7 +506,8 @@ func _green(world: Node3D, _kind: String) -> void:
 # ---------------------------------------------------------------- the company, camped by the road
 
 func _camp(world: Node3D) -> void:
-	var col: Color = spec.get("camp_col", Color(0.16, 0.3, 0.72))
+	var look: Dictionary = spec.get("look", {})
+	var col: Color = Aspetto.colour(look) if not look.is_empty() else spec.get("camp_col", Color(0.16, 0.3, 0.72))
 	var o := Vector2(-6.0, 11.0)
 	var st := Arch.begin()
 	var canvas := Color(0.9, 0.84, 0.68)
@@ -521,17 +522,27 @@ func _camp(world: Node3D) -> void:
 		world.add_child(ti)
 	Arch.campfire(st, _at(o + Vector2(0.2, 0.9), 0.0))
 	Arch.stall(st, _at(o + Vector2(-4.2, 2.0), 0.0), 1.2, col)
-	Arch.flag(st, _at(o + Vector2(3.4, 2.6), 0.0) + Vector3(0, 2.4, 0), 1.1, col)
-	Arch.block(st, _at(o + Vector2(3.4, 2.6), 0.0), Vector3(0.12, 2.5, 0.12), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.PLAIN)
+	if look.is_empty():
+		Arch.flag(st, _at(o + Vector2(3.4, 2.6), 0.0) + Vector3(0, 2.4, 0), 1.1, col)
+		Arch.block(st, _at(o + Vector2(3.4, 2.6), 0.0), Vector3(0.12, 2.5, 0.12), Basis.IDENTITY, Arch.C_WOOD, Arch.WOOD, Arch.PLAIN)
 	var mi := MeshInstance3D.new()
 	mi.mesh = Arch.commit(st, Arch.material())
 	world.add_child(mi)
 	var mat := MeshKit.material(true, 0.025)
 	var men := [["captain", Vector2(1.6, 2.7), 2.6], ["sword", Vector2(-1.2, 1.8), -1.1], ["spear", Vector2(1.7, 0.6), 1.6], ["archer", Vector2(-0.4, -0.5), 0.2],
 		["xbow", Vector2(-2.8, 0.5), -2.2], ["militia", Vector2(4.6, 1.2), 2.9], ["halberd", Vector2(-1.8, 3.6), 3.0], ["cav", Vector2(5.4, 3.4), 2.2]]
+	if not look.is_empty():
+		var banner := MeshInstance3D.new()
+		banner.mesh = HeroFigure.flag(look)
+		banner.material_override = mat
+		banner.position = _at(o + Vector2(3.4, 2.6), 0.0)
+		banner.scale = Vector3.ONE * 0.6
+		world.add_child(banner)
 	for m in men:
 		var s := MeshInstance3D.new()
 		s.mesh = MeshKit.tint(Figures.soldier(m[0], true), col)
+		if m[0] == "captain" and not look.is_empty():
+			s.mesh = HeroFigure.rider(look)
 		s.material_override = mat
 		var p: Vector2 = o + m[1]
 		s.position = _at(p, 0.0)

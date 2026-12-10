@@ -29,7 +29,11 @@ func run() -> void:
 	var tree := get_tree()
 	if _want("menu"):
 		await _snap("menu", 2.5)
-	Game.new_campaign()
+	var opts := {}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			opts = {"look": Aspetto.random(int(a.substr(7))), "name": "Lucrezia da Montefosco"}
+	Game.new_campaign(opts)
 	await tree.create_timer(1.0).timeout
 	var ws = Game.screen
 	var cc: Campaign = Game.campaign
@@ -209,6 +213,15 @@ func run() -> void:
 	if _want("nuova"):
 		Game.goto("newgame")
 		await _snap("nuova", 2.5)
+		var ed: LookEditor = Game.screen.editor
+		for t in ["viso", "capelli", "abiti", "stemma", "destriero"]:
+			ed.tab = t
+			ed.view = "figura" if t in ["abiti", "stemma"] else ("cavallo" if t == "destriero" else "volto")
+			ed.yaw = LookEditor._facing(ed.view)
+			ed._view_row()
+			ed._rebuild()
+			ed._model()
+			await _snap("nuova_" + t, 1.5)
 	if _want("rapida"):
 		var t0 := Time.get_ticks_msec()
 		Game.goto("quick")

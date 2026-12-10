@@ -96,11 +96,14 @@ static func build(book: Libro, body: Control) -> void:
 		tabs.add_child(tb)
 	v.add_child(tabs)
 	var face := TextureRect.new()
-	face.texture = Portraits.bust("captain", str(h["name"]), false, 220)
+	face.texture = Portraits.captain(h["look"], 220)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.custom_minimum_size = Vector2(0, 150)
 	v.add_child(face)
+	var change := UI.pill(L.t("Aspetto"), book.edit_look, false, 0, 44)
+	face.add_child(change)
+	change.position = Vector2(0, 0)
 	var nm := UI.title(str(h["name"]), 22, UI.BRASS)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nm)

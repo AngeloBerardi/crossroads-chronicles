@@ -118,6 +118,7 @@ func _build_world() -> void:
 	svc.add_child(svp)
 	view = BattleView.new()
 	view.hour = float(cfg.get("hour", -1.0))
+	view.hero_look = cfg.get("hero_look", {})
 	svp.add_child(view)
 	view.build(sim)
 	cam = Camera3D.new()
@@ -396,6 +397,13 @@ func _build_hud() -> void:
 	hud.add_child(cap_btn)
 	if sim.captain_reg[0] < 0:
 		cap_btn.visible = false
+	if not view.hero_look.is_empty():
+		# his own face on the button that puts you in his saddle
+		cap_btn.get_child(0).visible = false
+		var face := Portraits.round_of(Portraits.captain(view.hero_look, 128), 76)
+		face.position = Vector2(17, 6)
+		face.size = Vector2(76, 76)
+		cap_btn.add_child(face)
 	_build_fan()
 	_build_direct()
 	cmd_bar = CommandBar.new()

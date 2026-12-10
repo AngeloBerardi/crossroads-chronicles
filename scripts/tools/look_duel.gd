@@ -10,6 +10,10 @@ func _ready() -> void:
 	Game.campaign = Campaign.new()
 	Game.campaign.new_game(7, {})
 	var c := Game.campaign
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			c.hero["look"] = Aspetto.random(int(a.substr(7)))
+			Game.dress_company()
 	var cfg := Cronache.duel_cfg(c, 1, 4, "irruento")
 	cfg["title"] = "Sfida sulla strada"
 	await _open(cfg)

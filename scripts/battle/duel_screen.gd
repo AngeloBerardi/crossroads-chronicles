@@ -83,17 +83,25 @@ func _build_world() -> void:
 	cam.far = 900.0
 	root.add_child(cam)
 	cam.current = true
-	var teams := [Color(0.16, 0.30, 0.80), Color(0.70, 0.18, 0.16)]
+	var ours := DB.faction_color("player")
+	var teams := [ours, BattleView._apart(Color(0.70, 0.18, 0.16), ours)]
 	for i in 2:
 		var d: Dictionary = cfg["fighters"][i]
 		var m: DuelSim.Fighter = sim.f[i]
 		var rig := FighterRig.new()
 		rig.mirror = 1.0 if i == 0 else -1.0
 		root.add_child(rig)
-		rig.build({"weapon": m.weapon, "shield": m.shield, "helm": d.get("helm", "kettle" if i == 1 else ""),
+		var spec := {"weapon": m.weapon, "shield": m.shield, "helm": d.get("helm", "kettle" if i == 1 else ""),
 			"armour": d.get("armour", "mail"), "team": teams[i], "accent": Color(0.92, 0.86, 0.7),
 			"id": 0.3 if i == 0 else 0.1 + fmod(float(int(cfg.get("seed", 1)) % 97) * 0.113, 0.85),
-			"female": d.get("female", false), "cloak": i == 0})
+			"female": d.get("female", false), "cloak": i == 0}
+		var look: Dictionary = d.get("look", {})
+		if not look.is_empty():
+			spec["look"] = look
+			spec["armour"] = ["cloth", "mail", "cloth", "plate"][int(look["armour"])]
+			spec["accent"] = Aspetto.accent(look)
+			spec["female"] = int(look["f"]) == 1
+		rig.build(spec)
 		rig.scale = Vector3.ONE * float(d.get("size", 1.0))
 		rigs.append(rig)
 

@@ -70,7 +70,7 @@ func _company() -> void:
 	plate.add_child(h)
 	crest = UI.medal("portrait", 82, UI.BRASS, Color(0.17, 0.22, 0.26)) as Medal
 	crest.mouse_filter = Control.MOUSE_FILTER_STOP
-	crest.icon_scale = 0.86
+	crest.tex = Portraits.captain(c.hero["look"], 128)
 	crest.gui_input.connect(func(e: InputEvent):
 		if _tap(e):
 			ws.open_book("personaggio"))

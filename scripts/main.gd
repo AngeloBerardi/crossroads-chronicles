@@ -112,11 +112,27 @@ func smoke() -> void:
 		s._set_direct(true)
 		await tree.create_timer(0.5).timeout
 		print("smoke: siege ticks ", s.sim.tick, " gate ", int(s.sim.gate_hp))
+	print("smoke: captain")
+	Game.goto("newgame")
+	await tree.create_timer(0.5).timeout
+	var ed: LookEditor = Game.screen.editor
+	for t in ["viso", "capelli", "abiti", "stemma", "destriero", "storia"]:
+		ed.tab = t
+		ed._rebuild()
+		await tree.process_frame
+	ed._random()
+	ed._set_part("f", 1)
+	await tree.process_frame
 	print("smoke: campaign")
-	Game.new_campaign()
+	Game.new_campaign({"name": "Lucrezia", "look": ed.look})
 	await tree.create_timer(0.5).timeout
 	var w = Game.screen
 	var c: Campaign = Game.campaign
+	w.open_book("personaggio")
+	w.modal.edit_look()
+	await tree.create_timer(0.3).timeout
+	w.relook()
+	w.close_book()
 	for tab in ["reclute", "mercato", "bottega", "condotta"]:
 		w._open_town(0, tab)
 	c.towns[0]["tourney"] = c.day() + 5

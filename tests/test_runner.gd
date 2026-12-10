@@ -301,12 +301,42 @@ func _initialize() -> void:
 	_camp()
 	_fortune()
 	_ambitions()
+	_looks()
 	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
+
+## the captain the player makes: every choice builds, and it is the same man after saving
+func _looks() -> void:
+	check(Aspetto.random(41) == Aspetto.random(41) and Aspetto.random(41) != Aspetto.random(42), "look: the same seed gives the same face")
+	var bad := Aspetto.fix({"f": 1, "beard": 4, "hat": 999, "color": -3})
+	check(bad["beard"] == 0 and bad["hat"] == Aspetto.count("hat") - 1 and bad["color"] == 0, "look: a broken save is mended")
+	var flat := 0
+	for e in Aspetto.count("emblem"):
+		for poly: PackedVector2Array in Aspetto.emblem_shapes(e):
+			if Geometry2D.triangulate_polygon(poly).is_empty():
+				flat += 1
+	check(flat == 0, "look: every charge can be drawn (%d broken)" % flat)
+	var empty := 0
+	for key in Aspetto.standard():
+		for v in Aspetto.count(key):
+			var l := Aspetto.standard()
+			l[key] = v
+			l = Aspetto.fix(l)
+			for m: ArrayMesh in [HeroFigure.bust(l), HeroFigure.foot(l, false), HeroFigure.rider(l, false), HeroFigure.flag(l)]:
+				if m.get_surface_count() == 0:
+					empty += 1
+	check(empty == 0, "look: every choice makes a body (%d empty)" % empty)
+	var c := Campaign.new()
+	var mine := Aspetto.random(77, 1)
+	c.new_game(3, {"name": "Lucrezia", "look": mine})
+	var back := Campaign.new()
+	back.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(Aspetto.fix(back.hero["look"]) == mine, "look: the captain is the same after saving")
+	check(back.battle_cfg(_a_foe(back), 300)["hero_look"] == back.hero["look"] and Cronache.duel_self(back)["look"] == back.hero["look"], "look: battle and duel are given the captain")
 
 ## the larger world: more towns and realms, roads that join them, ports, places of work, trade
 ## the world: every settlement reachable on foot, roads joined, realms in one piece

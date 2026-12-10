@@ -77,7 +77,8 @@ func _big(b: Button, glyph: String) -> Button:
 ## the realm behind the menu: a walled town in the evening light, your company camped before it
 func _backdrop() -> void:
 	var v := Vista.new()
-	v.setup({"kind": "town", "seed": 20 + randi() % 5, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true,
+	var last := Game.save_summary()
+	v.setup({"kind": "town", "seed": 20 + randi() % 5, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true, "look": last.get("look", Aspetto.standard()),
 		"hour": [16.6, 17.2, 17.8][randi() % 3], "weather": "Sereno", "panel": SIDE / maxf(1.0, get_viewport_rect().size.x)})
 	add_child(v)
 
@@ -88,7 +89,7 @@ func _save_card(save: Dictionary) -> void:
 	var row := UI.hbox(10)
 	p.add_child(row)
 	var face := TextureRect.new()
-	face.texture = Portraits.bust("captain", str(save["name"]), false, 96)
+	face.texture = Portraits.captain(save["look"], 96)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.custom_minimum_size = Vector2(52, 52)
 	row.add_child(face)

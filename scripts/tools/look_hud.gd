@@ -47,7 +47,12 @@ func _run() -> void:
 	await _frames(5)
 	var mine := _army(["swords", "spears", "archers", "knights", "stradiots"], "player", -1)
 	var foe := _army(["pikes", "halberds", "longbow", "lightcav"], "valdor", 2)
-	var b := await _open({"biome": "green", "seed": 5, "max_per_side": 220, "hour": 11.0, "armies": [mine, foe]})
+	var field := {"biome": "green", "seed": 5, "max_per_side": 220, "hour": 11.0, "armies": [mine, foe]}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			field["hero_look"] = Aspetto.random(int(a.substr(7)))
+			DB.player_color = Aspetto.colour(field["hero_look"])
+	var b := await _open(field)
 	await _shot("1_schieramento")
 	b.sim.start()
 	await _until(b, 40)
@@ -63,6 +68,11 @@ func _run() -> void:
 	await _until(b, 120)
 	b.sim.direct_block(true)
 	await _shot("4_capitano")
+	var cap: Regiment = b.sim.regs.filter(func(r): return r.side == 0 and r.type == "captain")[0]
+	b.pivot = Vector3(cap.pos.x, 0, cap.pos.y)
+	b.dist = 16.0
+	b._cam_update()
+	await _shot("4b_capitano_vicino")
 	var eng := {"ladders": 2, "ram": 1, "catapult": 2, "trebuchet": 1}
 	var siege := {"biome": "green", "seed": 33, "max_per_side": 220, "hour": 15.0, "siege": 1, "walls": 2, "def_side": 1,
 		"engines": eng, "def_engines": {"ballista": 1, "oil": 3},

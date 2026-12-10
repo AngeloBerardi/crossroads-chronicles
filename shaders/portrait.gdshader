@@ -11,7 +11,11 @@ varying float height;
 
 void vertex() {
 	vec3 vert = VERTEX;
-	col = man_color(COLOR.rgb, man_id, team, accent, vert);
+	// alpha below one: the colour is final (the captain, as the player chose him)
+	col = COLOR.rgb;
+	if (COLOR.a > 0.75) {
+		col = man_color(COLOR.rgb, man_id, team, accent, vert);
+	}
 	VERTEX = vert;
 	height = VERTEX.y;
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));

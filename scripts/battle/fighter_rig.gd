@@ -90,7 +90,8 @@ static func material(team: Color, accent: Color, id: float) -> ShaderMaterial:
 
 func _part(mesh: ArrayMesh, parent: Node3D, at: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	var look: Dictionary = spec.get("look", {})
+	mi.mesh = mesh if look.is_empty() else HeroFigure.dress(mesh, look)
 	mi.material_override = mat
 	mi.position = at
 	parent.add_child(mi)
@@ -132,9 +133,17 @@ func _torso() -> ArrayMesh:
 	for sx in [-0.26, 0.26]:
 		Figures.ellipsoid(st, Vector3(sx, 0.48, 0), Vector3(0.115, 0.085, 0.115), Figures.STEEL if arm == "plate" else under, Vector2.ZERO, 8, 5)
 	Figures.prism(st, Vector3(0, 0.52, 0), Vector3(0, 0.64, 0), Vector2(0.058, 0.058), Vector2(0.052, 0.052), 8, Figures.SKIN, Vector2.ZERO, false)
-	if bool(spec.get("cloak", false)):
+	var look: Dictionary = spec.get("look", {})
+	if not look.is_empty() and int(look["emblem"]) > 0:
+		# his arms on the breast and on the back, which is what the player sees
+		if arm == "plate":
+			Figures.box(st, Vector3(0, 0.3, -0.192), Vector3(0.19, 0.22, 0.01), Figures.TEAM)
+		HeroFigure.emblem(st, look, Vector3(0, 0.3, -0.2 if arm == "plate" else -0.176), Vector3.LEFT, Vector3.UP, 0.18, 0.22, Figures.ACCENT)
+		var aside := 0.055 if int(look["cloak"]) > 0 else 0.0
+		HeroFigure.emblem(st, look, Vector3(aside, 0.27, 0.172), Vector3.RIGHT, Vector3.UP, 0.21 - aside, 0.27, Figures.ACCENT)
+	if bool(spec.get("cloak", false)) and (look.is_empty() or int(look["cloak"]) > 0):
 		# the captain's short cape, thrown over the left shoulder: it must not hide what he does
-		var red := Color(0.56, 0.1, 0.08)
+		var red: Color = Color(0.56, 0.1, 0.08) if look.is_empty() else Aspetto.COLOURS[int(look["cloak"]) - 1].darkened(0.12)
 		Figures.prism(st, Vector3(-0.12, 0.54, 0.11), Vector3(-0.17, 0.24, 0.21), Vector2(0.15, 0.028), Vector2(0.17, 0.028), 8, red)
 		Figures.prism(st, Vector3(-0.17, 0.24, 0.21), Vector3(-0.23, -0.02, 0.24), Vector2(0.17, 0.028), Vector2(0.11, 0.02), 8, red.darkened(0.08))
 		Figures.ellipsoid(st, Vector3(-0.2, 0.53, -0.1), Vector3(0.035, 0.035, 0.02), Figures.GOLD)
@@ -146,6 +155,10 @@ func _head() -> ArrayMesh:
 	var female := bool(spec.get("female", false))
 	Figures.swell = 1.18
 	Figures.swell_at = Vector3(0, -0.02, 0)
+	if spec.has("look"):
+		HeroFigure.head(st, Vector3(0, 0.1, 0), spec["look"])
+		Figures.swell = 1.0
+		return st.commit()
 	Figures.beardless = female
 	Figures.head(st, Vector3(0, 0.1, 0), helm == "")
 	Figures.helmet(st, helm, Vector3(0, 0.16, 0))
@@ -209,6 +222,8 @@ func _shield() -> ArrayMesh:
 	var st := Figures._st()
 	if str(spec.get("armour", "mail")) == "cloth":
 		Figures.rotella(st, Vector3.ZERO, 0.24)
+	elif spec.has("look"):
+		HeroFigure._shield(st, spec["look"], Vector3.ZERO, 0.66, 0.46)
 	else:
 		Figures.shield(st, Vector3.ZERO, 0.66, 0.46)
 	return st.commit()

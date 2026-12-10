@@ -39,6 +39,31 @@ func _ready() -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 1.0, 0.18)
 
+## the captain's face, clothes, arms and horse can be changed at any time
+func edit_look() -> void:
+	var box := Panel.new()
+	box.add_theme_stylebox_override("panel", Ornate.panel(0))
+	add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var v := UI.vbox(10)
+	box.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 18; v.offset_right = -18; v.offset_top = 14; v.offset_bottom = -14
+	var ed := LookEditor.new()
+	ed.setup(c.hero["look"])
+	var top := UI.hbox(12)
+	v.add_child(top)
+	var title := UI.label(L.t("Aspetto del capitano"), 30, UI.BRASS)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	top.add_child(UI.primary(L.t("Fatto"), func():
+		c.hero["look"] = ed.look
+		Game.dress_company()
+		Game.save_campaign()
+		ws.relook()
+		_refresh(), 220, 54))
+	v.add_child(ed)
+
 func _refresh() -> void:
 	for ch in get_children():
 		ch.queue_free()
@@ -331,7 +356,7 @@ func _inventario(body: Control) -> void:
 	var arm := Armeria.armour(c)
 	right.add_child(UI.label(L.t("Il capitano in battaglia"), 22, UI.BRASS))
 	var rider := TextureRect.new()
-	rider.texture = Portraits.unit("captain", 300, 220)
+	rider.texture = Portraits.captain_riding(c.hero["look"], 300, 220)
 	rider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rider.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rider.custom_minimum_size = Vector2(0, 168)

@@ -12,7 +12,7 @@ static func captain(c: Campaign, w := 230.0) -> Control:
 	var row := UI.hbox(8)
 	p.add_child(row)
 	var face := TextureRect.new()
-	face.texture = Portraits.bust("captain", str(c.hero.get("name", "Capitano")), false, 96)
+	face.texture = Portraits.captain(c.hero["look"], 96)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.custom_minimum_size = Vector2(46, 46)

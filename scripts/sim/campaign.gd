@@ -104,6 +104,7 @@ func new_game(p_seed: int, opts := {}) -> void:
 	diff = int(opts.get("diff", 1))
 	hero["name"] = str(opts.get("name", "Il Capitano"))
 	hero["origin"] = str(opts.get("origin", "mercenario"))
+	hero["look"] = Aspetto.fix(opts.get("look", Aspetto.standard()))
 	_terrain()
 	_towns()
 	for f in _realms():
@@ -1050,7 +1051,7 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"], "ambush": ambush,
 		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
 			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"]), "doctrine": str(e.get("doctrine", ""))}],
-		"mods": [mods, theirs], "enemy_id": pid, "helpers": helpers}
+		"mods": [mods, theirs], "enemy_id": pid, "helpers": helpers, "hero_look": hero["look"]}
 
 ## siege of a town: the garrison defends with a castellan
 func siege_cfg(town_id: int, max_per_side: int) -> Dictionary:
@@ -1398,6 +1399,7 @@ func from_dict(d: Dictionary) -> void:
 	diff = int(d.get("diff", 1))
 	if d.has("hero"):
 		hero = d["hero"]
+		hero["look"] = Aspetto.fix(hero.get("look", {}))
 		for k in ["lvl", "xp", "pts", "fp", "ap"]:
 			if hero.has(k):
 				hero[k] = int(hero[k])

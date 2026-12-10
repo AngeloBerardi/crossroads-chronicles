@@ -585,7 +585,7 @@ static func duel_self(c: Campaign) -> Dictionary:
 	return {"name": str(c.hero["name"]), "weapon": weapon, "shield": not (lo["shield"] as Dictionary).is_empty(),
 		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.sk(c, "atletica") / 6.0, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
 		"skill": skill, "power": power, "helm": helm,
-		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate")}
+		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate"), "look": c.hero["look"]}
 
 ## a duel in person. `level` 0..3 is how good the other is; `style` picks the kind of champion
 static func duel_cfg(c: Campaign, level: int, seed: int, style := "") -> Dictionary:

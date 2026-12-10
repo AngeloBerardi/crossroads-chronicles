@@ -47,12 +47,25 @@ static func round_of(texture: Texture2D, side: float) -> Round:
 
 ## a soldier of a given type, standing at ease with his arms upright
 static func unit(type: String, w: int, h: int, team := TEAM) -> Texture2D:
+	if team == TEAM:
+		team = DB.faction_color("player")
 	var kind: String = "captain" if type == "captain" else String(DB.unit(type)["mesh"])
 	var mounted := kind in ["cav", "knight", "gendarme", "captain", "mxbow", "stradiot", "brenta"]
 	var key := "u|%s|%d|%d|%s" % [type, w, h, team.to_html(false)]
 	var job := {"mesh": "s|" + kind, "kind": kind, "team": team, "id": float(absi(hash(type)) % 97) / 97.0,
 		"yaw": 0.95 if mounted else 0.5, "y": 1.62 if mounted else 1.44, "high": 2.65 if mounted else 1.46, "ink": 0.014 if mounted else 0.01}
 	return _request(key, w, h, job)
+
+## the captain as the player made him
+static func captain(look: Dictionary, size := 96) -> Texture2D:
+	var k := Aspetto.key(look)
+	var job := {"mesh": "h|" + k, "hero": look.duplicate(), "mode": "bust", "team": TEAM, "id": 0.3, "yaw": 0.38, "y": 1.55, "high": 0.8, "ink": 0.006}
+	return _request("hb|%s|%d" % [k, size], size, size, job)
+
+static func captain_riding(look: Dictionary, w: int, h: int) -> Texture2D:
+	var k := Aspetto.key(look)
+	var job := {"mesh": "r|" + k, "hero": look.duplicate(), "mode": "rider", "team": TEAM, "id": 0.3, "yaw": -0.85, "y": 1.5, "high": 3.1, "ink": 0.014}
+	return _request("hr|%s|%d|%d" % [k, w, h], w, h, job)
 
 ## head and shoulders of somebody with a name; the same name always has the same face
 static func bust(look: String, who: String, female := false, size := 96, team := TEAM) -> Texture2D:
@@ -105,8 +118,11 @@ static func _mesh(job: Dictionary) -> ArrayMesh:
 	if not _meshes.has(key):
 		var lo := Figures.lo
 		Figures.lo = false
-		Figures.fine = 3
-		_meshes[key] = Figures.soldier(job["kind"], true) if job.has("kind") else Figures.bust(job["look"], job["female"])
+		Figures.fine = 2 if job.has("hero") else 3
+		if job.has("hero"):
+			_meshes[key] = HeroFigure.bust(job["hero"]) if job["mode"] == "bust" else HeroFigure.rider(job["hero"])
+		else:
+			_meshes[key] = Figures.soldier(job["kind"], true) if job.has("kind") else Figures.bust(job["look"], job["female"])
 		Figures.fine = 1
 		Figures.lo = lo
 	return _meshes[key]

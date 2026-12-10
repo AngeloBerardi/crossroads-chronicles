@@ -118,7 +118,12 @@ static func unit(t: String) -> Dictionary:
 		return ENGINE_UNITS[t]
 	return UNITS.get(t, UNITS["militia"])
 
+## the company flies the colour its captain chose
+static var player_color := Color(0.16, 0.30, 0.80)
+
 static func faction_color(f: String) -> Color:
+	if f == "player":
+		return player_color
 	return FACTIONS.get(f, FACTIONS["bandits"])["color"]
 
 ## Army strength estimate (for AI and the balance bar), calibrated on the battle engine
