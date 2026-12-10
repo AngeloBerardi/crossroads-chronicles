@@ -1,6 +1,7 @@
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
-#include "res://shaders/toon.gdshaderinc"
+render_mode ambient_light_disabled, specular_disabled, cull_disabled;
+#define AIR_RIM 0.22
+#include "res://shaders/air.gdshaderinc"
 // Buildings made by Arch: the detail is drawn here, not modelled. Vertex colour = base colour,
 // UV.x = surface kind, CUSTOM0 = (u, v, width, height) in units on the face (v up, from the bottom).
 // Kinds: 0 plain, 1 dressed stone, 2 roof tiles, 3 plaster with windows, 4 wooden planks, 5 brick,
@@ -20,6 +21,7 @@ void vertex() {
 	kind = UV.x;
 	lpos = VERTEX;
 	vdist = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	AIR_VERTEX((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 float line(float x, float w) { return 1.0 - smoothstep(0.0, w, min(x, 1.0 - x)); }
@@ -38,7 +40,10 @@ void fragment() {
 			vec2 id = floor(g);
 			vec2 f = fract(g);
 			float mortar = max(line(f.x, 0.06), line(f.y, 0.1));
-			c *= mix(0.86 + 0.24 * n_hash(id), 0.62, mortar * near);
+			c *= mix(0.86 + 0.24 * n_hash(id), 0.74, mortar * near);
+			// broad stains and a little green in the old courses
+			c *= 0.9 + 0.2 * vnoise(uv * 0.35);
+			c = mix(c, vec3(0.42, 0.50, 0.22), smoothstep(0.64, 0.82, vnoise(uv * vec2(0.5, 0.9) + 7.0)) * smoothstep(3.0, 0.4, lpos.y) * 0.6);
 		} else if (k == 2) {
 			// curved terracotta tiles in columns, a shadow under each course, a little moss
 			float colw = 0.2;
@@ -89,10 +94,10 @@ void fragment() {
 			c *= mix(1.0, (0.85 + 0.2 * cl.y) * mix(0.6, 1.0, smoothstep(0.05, 0.2, cl.x)), near);
 		}
 	}
-	// weathering: darker low on every wall, lighter at the top
-	c *= 0.9 + 0.1 * clamp(lpos.y * 0.15, 0.0, 1.0);
-	c = mix(c, toon_solid(c), toon);
-	toon_base = c;
-	ALBEDO = mix(c, vec3(1.0), toon);
-	ROUGHNESS = 1.0;
+	// weathering: darker and mossier low on every wall, warmer at the top
+	c *= 0.82 + 0.18 * clamp(lpos.y * 0.3, 0.0, 1.0);
+	float l = dot(c, vec3(0.3, 0.55, 0.15));
+	c = max(mix(vec3(l), c, 1.16), vec3(0.0)) * 0.96;
+	ALBEDO = c;
+	AIR_FRAGMENT;
 }

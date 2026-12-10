@@ -5,9 +5,9 @@ signal changed
 
 const PATH := "user://settings.cfg"
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
-var pixel_scale := 2         # 1 = sharp, 4 = chunky pixels
+var pixel_scale := 2         # size of the pixels of the optional pixel finish (1 = fine, 4 = chunky)
 var outline := false
-var pixel_art := true       # palette, weave, crisp edges, stepped light, pixel-steady camera (PixelArt)
+var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
 var sfx_volume := 0.8
@@ -20,7 +20,7 @@ var in_battle := false       # written while a battle runs: if it is still set a
 var crashed := false
 const QUALITY := [
 	{"name": "Leggera", "figs": 180, "shadows": false, "trees": 0.45, "dust": false},
-	{"name": "Media", "figs": 300, "shadows": false, "trees": 0.8, "dust": true},
+	{"name": "Media", "figs": 300, "shadows": true, "trees": 0.8, "dust": true},
 	{"name": "Alta", "figs": 450, "shadows": true, "trees": 1.0, "dust": true}]
 
 func _ready() -> void:
@@ -224,6 +224,10 @@ func load_cfg() -> void:
 		# pixel-art finish: start with slightly larger pixels (the soldiers stay readable)
 		c.set_value("video", "pixel_scale", 2)
 		c.set_value("video", "pixel_art", true)
+	if ver < 5:
+		# the open-air look: full resolution, no pixel finish, shadows from medium quality up
+		c.set_value("video", "pixel_art", false)
+		c.set_value("video", "shadows", quality >= 1)
 	max_per_side = int(c.get_value("game", "max_per_side", max_per_side))
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
@@ -238,7 +242,7 @@ func load_cfg() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
-	c.set_value("game", "version", 4)
+	c.set_value("game", "version", 5)
 	c.set_value("video", "quality", quality)
 	c.set_value("run", "in_battle", in_battle)
 	c.set_value("game", "max_per_side", max_per_side)

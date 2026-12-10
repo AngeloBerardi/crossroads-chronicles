@@ -24,7 +24,7 @@ const EN := {
 	"%s (%s) sconfigge %s": "%s (%s) defeats %s",
 	"%s cade in mano a %s!": "%s falls to %s!",
 	"%s offre %d fiorini al giorno per %d giorni, e %d per ogni nemico battuto.": "%s offers %d florins a day for %d days, and %d for every enemy beaten.",
-	"1 = nitido, 5 = pixel grandi.": "1 = sharp, 5 = big pixels.",
+	"Solo con lo stile pixel art. 1 = fini, 5 = grandi.": "Only with the pixel-art style. 1 = fine, 5 = big.",
 	"Accampati": "Make camp", "Al comando del capitano": "Leading in person", "Alla battaglia!": "To battle!",
 	"Arruola": "Hire", "Avanti!": "Forward!", "Battaglia": "Battle", "Battaglia rapida": "Quick battle",
 	"Carica": "Charge", "Chiudi": "Close", "Compagnia": "Company",

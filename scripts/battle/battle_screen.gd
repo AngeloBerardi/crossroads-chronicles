@@ -1,5 +1,5 @@
 extends Control
-## Battle screen: pixelated 3D field, general's camera, platoon cards, orders, and the captain in person.
+## Battle screen: the 3D field, general's camera, platoon cards, orders, and the captain in person.
 ## Gestures: tap a platoon = select; tap ground = move; drag with a selection = draw the battle line
 ## (length = width of the front, facing = forward); tap an enemy = attack; one finger with nothing
 ## selected = pan; two fingers = pan, pinch to zoom, twist to rotate.
@@ -18,7 +18,9 @@ var paused := false
 var pivot := Vector3(120, 0, 200)
 var yaw := 0.0
 var dist := 70.0
-const DIST_MIN := 18.0
+var intro := 1.0           # < 1 while the camera sweeps in at the start (a touch hurries it)
+var intro_speed := 0.3
+const DIST_MIN := 14.0
 const DIST_MAX := 240.0
 
 # input
@@ -76,6 +78,9 @@ func _ready() -> void:
 	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
 	yaw = 0.0
 	dist = 105.0
+	# tools that take pictures start straight at the general's view
+	if OS.get_cmdline_user_args().is_empty():
+		intro = 0.0
 	_cam_update()
 	if not Settings.lean_battle:
 		Sfx.music("battle")
@@ -98,21 +103,22 @@ func _build_world() -> void:
 	svc = SubViewportContainer.new()
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
-	svc.stretch_shrink = clampi(Settings.pixel_scale, 1, 6)
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	svc.stretch_shrink = PixelArt.shrink()
+	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	PixelArt.apply(svc)
 	svp = SubViewport.new()
-	svp.msaa_3d = Viewport.MSAA_DISABLED
+	Look.finish(svc, svp)
 	svp.handle_input_locally = false
 	svc.add_child(svp)
 	view = BattleView.new()
+	view.hour = float(cfg.get("hour", -1.0))
 	svp.add_child(view)
 	view.build(sim)
 	cam = Camera3D.new()
-	cam.fov = 34.0
-	cam.far = 1200.0
+	cam.fov = 40.0
+	cam.far = 1500.0
 	svp.add_child(cam)
 	cam.current = true
 
@@ -130,15 +136,22 @@ func _cam_update() -> void:
 	pivot.x = clampf(pivot.x, -20, sim.W + 20)
 	pivot.z = clampf(pivot.z, -20, sim.H + 20)
 	pivot.y = sim.terrain.height(clampf(pivot.x, 0, sim.W), clampf(pivot.z, 0, sim.H))
-	var k := (dist - DIST_MIN) / (DIST_MAX - DIST_MIN)
-	var pitch := deg_to_rad(lerpf(26.0, 60.0, k))
-	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	# close in, the eye comes down among the men and the sky opens; far out, it looks down like a general
+	# the opening: from among the men, with the hills behind, up to the general's view
+	var e := smoothstep(0.0, 1.0, intro)
+	var d := lerpf(24.0, dist, e)
+	var turn := yaw + (1.0 - e) * 0.8
+	var k := clampf((d - DIST_MIN) / (DIST_MAX - DIST_MIN), 0.0, 1.0)
+	var pitch := deg_to_rad(lerpf(11.0, 56.0, pow(k, 0.66)))
+	var off := Vector3(sin(turn) * cos(pitch), sin(pitch), cos(turn) * cos(pitch)) * d
 	cam.position = pivot + off + Vector3(0, 2.0, 0)
 	var gh := sim.terrain.height(clampf(cam.position.x, 0, sim.W), clampf(cam.position.z, 0, sim.H))
 	if cam.position.y < gh + 3.0:
 		cam.position.y = gh + 3.0
-	cam.look_at(pivot + Vector3(0, 1.5, 0), Vector3.UP)
-	PixelArt.snap(cam, svc, cam.position.distance_to(pivot + Vector3(0, 1.5, 0)))
+	var aim := pivot + Vector3(0, 1.5 + 2.6 * (1.0 - smoothstep(0.0, 0.3, k)), 0)
+	cam.look_at(aim, Vector3.UP)
+	view.follow(pivot, d, turn)
+	PixelArt.snap(cam, svc, cam.position.distance_to(aim))
 
 # ---------------------------------------------------------------- loop
 var trace_t := 0.0
@@ -174,6 +187,10 @@ func _trace(delta: float) -> void:
 		f.store_string(line)
 		f.close()
 
+func _input(e: InputEvent) -> void:
+	if intro < 1.0 and ((e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed)):
+		intro_speed = 2.5
+
 func _process(delta: float) -> void:
 	Settings.stage("inizio del fotogramma")
 	_trace(delta)
@@ -198,6 +215,7 @@ func _process(delta: float) -> void:
 	Settings.stage("figure 3D")
 	view.update(clampf(acc / BattleSim.DT, 0.0, 1.0))
 	Settings.stage("camera")
+	intro = minf(1.0, intro + delta * intro_speed)
 	_cam_update()
 	Settings.stage("interfaccia")
 	_hud_update(delta)

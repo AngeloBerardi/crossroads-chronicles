@@ -18,7 +18,7 @@ var c: Campaign
 var relief: Relief
 var land_mat: ShaderMaterial
 var flora_mat: ShaderMaterial
-var vc_mat: StandardMaterial3D
+var vc_mat: ShaderMaterial
 var arch_mat: ShaderMaterial
 var n_tiles := 0
 var tiles: Array = []           # {ix, iy, far, near, state, task, out, centre}
@@ -42,7 +42,8 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 	land_mat = p_land
 	dens = Settings.trees()
 	flora_mat = Flora.material()
-	flora_mat.set_shader_parameter("wind", 0.6)
+	flora_mat.set_shader_parameter("sway_k", 0.6)
+	flora_mat.set_shader_parameter("clears", 1.0)   # woods open around the company
 	vc_mat = MeshKit.material(true, 0.07)
 	arch_mat = Arch.material()
 	Places.prepare()
@@ -386,7 +387,7 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 	for k in ["olive", "fruit", "cypress", "poplar", "birch", "fir", "pine", "chestnut", "oak", "willow"]:
 		if lists.has(k):
 			groups.append([lists[k], float(tree_r.get(k, 2.0))])
-	Flora.space_out(groups, 0.6)
+	Flora.space_out(groups, 0.46)
 	# the buffers for the MultiMeshes: near (each species) and far (a sparse subset per group)
 	var near := {}
 	var far := {}
@@ -395,7 +396,7 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 		if l.is_empty():
 			continue
 		var small: bool = k in ["olive", "fruit"]
-		near[k] = _buffer(l, rng, 0.55 if small else 0.85, 0.75 if small else 1.3)
+		near[k] = _buffer(l, rng, 0.42 if small else 0.56, 0.58 if small else 0.92)
 		var fg: String = FAR_OF[k]
 		var sub: Array = far.get(fg, [])
 		for q in range(0, l.size(), 2):
@@ -403,7 +404,7 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 		far[fg] = sub
 	var far_b := {}
 	for g in far:
-		far_b[g] = _buffer(far[g], rng, 1.0, 1.5)
+		far_b[g] = _buffer(far[g], rng, 0.75, 1.12)
 	out["near"] = near
 	out["far"] = far_b
 	out["vines"] = _vine_buffer(vines, rng)
@@ -541,9 +542,9 @@ func _apply_tile(t: Dictionary) -> void:
 	far.visibility_range_begin = NEAR_R - 25.0
 	far.visibility_range_begin_margin = 20.0
 	for k in out["near"]:
-		_mm(node, near_meshes[k], out["near"][k], true, flora_mat, 0.0, 200.0)
+		_mm(node, near_meshes[k], out["near"][k], true, flora_mat, 0.0, 160.0)
 	for k in out["far"]:
-		_mm(node, far_meshes[k], out["far"][k], true, flora_mat, 185.0, 0.0)
+		_mm(node, far_meshes[k], out["far"][k], true, flora_mat, 145.0, 0.0)
 	if (out["vines"] as PackedFloat32Array).size() > 0:
 		_mm(node, vine_mesh, out["vines"], true, flora_mat, 0.0, 170.0)
 	var fa: Array = out["farms"]

@@ -93,3 +93,9 @@ Pagamenti, server, servizi a pagamento, iOS.
 - Insediamenti vivi (`sim/borghi.gd`): notabili con reclute e favori, prosperità, lealtà, sicurezza, cibo, milizia, edifici in coda, villaggi produttivi, mercato a scorte con 19 merci, botteghe a catena.
 - Consiglio del regno (`sim/politica.gd`): 33 leggi, decisioni su guerra, pace, leggi e feudi, influenza per spostare il voto; il rango del clan apre condotte e vassallaggio.
 - Restano: compagni equipaggiabili, difesa delle proprie città, traduzioni EN.
+
+## Patch «Aria aperta» (la grafica)
+- Nuova luce, cielo con nuvole e monti, ore del giorno e meteo veri in battaglia, in mappa e nel menu.
+- Prati d'erba nel vento, chiome di foglie, rocce, guglie, colline boscose oltre il campo, mare e fiumi nuovi, polline, lucciole, stormi.
+- Soldati più leggibili, stendardi che sventolano, mura di pietra calda, carrellata d'apertura.
+- Da provare sul telefono: fluidità con qualità Media e Alta.

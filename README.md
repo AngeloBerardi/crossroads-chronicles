@@ -4,7 +4,7 @@
 
 **Italiano più sotto.**
 
-- **Platoon battles.** Every platoon is a real block of soldiers with a front, ranks, morale, fatigue and ammunition. Draw the battle line with one finger, hit the flank, charge with the horse, keep a reserve. Hundreds of figures on the field, animated on the GPU, in a pixelated low-poly look.
+- **Platoon battles.** Every platoon is a real block of soldiers with a front, ranks, morale, fatigue and ammunition. Draw the battle line with one finger, hit the flank, charge with the horse, keep a reserve. Hundreds of figures on the field, animated on the GPU, in a painted open-air look: living meadows, wind in the trees, a sky that follows the hour and the weather.
 - **Lead in person.** At any moment take your captain and fight in the melee with a joystick, rally the wavering with a cry, then go back to the general's view.
 - **Your size, your phone.** The number of soldiers per side is a setting: above it each figure stands for more men, so a 3,000-man battle still fits on a modest phone.
 - **Generals that think.** From the raw recruit who just charges to the master of war who takes the hill, keeps a reserve and hammers your flank while his infantry pins you.

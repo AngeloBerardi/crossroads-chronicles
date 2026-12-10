@@ -1,6 +1,6 @@
 class_name BattleView
 extends Node3D
-## Draws a BattleSim: terrain, woods, every soldier (MultiMesh, animated on the GPU), banners, arrows,
+## Draws a BattleSim: terrain, meadows, woods, far hills and crags, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
 const MESHES := ["militia", "sword", "spear", "pike", "halberd", "archer", "xbow", "cav", "knight", "captain"]
@@ -27,9 +27,17 @@ var sun: DirectionalLight3D
 var dust: MultiMeshInstance3D
 var puffs: Array = []      # [position, age]
 var gate_node: MeshInstance3D
+var hour := -1.0           # time of day of the light (set before build; else drawn from the seed)
+var meadow: Meadow
+var motes: CPUParticles3D  # pollen by day, fireflies by night
+var birds: Array = []
+var world_env: WorldEnvironment
+var _mark := 0
 
 func build(p_sim: BattleSim) -> void:
 	sim = p_sim
+	if hour < 0.0:
+		hour = [8.4, 10.5, 13.5, 16.8, 18.3][absi(sim.terrain.seed) % 5]
 	_environment()
 	Settings.crumb("vista: ambiente")
 	_terrain()
@@ -114,6 +122,7 @@ func build(p_sim: BattleSim) -> void:
 	arrows = MultiMeshInstance3D.new()
 	arrows.multimesh = am
 	arrows.extra_cull_margin = 400.0
+	_atmosphere()
 	var amat := StandardMaterial3D.new()
 	amat.vertex_color_use_as_albedo = true
 	arrows.material_override = amat
@@ -256,12 +265,13 @@ func _countryside() -> void:
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
 	var m := MeshKit.tint(MeshKit.flag(), col)
-	m.surface_set_material(0, MeshKit.material(true, 0.05))
+	m.surface_set_material(0, MeshKit.material(true, 0.05, 1.0, true))
 	return m
 
 func _environment() -> void:
-	add_child(Look.environment(sim.weather))
-	sun = Look.sun(160.0, sim.weather)
+	world_env = Look.environment(sim.weather, false, hour)
+	add_child(world_env)
+	sun = Look.sun(120.0, sim.weather, hour)
 	add_child(sun)
 	if sim.weather == "Pioggia" or sim.weather == "Neve":
 		var pr := Look.precipitation(sim.weather, 130.0)
@@ -269,6 +279,95 @@ func _environment() -> void:
 		if Settings.quality == 0:
 			pr.amount = 160
 		add_child(pr)
+
+## small things that make the air alive: drifting pollen or fireflies, birds wheeling over the field
+func _atmosphere() -> void:
+	if Settings.quality == 0:
+		return
+	var night := hour >= 20.0 or hour < 5.5
+	if sim.weather != "Pioggia" and sim.weather != "Neve":
+		motes = CPUParticles3D.new()
+		motes.amount = 90
+		motes.lifetime = 7.0
+		motes.preprocess = 7.0
+		motes.local_coords = false
+		motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		motes.emission_box_extents = Vector3(26, 5, 26)
+		motes.direction = Vector3(0.86, 0.15, 0.51)
+		motes.spread = 35.0
+		motes.gravity = Vector3(0, -0.05, 0)
+		motes.initial_velocity_min = 0.5
+		motes.initial_velocity_max = 1.7
+		var q := QuadMesh.new()
+		q.size = Vector2(0.11, 0.11)
+		var qm := StandardMaterial3D.new()
+		qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		qm.billboard_keep_scale = true
+		var dot := Gradient.new()
+		dot.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		dot.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.8), Color(1, 1, 1, 0)])
+		var dtex := GradientTexture2D.new()
+		dtex.gradient = dot
+		dtex.fill = GradientTexture2D.FILL_RADIAL
+		dtex.fill_from = Vector2(0.5, 0.5)
+		dtex.fill_to = Vector2(1.0, 0.5)
+		dtex.width = 32
+		dtex.height = 32
+		qm.albedo_texture = dtex
+		qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		qm.albedo_color = Color(0.75, 1.0, 0.35) if night else (Color(0.95, 0.55, 0.15) if sim.terrain.biome == "autumn" else Color(1.0, 0.97, 0.72))
+		q.material = qm
+		motes.mesh = q
+		motes.scale_amount_min = 0.5
+		motes.scale_amount_max = 1.3
+		motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(motes)
+	if not night and sim.weather != "Pioggia":
+		var wing := ArrayMesh.new()
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(0, 0, -0.35), Vector3(-1.2, 0.35, 0.25), Vector3(0, 0, 0.2),
+			Vector3(0, 0, -0.35), Vector3(0, 0, 0.2), Vector3(1.2, 0.35, 0.25)])
+		wing.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var bm := StandardMaterial3D.new()
+		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bm.albedo_color = Color(0.17, 0.2, 0.3)
+		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for k in 11:
+			var mi := MeshInstance3D.new()
+			mi.mesh = wing
+			mi.material_override = bm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			birds.append([mi, k])
+
+func _process(_delta: float) -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	for b in birds:
+		var mi: MeshInstance3D = b[0]
+		var k: int = b[1]
+		var flock := k / 4
+		var r := 38.0 + flock * 22.0 + (k % 4) * 2.5
+		var a := t * (0.11 + flock * 0.02) + flock * 2.2 - (k % 4) * 0.07
+		var c := Vector3(sim.W * (0.3 + 0.2 * flock), 0, sim.H * (0.25 + 0.2 * flock))
+		mi.position = c + Vector3(cos(a) * r, 24.0 + flock * 6.0 + sin(t * 0.7 + k) * 1.2, sin(a) * r)
+		mi.rotation.y = -a + PI
+		mi.scale = Vector3(1.0, 0.4 + 1.1 * absf(sin(t * 5.0 + k * 1.7)), 1.0) * 0.8
+
+## the camera moved: keep the meadow, the motes and the sharpness of the shadows with it
+func follow(pivot: Vector3, dist: float, yaw: float) -> void:
+	if meadow:
+		meadow.follow(pivot, dist, yaw)
+	if motes:
+		motes.position = pivot + Vector3(0, 3.5, 0)
+	if sun:
+		sun.directional_shadow_max_distance = clampf(dist * 1.9 + 24.0, 60.0, 230.0)
+	RenderingServer.global_shader_parameter_set("sight", Vector4(pivot.x, pivot.y + 1.0, pivot.z, clampf(dist * 0.2, 6.0, 16.0)))
+	# banners stay a readable size: smaller close by, larger from the general's height
+	var k := clampf(dist / 80.0, 0.62, 1.45)
+	for b in banners:
+		(b as Node3D).scale = Vector3.ONE * k
 
 func _terrain() -> void:
 	var t := sim.terrain
@@ -312,7 +411,8 @@ func _terrain() -> void:
 	var gc: Array = Look.grass(t.biome)
 	ground_mat.set_shader_parameter("grass_a", gc[0])
 	ground_mat.set_shader_parameter("grass_b", gc[1])
-	ground_mat.set_shader_parameter("dryness", 0.8 if t.biome == "autumn" else 0.25)
+	ground_mat.set_shader_parameter("grass_dry", gc[2])
+	ground_mat.set_shader_parameter("dryness", 0.8 if t.biome == "autumn" else 0.2)
 	ground_mat.set_shader_parameter("snow", 1.0 if t.biome == "snow" else 0.0)
 	ground_mat.set_shader_parameter("detail", 0.0 if Settings.quality == 0 else 1.0)
 	ground.material_override = ground_mat
@@ -320,7 +420,108 @@ func _terrain() -> void:
 	var z := sim.deploy_zone(0)
 	ground_mat.set_shader_parameter("zone", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
 	ground_mat.set_shader_parameter("zone_on", 1.0)
+	_far_land()
 	_vegetation()
+	_meadow()
+
+## the country beyond the field: rolling hills with clumps of woods and tall crags, out to the haze
+func _far_land() -> void:
+	var t := sim.terrain
+	var n := FastNoiseLite.new()
+	n.seed = t.seed * 3 + 17
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.0065
+	var step := 12.0
+	var ext := 480.0
+	var nx := int((t.w + ext * 2.0) / step) + 1
+	var ny := int((t.h + ext * 2.0) / step) + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in ny:
+		for i in nx:
+			var x := -ext + i * step
+			var y := -ext + j * step
+			var d := _outside(x, y)
+			var hv := _far_y(n, x, y)
+			st.set_color(Color(clampf(n.get_noise_2d(x * 3.0, y * 3.0) * 3.0, 0.0, 1.0) if d > 30.0 else 0.0, clampf(hv / 30.0 + 0.4, 0.0, 1.0), 1.0))
+			st.add_vertex(Vector3(x, hv - (1.8 if d < 40.0 else 0.0), y))
+	for j in ny - 1:
+		for i in nx - 1:
+			var x := -ext + i * step
+			var y := -ext + j * step
+			if x > -20.0 and y > -20.0 and x + step < t.w + 20.0 and y + step < t.h + 20.0:
+				continue
+			var a := j * nx + i
+			for q in [a, a + 1, a + nx + 1, a, a + nx + 1, a + nx]:
+				st.add_index(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = ground_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = t.seed + 41
+	var mat := Flora.material()
+	var snow := t.biome == "snow"
+	mat.set_shader_parameter("dryness", 0.65 if t.biome == "autumn" else 0.05)
+	mat.set_shader_parameter("snow", 1.0 if snow else 0.0)
+	# woods in clumps on the far hills
+	var broad: Array = []
+	var firs: Array = []
+	for k in int([500, 1400, 2200][Settings.quality]):
+		var x := rng.randf_range(-230.0, t.w + 230.0)
+		var y := rng.randf_range(-230.0, t.h + 230.0)
+		var d := _outside(x, y)
+		if d < 34.0 or n.get_noise_2d(x * 3.0, y * 3.0) < 0.1 or _in_town_area(x, y):
+			continue
+		var p := Vector3(x, _far_y(n, x, y) - 0.4, y)
+		(firs if (snow or n.get_noise_2d(x * 1.3 + 90.0, y * 1.3) > 0.12) else broad).append(p)
+	Flora.scatter(self, Flora.far("broad"), broad, rng, 1.0, 1.7, mat)
+	Flora.scatter(self, Flora.far("fir"), firs, rng, 1.0, 1.6, mat)
+	# crags: two tall ones beyond the enemy, others around
+	var crags: Array = []
+	var spots := [Vector2(t.w * 0.12, -72.0), Vector2(t.w * 0.86, -128.0), Vector2(-86.0, t.h * 0.34), Vector2(t.w + 74.0, t.h * 0.18),
+		Vector2(t.w + 118.0, t.h * 0.7), Vector2(-130.0, t.h * 0.9)]
+	for k in spots.size():
+		var sp: Vector2 = spots[k] + Vector2(rng.randf_range(-14, 14), rng.randf_range(-14, 14))
+		if _in_town_area(sp.x, sp.y):
+			continue
+		crags.append(Vector3(sp.x, _far_y(n, sp.x, sp.y) - 2.0, sp.y))
+	Flora.scatter(self, Flora.crag(t.seed + 2, not snow), crags, rng, 1.1, 2.3, mat, Settings.shadows)
+
+func _outside(x: float, y: float) -> float:
+	return maxf(0.0, maxf(maxf(-x, x - sim.terrain.w), maxf(-y, y - sim.terrain.h)))
+
+func _far_y(n: FastNoiseLite, x: float, y: float) -> float:
+	var d := _outside(x, y)
+	var hv := _ground_y(x, y)
+	if d > 40.0:
+		var k := smoothstep(40.0, 190.0, d)
+		if _in_town_area(x, y):
+			k *= 0.1
+		hv += k * (n.get_noise_2d(x, y) * 30.0 + 6.0) + smoothstep(220.0, 470.0, d) * (14.0 + n.get_noise_2d(y, x) * 24.0)
+	return hv
+
+## where a besieged town stands, beyond the north edge
+func _in_town_area(x: float, y: float) -> bool:
+	return sim.siege and y < sim.wall_y and y > -110.0 and x > -70.0 and x < sim.W + 70.0
+
+## the blades and flowers around the camera
+func _meadow() -> void:
+	var t := sim.terrain
+	var rng := RandomNumberGenerator.new()
+	rng.seed = t.seed + 5
+	meadow = Meadow.new()
+	add_child(meadow)
+	var grows := func(x: float, y: float) -> float:
+		if _field_at(x, y) >= 0 or (sim.siege and y < sim.wall_y + 2.0):
+			return 0.0
+		var k := 1.0
+		if x > 0.0 and y > 0.0 and x < t.w and y < t.h:
+			k = 1.0 - 0.7 * _wood_at(x, y)
+		return k
+	meadow.build(t.w, t.h, _ground_y, grows, Look.grass(t.biome), 0.8 if t.biome == "autumn" else 0.2, 1.0 if t.biome == "snow" else 0.0, rng)
 
 ## how wooded a point is (0..1), smoothed between the grid points
 func _wood_at(x: float, y: float) -> float:
@@ -352,6 +553,8 @@ func _vegetation() -> void:
 	var snow := t.biome == "snow"
 	var mat := Flora.material()
 	mat.set_shader_parameter("dryness", 0.65 if t.biome == "autumn" else 0.05)
+	mat.set_shader_parameter("clears", 1.0)
+	mat.set_shader_parameter("snow", 1.0 if snow else 0.0)
 	var sh := Settings.shadows
 	var oaks: Array = []
 	var chestnuts: Array = []
@@ -368,8 +571,8 @@ func _vegetation() -> void:
 				var jj: int = clampi(j + o[1], 0, N - 1)
 				if t.forest[jj * N + ii] == 0:
 					edge = true
-			for k in 3:
-				if rng.randf() > tk * 0.85:
+			for k in 2:
+				if rng.randf() > tk * 0.9:
 					continue
 				var x := i * t.w / (N - 1) + rng.randf_range(-2.0, 2.0)
 				var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
@@ -464,8 +667,8 @@ func _vegetation() -> void:
 		var y := rng.randf_range(5, t.h - 5)
 		logs.append(Vector3(x, t.height_view(x, y), y))
 	Flora.scatter(self, Flora.log_mesh(), _keep_out(logs), rng, 0.8, 1.2, mat)
-	# grass tufts and flowers (none on the lightest quality, none under snow)
-	var tufts: int = 0 if snow else [1500, 5000, 12000][Settings.quality]
+	# on the lightest quality there are no blades (Meadow): a few tufts stand in for them
+	var tufts: int = 0 if (snow or Settings.quality > 0) else 1500
 	var grass: Array = []
 	var flowers: Array = []
 	for k in tufts:
@@ -475,7 +678,7 @@ func _vegetation() -> void:
 		(flowers if rng.randf() < 0.12 else grass).append(p)
 	var gmat := Flora.material()
 	gmat.set_shader_parameter("dryness", 0.75 if t.biome == "autumn" else 0.15)
-	gmat.set_shader_parameter("wind", 2.0)
+	gmat.set_shader_parameter("sway_k", 2.0)
 	_countryside()
 	_fields(gmat, mat, rng)
 	grass = grass.filter(func(p): return _field_at(p.x, p.z) < 0)
@@ -691,6 +894,10 @@ func update(alpha: float) -> void:
 		b[o + 16] = phase[i]; b[o + 17] = mv; b[o + 18] = blow; b[o + 19] = team
 	for k in bufs:
 		mm[k].multimesh.buffer = bufs[k]
+	_mark -= 1
+	if _mark <= 0 and meadow:
+		_mark = 8
+		meadow.mark(sim.sx, sim.sy, sim.sst)
 	# banners above each platoon
 	for r in sim.regs:
 		var bn: MeshInstance3D = banners[r.id]
