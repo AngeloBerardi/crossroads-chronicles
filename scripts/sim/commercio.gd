@@ -149,7 +149,7 @@ static func _place_works(c: Campaign) -> void:
 					ok = h > 0.15 and h < 0.4
 				"mulino":
 					ok = h > 0.03 and h < 0.25 and _near_river(c, x, y) < 22.0
-			if not ok or Cronache._crowded(c, x, y, 30.0):
+			if not ok or not Mappa.reachable(c, x, y) or Cronache._crowded(c, x, y, 30.0):
 				continue
 			var g: Array = WORK[kind]["goods"]
 			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][placed % 4]),

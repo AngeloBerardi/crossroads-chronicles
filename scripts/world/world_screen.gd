@@ -1033,7 +1033,7 @@ func _tap(screen: Vector2) -> void:
 			goal_party = int(q["id"])
 			Sfx.play("order")
 			return
-	if c.passable(p.x, p.y):
+	if Mappa.reachable(c, p.x, p.y):
 		c.move_to(p.x, p.y)
 		Sfx.play("order")
 	else:

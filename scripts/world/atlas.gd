@@ -354,7 +354,7 @@ func _tap(at: Vector2) -> void:
 			queue_free()
 			return
 	var p := _to_map(at)
-	if c.passable(p.x, p.y):
+	if Mappa.reachable(c, p.x, p.y):
 		c.move_to(p.x, p.y)
 		ws.follow = true
 		ws.paused = false

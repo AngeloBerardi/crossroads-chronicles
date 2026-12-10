@@ -5,7 +5,7 @@ extends RefCounted
 
 const SIZE := 1440.0
 const NG := 361               # height grid (one point every 4 units)
-const VERSION := 3            # v3: small companies of men by type, the tree, the talents
+const VERSION := 4            # v4: a new shape of the world, sieges with engines, the new troops
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -28,6 +28,8 @@ var rivers: Array = []        # PackedVector2Array per river (from the seed, not
 var roads: Array = []         # {a, b, pts, kind} (rebuilt from the seed, not saved: see Strade)
 var bridges: Array = []
 var road_grid := PackedByteArray()
+var land := PackedByteArray()  # 1 on the walkable mainland (Mappa, not saved)
+var nav: AStarGrid2D            # the marching grid (not saved)
 # trade and the wider world (Commercio, Eventi)
 var ledger := {}              # town id -> {d: day seen, p: {good: price}}
 var orders: Array = []        # guild commissions: {id, town, good, qty, to, until, reward, taken}
@@ -122,7 +124,6 @@ func new_game(p_seed: int, opts := {}) -> void:
 			var ls := parties.filter(func(p): return p["kind"] == "lord" and p["f"] == cf and not p.get("king", false))
 			if not ls.is_empty():
 				cs["owner"] = ls[rng.randi_range(0, ls.size() - 1)]["name"]
-	_rivers()
 	for k in 16:
 		_spawn_bandits()
 	Cronache.init(self)
@@ -192,31 +193,12 @@ func me() -> Dictionary:
 	return parties[0]
 
 # ---------------------------------------------------------------- map
+## heights, then the rivers that carve them, then every sizeable piece of land joined up
 func _terrain() -> void:
-	var n := FastNoiseLite.new()
-	n.seed = seed
-	n.frequency = 0.0055
-	n.fractal_octaves = 5
-	var ridge := FastNoiseLite.new()
-	ridge.seed = seed + 17
-	ridge.frequency = 0.0065
-	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	ridge.fractal_octaves = 3
-	var coast := FastNoiseLite.new()
-	coast.seed = seed + 31
-	coast.frequency = 0.004
-	heights.resize(NG * NG)
-	for j in NG:
-		for i in NG:
-			var x := i * SIZE / (NG - 1)
-			var y := j * SIZE / (NG - 1)
-			var dx := (x - SIZE * 0.5) / (SIZE * 0.5)
-			var dy := (y - SIZE * 0.5) / (SIZE * 0.5)
-			var edge := sqrt(dx * dx + dy * dy) + coast.get_noise_2d(x, y) * 0.35
-			var base := n.get_noise_2d(x, y) * 0.75 + 0.36 - edge * edge * 0.8
-			var r := ridge.get_noise_2d(x, y)
-			var mount := maxf(0.0, r - 0.4) * 0.75 * clampf((base - 0.08) * 5.0, 0.0, 1.0)
-			heights[j * NG + i] = base + mount
+	heights = Mappa.heights(seed)
+	_rivers()
+	heights = Mappa.connect_land(heights)
+	Mappa.build_nav(self)
 
 ## rivers run downhill from the high ground to the sea (drawn on the map; fords everywhere)
 func _rivers() -> void:
@@ -299,7 +281,7 @@ func _towns() -> void:
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
 		var h := height(x, y)
-		if h < 0.05 or h > 0.4:
+		if h < 0.05 or h > 0.4 or not Mappa.reachable(self, x, y):
 			continue
 		var ok := true
 		for t in towns:
@@ -315,7 +297,7 @@ func _towns() -> void:
 		var x := rng.randf_range(30, SIZE - 30)
 		var y := rng.randf_range(30, SIZE - 30)
 		var h := height(x, y)
-		if h < 0.12 or h > 0.5:
+		if h < 0.12 or h > 0.5 or not Mappa.reachable(self, x, y):
 			continue
 		var ok := true
 		for t in towns:
@@ -342,11 +324,16 @@ func _towns() -> void:
 		caps.append(best)
 	for k in caps.size():
 		caps[k]["capital"] = fs[k]
+	# every settlement to the capital nearest by road, so that realms hold together
+	Strade.build(self)
+	var reach: Array = []
+	for cp in caps:
+		reach.append(Strade.distances(self, int(cp["id"])))
 	for t in towns:
 		var bi := 0
-		var bd := 1e9
+		var bd := INF
 		for k in caps.size():
-			var d := Vector2(t["x"], t["y"]).distance_to(Vector2(caps[k]["x"], caps[k]["y"]))
+			var d: float = reach[k].get(int(t["id"]), INF)
 			if d < bd:
 				bd = d
 				bi = k
@@ -391,9 +378,9 @@ func _party(kind: String, f: String, name: String, x: float, y: float, regs: Arr
 func _land_near(x: float, y: float, r: float) -> Vector2:
 	for k in 40:
 		var p := Vector2(x + rng.randf_range(-r, r), y + rng.randf_range(-r, r))
-		if passable(p.x, p.y):
+		if Mappa.reachable(self, p.x, p.y):
 			return p
-	return Vector2(x, y)
+	return Mappa.snap(self, Vector2(x, y))
 
 func _spawn_lord(f: String) -> void:
 	var mine := towns.filter(func(t): return t["f"] == f)
@@ -422,7 +409,7 @@ func _spawn_bandits() -> void:
 	for k in 30:
 		var x := rng.randf_range(20, SIZE - 20)
 		var y := rng.randf_range(20, SIZE - 20)
-		if not passable(x, y):
+		if not Mappa.reachable(self, x, y):
 			continue
 		var far := true
 		for t in towns:
@@ -495,42 +482,56 @@ func advance(dh: float) -> bool:
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	return false
 
-## the next point to march to: on long journeys the parties keep to the roads (Strade.route);
-## the player only when travelling to a town (the "road" flag set by the map)
+## the next point to march to: straight when the way is open, otherwise round seas and peaks
+## along the marching grid, which prefers the roads
 func _way(p: Dictionary) -> Vector2:
 	var tgt := Vector2(p["tx"], p["ty"])
 	var pos := Vector2(p["x"], p["y"])
-	if p["kind"] == "player" and not p.get("road", false):
-		return tgt
-	if pos.distance_to(tgt) < 45.0 or roads.is_empty():
+	var d := pos.distance_to(tgt)
+	var by_road: bool = p["kind"] != "player" or p.get("road", false)
+	if d < 1.0 or (Mappa.clear_line(self, pos, tgt) and (not by_road or d < 60.0)):
 		p.erase("way")
+		p.erase("way_to")
 		return tgt
-	var key := "%d_%d" % [int(tgt.x), int(tgt.y)]
-	if str(p.get("way_to", "")) != key:
-		p["way_to"] = key
-		p["way"] = _road_way(pos, tgt)
 	var way: Array = p.get("way", [])
-	while not way.is_empty() and pos.distance_to(Vector2(float(way[0][0]), float(way[0][1]))) < 3.5:
+	var old: Array = p.get("way_to", [])
+	if way.is_empty() or old.is_empty() or tgt.distance_to(Vector2(old[0], old[1])) > 6.0:
+		way = Mappa.path(self, pos, tgt)
+		p["way"] = way
+		p["way_to"] = [tgt.x, tgt.y]
+	while not way.is_empty() and pos.distance_to(Vector2(float(way[0][0]), float(way[0][1]))) < 1.5:
 		way.pop_front()
 	if way.is_empty():
 		return tgt
 	return Vector2(float(way[0][0]), float(way[0][1]))
 
-var route_cache := {}         # "a-b" -> polyline (not saved)
-
-func _road_way(from: Vector2, to: Vector2) -> Array:
-	var a := _nearest_town_id(from, 140.0)
-	var b := _nearest_town_id(to, 140.0)
-	if a < 0 or b < 0 or a == b:
-		return []
-	var key := "%d-%d" % [a, b]
-	if not route_cache.has(key):
-		route_cache[key] = Strade.route(self, a, b)
-	var poly: PackedVector2Array = route_cache[key]
-	var out: Array = []
-	for k in range(0, poly.size(), 3):
-		out.append([poly[k].x, poly[k].y])
-	return out
+func _move(p: Dictionary, dh: float) -> void:
+	var left := speed(p) * dh
+	# several waypoints can be passed in one step (long waits move in hours)
+	for hop in 6:
+		var pos := Vector2(p["x"], p["y"])
+		var tgt := _way(p)
+		var d := pos.distance_to(tgt)
+		if d < 0.5 or left <= 0.05:
+			return
+		if p["kind"] == "player":
+			moved_today = true
+		var stp := minf(d, left)
+		var dir := (tgt - pos) / d
+		var done := false
+		for a in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]:
+			var nd := dir.rotated(a)
+			var np := pos + nd * stp
+			if passable(np.x, np.y):
+				p["x"] = np.x
+				p["y"] = np.y
+				done = true
+				break
+		if not done:
+			# wedged against a shore: find the way afresh next time
+			p.erase("way")
+			return
+		left -= stp
 
 func _nearest_town_id(p: Vector2, rad: float) -> int:
 	var best := -1
@@ -541,24 +542,6 @@ func _nearest_town_id(p: Vector2, rad: float) -> int:
 			bd = d
 			best = int(t["id"])
 	return best
-
-func _move(p: Dictionary, dh: float) -> void:
-	var pos := Vector2(p["x"], p["y"])
-	var tgt := _way(p)
-	var d := pos.distance_to(tgt)
-	if d < 0.5:
-		return
-	if p["kind"] == "player":
-		moved_today = true
-	var stp := minf(d, speed(p) * dh)
-	var dir := (tgt - pos) / d
-	for a in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]:
-		var nd := dir.rotated(a)
-		var np := pos + nd * stp
-		if passable(np.x, np.y):
-			p["x"] = np.x
-			p["y"] = np.y
-			return
 
 func _think(p: Dictionary) -> void:
 	if p["kind"] == "player":
@@ -1130,7 +1113,6 @@ func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
 	rng.seed = seed
 	_terrain()
-	_rivers()
 	hours = float(d["hours"])
 	towns = d["towns"]
 	parties = d["parties"]

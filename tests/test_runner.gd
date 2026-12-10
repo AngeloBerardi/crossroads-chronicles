@@ -297,6 +297,7 @@ func _initialize() -> void:
 	var cl := Campaign.new()
 	cl.from_dict(JSON.parse_string(JSON.stringify(dd)))
 	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
+	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -304,6 +305,22 @@ func _initialize() -> void:
 
 
 ## the larger world: more towns and realms, roads that join them, ports, places of work, trade
+## the world: every settlement reachable on foot, roads joined, realms in one piece
+func _map() -> void:
+	for sd in [11, 777, 4242]:
+		var c := Campaign.new()
+		c.new_game(sd)
+		var cut := c.towns.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size() + c.sites.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size()
+		check(cut == 0, "map %d: every town, castle and site stands on the mainland (cut: %d)" % [sd, cut])
+		var roads: Dictionary = Strade.distances(c, 0)
+		check(roads.size() == c.towns.size(), "map %d: the road net joins all %d settlements (%d)" % [sd, c.towns.size(), roads.size()])
+		var a: Dictionary = c.towns[0]
+		var walked := 0
+		for t in c.towns:
+			if int(t["id"]) % 9 == 0 and not Mappa.path(c, Vector2(a["x"], a["y"]), Vector2(t["x"], t["y"])).is_empty() or int(t["id"]) % 9 != 0:
+				walked += 1
+		check(walked >= c.towns.size() - 1, "map %d: a way is found to the far towns" % sd)
+
 func _large_world() -> void:
 	var tg := Time.get_ticks_msec()
 	var c := Campaign.new()
@@ -419,7 +436,8 @@ func _large_world() -> void:
 		var w0 := c._way(m2)
 		check(not (m2.get("way", []) as Array).is_empty() and w0.distance_to(Vector2(far_t["x"], far_t["y"])) > 1.0, "travel: a long march to a town follows the road (%d waypoints)" % (m2.get("way", []) as Array).size())
 		c.move_to(far_t["x"], far_t["y"])
-		check(c._way(m2) == Vector2(far_t["x"], far_t["y"]), "travel: tapping the land goes straight")
+		var w1 := c._way(m2)
+		check(Mappa.clear_line(c, Vector2(m2["x"], m2["y"]), w1), "travel: the next step is always in the open")
 	# your caravan plans a leg and earns on arrival
 	c.gold = 5000
 	var tw: Dictionary = c.towns.filter(func(t): return t["kind"] == "town" and t["f"] != "player")[0]

@@ -209,7 +209,7 @@ static func _sites(c: Campaign) -> void:
 				var r := c.rng.randf_range(16.0, 30.0)
 				var x: float = t["x"] + cos(a) * r
 				var y: float = t["y"] + sin(a) * r
-				if not c.passable(x, y) or _crowded(c, x, y, 12.0):
+				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 12.0):
 					continue
 				c.sites.append({"id": id, "kind": "villaggio", "name": "%s di %s" % [vn[id % vn.size()], t["name"]] if k > 0 else vn[id % vn.size()], "x": x, "y": y, "used": -99, "comp": "", "town": int(t["id"])})
 				id += 1
@@ -221,7 +221,7 @@ static func _sites(c: Campaign) -> void:
 			for tries in 80:
 				var x := c.rng.randf_range(20, Campaign.SIZE - 20)
 				var y := c.rng.randf_range(20, Campaign.SIZE - 20)
-				if not c.passable(x, y) or _crowded(c, x, y, 24.0):
+				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 24.0):
 					continue
 				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["Nuova", "Vecchia", "Alta", "Bassa"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
 				if kind == "locanda":
