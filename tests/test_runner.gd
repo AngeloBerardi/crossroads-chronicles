@@ -53,7 +53,7 @@ func _troops_and_talents() -> void:
 	var bs := BattleSim.new()
 	bs.setup(cfg)
 	var blocks := bs.regs.filter(func(r): return r.side == 0)
-	check(blocks.size() == 2, "battle: five types make two blocks (foot and shooters): %d" % blocks.size())
+	check(blocks.size() >= 4, "battle: every kind of soldier has his own platoon: %d" % blocks.size())
 	bs.run_to_end(4000)
 	var res := bs.results()
 	var lost := 0
@@ -65,7 +65,7 @@ func army(regs: Array, cap := false, ai := 1, fac := "serrata") -> Dictionary:
 	var a: Array = []
 	for r in regs:
 		a.append({"type": r[0], "men": r[1], "xp": 0})
-	return {"regs": a, "captain": cap, "ai": ai, "faction": fac}
+	return {"regs": a, "captain": cap, "ai": ai, "faction": fac, "doctrine": "martello"}
 
 func battle(a: Dictionary, b: Dictionary, seed: int, maxps := 300) -> BattleSim:
 	var s := BattleSim.new()
@@ -225,7 +225,7 @@ func _initialize() -> void:
 	var gates := []
 	for ram in [0, 1]:
 		var se := BattleSim.new()
-		se.setup({"seed": 24, "max_per_side": 300, "siege": 0, "engines": {"ariete": ram}, "armies": [army([["swords", 80], ["spears", 60]], true, 2), army([["spears", 40]], true, 2)]})
+		se.setup({"seed": 24, "max_per_side": 300, "siege": 0, "engines": {"ram": ram}, "armies": [army([["swords", 80], ["spears", 60]], true, 2), army([["spears", 40]], true, 2)]})
 		se.start()
 		se.step(2400)
 		gates.append(se.gate_hp)
@@ -297,6 +297,8 @@ func _initialize() -> void:
 	var cl := Campaign.new()
 	cl.from_dict(JSON.parse_string(JSON.stringify(dd)))
 	check(Eroe.sk(cl, "commercio") == Eroe.sk(c, "commercio") and str(cl.gear.get("corpo", "")) == "piastre" and cl.influence == c.influence, "save: hero, gear and influence survive")
+	_war()
+	_sieges()
 	_map()
 	_large_world()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
@@ -467,3 +469,117 @@ func _large_world() -> void:
 	var old := c.to_dict()
 	old["v"] = 1
 	check(int(old["v"]) < Campaign.VERSION, "save: old small worlds are recognised")
+
+## the 0.3 battle: counters work, a line that stands can win, generals differ, sieges are real
+func _war() -> void:
+	var win := func(a: Array, b: Array, runs: int) -> int:
+		var w := 0
+		for k in runs:
+			var flip := k % 2 == 1
+			var s := BattleSim.new()
+			var armies := [army(a, false, 1), army(b, false, 1)]
+			if flip:
+				armies = [army(b, false, 1), army(a, false, 1)]
+			s.setup({"seed": 300 + k, "max_per_side": 300, "armies": armies})
+			s.run_to_end()
+			if s.winner == (1 if flip else 0):
+				w += 1
+		return w
+	var p: int = win.call([["pikes", 40]], [["knights", 24]], 4)
+	check(p >= 3, "counter: pikes stop knights (%d/4)" % p)
+	var h: int = win.call([["halberds", 40]], [["knights", 24]], 4)
+	check(h >= 3, "counter: halberds bring down knights (%d/4)" % h)
+	var m: int = win.call([["macemen", 40]], [["gendarmi", 12]], 4)
+	check(m >= 3, "counter: maces break gendarmes (%d/4)" % m)
+	var cv: int = win.call([["lightcav", 20]], [["archers", 50]], 4)
+	check(cv >= 3, "counter: horse rides down archers (%d/4)" % cv)
+	var tw: int = win.call([["twohanders", 40]], [["spears", 52]], 4)
+	check(tw >= 3, "counter: two-handed swords cut through spears (%d/4)" % tw)
+	# a line that holds its ground fights back
+	var held := 0
+	for k in 4:
+		var s := BattleSim.new()
+		s.setup({"seed": 40 + k, "max_per_side": 300, "armies": [army([["spears", 60]], false, -1), army([["swords", 36]], false, 0)]})
+		s.run_to_end()
+		if s.winner == 0:
+			held += 1
+	check(held >= 2, "hold: a standing line fights back (%d/4)" % held)
+	# abilities
+	var ab := BattleSim.new()
+	ab.setup({"seed": 50, "max_per_side": 300, "armies": [army([["pikes", 30], ["archers", 20]], false, -1), army([["swords", 30]], false, 1)]})
+	ab.start()
+	check(ab.use_ability(0) and ab.regs[0].boost == "brace" and not ab.use_ability(0), "ability: set pikes, then it must rest")
+	check(ab.use_ability(1) and ab.regs[1].boost == "volley", "ability: the archers loose a volley")
+	# generals: every doctrine plays a whole battle, and no two armies behave alike
+	var seen := {}
+	for d in AiGeneral.DOCTRINES:
+		var s := BattleSim.new()
+		var a := army([["swords", 30], ["spears", 30], ["archers", 20], ["lightcav", 12]], false, 2)
+		a["doctrine"] = d
+		var b := army([["swords", 30], ["spears", 30], ["archers", 20], ["lightcav", 12]], false, 2)
+		s.setup({"seed": 61, "max_per_side": 300, "armies": [a, b]})
+		s.start()
+		s.step(250)
+		var shape := ""
+		for r in s.regs:
+			if r.side == 0:
+				shape += "%d,%d;" % [int(r.pos.x / 6.0), int(r.pos.y / 6.0)]
+		seen[shape] = true
+		s.run_to_end()
+		if s.phase != "over":
+			seen.clear()
+			break
+	check(seen.size() >= 6, "generals: eight doctrines, %d different openings" % seen.size())
+	# the captain's blows
+	var cp := BattleSim.new()
+	cp.setup({"seed": 70, "max_per_side": 300, "armies": [army([["militia", 10]], true, -1), army([["bandits", 20]], false, 0)]})
+	cp.direct = true
+	cp.start()
+	var ci: int = cp.captain_reg[0]
+	var me: int = cp.regs[ci].members[0]
+	var foe := -1
+	for r in cp.regs:
+		if r.side == 1:
+			foe = r.members[0]
+	cp.sx[foe] = cp.sx[me]
+	cp.sy[foe] = cp.sy[me] - 1.5
+	cp.sfx[me] = 0.0
+	cp.sfy[me] = -1.0
+	var hp0: float = cp.hp[foe]
+	check(cp.direct_attack(true) and cp.stamina < 100.0, "captain: a heavy blow costs breath")
+	for k in 10:
+		cp.step(1)
+		if cp.sst[foe] == 0:
+			cp.sx[foe] = cp.sx[me]
+			cp.sy[foe] = cp.sy[me] - 1.5
+	check(cp.hp[foe] < hp0 or cp.sst[foe] != 0, "captain: and it lands")
+	check(cp.direct_dodge() and cp.dodge_t > 0, "captain: he can dodge")
+
+func _sieges() -> void:
+	var attackers := [["swords", 60], ["spears", 40], ["archers", 30]]
+	var defenders := [["spears", 24], ["xbows", 16]]
+	var run := func(engines: Dictionary, seed: int) -> BattleSim:
+		var s := BattleSim.new()
+		s.setup({"seed": seed, "max_per_side": 300, "siege": 0, "walls": 1, "engines": engines, "def_engines": {"ballista": 1},
+			"armies": [army(attackers, false, 2), army(defenders, false, 2)]})
+		s.run_to_end()
+		return s
+	var bare: BattleSim = run.call({}, 5)
+	check(bare.phase == "over" and bare.ladders.size() > 0, "siege: without machines they go up the ladders (%d raised, winner %d)" % [bare.ladders.size(), bare.winner])
+	var full: BattleSim = run.call({"ram": 1, "tower": 2, "catapult": 1, "trebuchet": 1, "ladders": 1}, 5)
+	var broken := 0
+	var hurt := 0.0
+	for sg in full.segs:
+		if float(sg["hp"]) <= 0.0:
+			broken += 1
+		hurt += float(sg["max"]) - float(sg["hp"])
+	var docked := full.regs.filter(func(r): return r.machine == "tower" and r.docked).size()
+	check(broken >= 1 and hurt > 1000.0, "siege: the machines open the walls (%d breaches, %d damage, %d towers on the wall)" % [broken, int(hurt), docked])
+	check(full.winner == 0, "siege: with a siege train the town falls (%d ticks)" % full.tick)
+	# the player can be the one inside
+	var def := BattleSim.new()
+	def.setup({"seed": 8, "max_per_side": 300, "siege": 0, "def_side": 0, "walls": 2, "engines": {"ram": 1}, "def_engines": {"catapult": 1},
+		"armies": [army([["spears", 40], ["xbows", 30]], false, 2), army([["swords", 50], ["spears", 30]], false, 2)]})
+	check(def.inside(def.H - 20.0) and not def.inside(20.0), "siege: the walls can be ours")
+	def.run_to_end()
+	check(def.phase == "over", "siege: the defence ends (winner %d)" % def.winner)
