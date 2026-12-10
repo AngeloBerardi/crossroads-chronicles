@@ -154,7 +154,7 @@ const EN := {
 	"Giorno %d": "Day %d",
 	"Compagnia di ventura": "A free company",
 	"Strategia e battaglie a plotoni": "Strategy and platoon battles",
-	"Il mondo è diventato quattro volte più grande: la vecchia campagna non si può continuare. Iniziatene una nuova.": "The world has grown four times larger: the old campaign cannot be continued. Start a new one.",
+	"Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova.": "Version 0.3 changes the world, the sieges and the troops: the old campaign cannot be continued. Start a new one.",
 	"Come si gioca": "How to play",
 	"Lingua: %s": "Language: %s",
 	"Crediti": "Credits",

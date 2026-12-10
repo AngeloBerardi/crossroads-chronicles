@@ -13,13 +13,22 @@ Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla �
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --ui=/tmp/ui [--only=menu,town,albero,clan,talenti,…] [--lang=en]` | solo i menu, in pochi secondi (`scripts/tools/look_ui.gd`); con `--resolution 1600x720` il formato largo dei telefoni |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --portraits=/tmp/p` | foglio di tutti i ritratti 3D (`scripts/tools/look_portraits.gd`) |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --units=/tmp/units` | primi piani di soldati, cavalli e alberi (`scripts/tools/look_units.gd`) |
+| `... -- --hud=DIR`, `--siege=DIR`, `--duel=DIR`, `--lessons=DIR` | scatti dei comandi di battaglia, degli assedi, del duello, delle lezioni (`scripts/tools/look_*.gd`) |
+| `... -- --lang=de` (con qualunque strumento) | lo stesso nella lingua scelta |
+| `godot --headless --path . -- --smoke --audit=/tmp/audit.txt` | scritte a schermo che non passano da `L.t()`, e in `audit.txt.keys` le chiavi senza traduzione (`scripts/tools/pseudo_audit.gd`) |
 L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barichello/godot-ci`) e lo pubblica nella release `android` a ogni unione in `main`.
 
 ## Dove si mette mano
 | Compito | File |
 |---|---|
 | Numeri delle truppe, regni, culture | `scripts/core/data.gd` (`DB`, statico: usabile nei test) |
-| Battaglia (regole) | `scripts/sim/battle_sim.gd` (`BattleSim`), `regiment.gd`, `battle_terrain.gd`, IA `ai_general.gd` |
+| Battaglia (regole) | `scripts/sim/battle_sim.gd` (`BattleSim`), `regiment.gd`, `battle_terrain.gd`, IA `ai_general.gd` (otto dottrine, quattro gradi) |
+| Comandi di battaglia sul telefono (tasti, barra degli ordini, capitano) | `scripts/battle/touch_key.gd`, `command_bar.gd`, `captain_pad.gd` |
+| Assedi: regole di campo e campagna; resa e pagina d'assedio | `scripts/sim/assedi.gd` (`Assedi`), mura e macchine in `battle_sim.gd`; `scripts/battle/siege_view.gd`, `scripts/world/siege_page.gd` |
+| Duello (regole, resa, comandi) | `scripts/sim/duel_sim.gd` (`DuelSim`), `scripts/battle/duel_screen.gd`, `fighter_rig.gd`, `duel_rose.gd` |
+| Forma del mondo (terre unite, regni, strade) | `scripts/sim/mappa.gd` (`Mappa`) |
+| Eserciti del mondo, fortuna del capitano, ambizioni | `scripts/sim/schiere.gd`, `sorte.gd`, `ambizioni.gd` |
+| Il capitano creato dal giocatore | `scripts/core/aspetto.gd` (`Aspetto`), `scripts/battle/hero_figure.gd`, `scripts/ui/look_editor.gd`, `coat.gd` |
 | Alberi (quercia, castagno, abete, cipresso, pino domestico, ulivo, betulla, pioppo, salice, da frutto), vigne, grano, canne, fiori, erba, sassi | `scripts/battle/flora.gd` (`Flora`) + `shaders/foliage.gdshader` (vento, tinta per istanza, ombra nella chioma) |
 | Persone e animali a forme arrotondate (volti, capelli e barbe variabili, elmi torniti, cavalli, contadini, pecore, mucche) | `scripts/battle/figures.gd` (`Figures`); colori per uomo in `shaders/soldier.gdshader` |
 | Edifici (pareti, tetti, torri, cupole, merli; i dettagli li disegna lo shader) | `scripts/battle/arch.gd` (`Arch`) + `shaders/building.gdshader` (conci, coppi, finestre, legno, mattoni, paglia) |
@@ -53,7 +62,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Texture di rumore e foglie (generate, non disegnate a mano) | `tools/make_textures.py` → `assets/art/` |
 | Finitura pixel art (facoltativa, spenta: `Settings.pixel_art`) | `scripts/battle/pixel_art.gd` (`PixelArt.apply/snap/to_view/to_screen/shrink`), `shaders/pixel_post.gdshader`. Da schermo a vista 3D sempre con `PixelArt.to_view/to_screen` |
 | Alberi che non si compenetrano; segnaposto d'ottone sulla compagnia in mappa | `Flora.space_out` (battaglia e `world_tiles.gd`); `world_screen.gd` |
-| Testi | `scripts/core/lang.gd`: chiave = testo italiano, inglese in `EN`. Ogni testo visibile passa da `L.t()` |
+| Testi | `scripts/core/lang.gd`: chiave = testo italiano; le altre lingue in `scripts/i18n/{en,es,fr,de,pt}.gd` (qualche voce inglese è ancora in `EN`). Ogni testo visibile passa da `L.t()`, che riconosce anche le frasi già composte dai motori (schema con `%s`/`%d`, pezzi uniti da `  ·  ` o virgole). **Un testo nuovo va aggiunto a tutte le tabelle**: il test `_tongues` lo pretende; stessi segnaposto, nello stesso ordine |
+| Guida in gioco: lezioni di battaglia e di duello, giro della mappa | `scripts/ui/guide.gd` (`Guide`), `scripts/battle/lessons.gd` (`Lessons`) |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
 
 ## Regole (vincolanti)
