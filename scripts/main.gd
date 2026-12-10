@@ -24,6 +24,10 @@ func _ready() -> void:
 			var lu: Node = load("res://scripts/tools/look_ui.gd").new()
 			lu.out = a.substr(5)
 			add_child(lu)
+		if a.begins_with("--siege="):
+			var ls: Node = load("res://scripts/tools/look_siege.gd").new()
+			ls.out = a.substr(8)
+			add_child(ls)
 		if a.begins_with("--units="):
 			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
 			u.out = a.substr(8)

@@ -69,7 +69,8 @@ var keep := Vector2.ZERO          # the square: who holds it takes the town
 var keep_t := 0
 var gate_mult := 1.0
 var climb_need := CLIMB
-var impacts: Array = []           # [tick, x, y, kind] for the view (stones, oil, smoke)
+var impacts: Array = []           # [tick, x, y, kind, number] for the view (stones, oil, smoke)
+var impact_n := 0
 var gate_hp: float:
 	get:
 		return float(segs[gate_i]["hp"]) if siege else 0.0
@@ -131,6 +132,8 @@ func setup(cfg: Dictionary) -> void:
 	siege = cfg.has("siege")
 	if siege:
 		_setup_walls(cfg)
+		# the ground before the walls was cleared long ago
+		terrain.clear_band(minf(wall_y - out * 12.0, wall_y + out * 62.0), maxf(wall_y - out * 12.0, wall_y + out * 62.0))
 	var armies: Array = cfg["armies"]
 	for side in 2:
 		var a: Dictionary = armies[side]
@@ -441,9 +444,16 @@ func pour_oil() -> bool:
 	for r in regs:
 		if r.machine != "" and r.side != def_side and r.mhp > 0.0 and r.pos.distance_to(c) < 10.0:
 			_hit_engine(r, 220.0)
-	impacts.append([tick, c.x, c.y, "oil"])
+	_impact(c.x, c.y, "oil")
 	event.emit("oil", {})
 	return true
+
+## something worth seeing happened here (the view reads these; they change nothing)
+func _impact(x: float, y: float, kind: String) -> void:
+	impact_n += 1
+	impacts.append([tick, x, y, kind, impact_n])
+	if impacts.size() > 120:
+		impacts = impacts.slice(impacts.size() - 80)
 
 func _hit_engine(r: Regiment, dmg: float) -> void:
 	if r.mhp <= 0.0:
@@ -453,7 +463,7 @@ func _hit_engine(r: Regiment, dmg: float) -> void:
 		return
 	r.mhp = 0.0
 	r.docked = false
-	impacts.append([tick, r.pos.x, r.pos.y, "wreck"])
+	_impact(r.pos.x, r.pos.y, "wreck")
 	event.emit("engine_lost", {"reg": r.id, "side": r.side, "machine": r.machine})
 	# the crew picks up what it can and fights on
 	r.u = DB.unit("recruit")
@@ -912,7 +922,9 @@ func _update_reg(r: Regiment) -> void:
 	if r.captain:
 		eff = 100.0
 	if r.mstate != Regiment.M.ROUTING:
-		if eff < 10.0 or lost > 0.85:
+		# a crew under its own roof does not run while the machine stands, unless hands reach it
+		var sheltered := r.machine != "" and r.mhp > 0.0 and r.alive >= 3 and r.fight_t <= 0
+		if (eff < 10.0 or lost > 0.85) and not sheltered:
 			_rout(r)
 		elif eff < 28.0:
 			r.mstate = Regiment.M.SHAKEN
@@ -1232,10 +1244,8 @@ func _fire() -> void:
 			cover *= 0.45
 		if t.u.has("cover") and (r.pos - t.pos).normalized().dot(t.face) > 0.3:
 			cover *= float(t.u["cover"])
-		if t.machine == "ram" and t.mhp > 0.0:
-			cover *= 0.2
-		elif t.machine == "tower" and t.mhp > 0.0:
-			cover *= 0.45
+		if (t.machine == "ram" or t.machine == "tower") and t.mhp > 0.0:
+			cover *= 0.1
 		var spread := (0.65 if t.loose else 1.0) * float(t.form_fx()["miss"])
 		var armor := maxf(0.0, float(t.u["armor"]) - pierce)
 		var wmul := 1.0
@@ -1271,7 +1281,7 @@ func _fire() -> void:
 			var ty := t.pos.y + rng.randf_range(-t.depth() - 2, 2)
 			shots.append([tick + ft, t.id, dmg, hit, sx[i], sy[i], tx, ty, tick, (vis % 2 == 0), kind, r.side, -1, pierce])
 			if gun and vis % 3 == 0:
-				impacts.append([tick, sx[i], sy[i], "smoke"])
+				_impact(sx[i], sy[i], "smoke")
 			vis += 1
 			satk[i] = tick
 		if salvo:
@@ -1335,7 +1345,7 @@ func _engines() -> void:
 					if r.reload <= 0:
 						r.reload = int(26 / crew)
 						_hit_seg(gate_i, 62.0 * gate_mult * rng.randf_range(0.85, 1.15))
-						impacts.append([tick, gate_c.x, wall_y, "ram"])
+						_impact(gate_c.x, wall_y, "ram")
 						for i in r.members:
 							satk[i] = tick
 						event.emit("ram", {})
@@ -1427,7 +1437,7 @@ func _land_engine_shot(s: Array) -> void:
 	var stone: bool = s[10] == "stone"
 	var radius := (4.2 if float(s[13]) > 10.0 else 3.0) if stone else 1.8
 	var seg := int(s[12])
-	impacts.append([tick, at.x, at.y, "stone" if stone else "bolt"])
+	_impact(at.x, at.y, "stone" if stone else "bolt")
 	if seg >= 0 and absf(at.y - wall_y) < 3.0:
 		_hit_seg(seg_at(at.x), float(s[2]) * rng.randf_range(0.8, 1.2))
 		radius *= 0.8
@@ -1441,6 +1451,8 @@ func _land_engine_shot(s: Array) -> void:
 		if sst[i] != 0 or Vector2(sx[i], sy[i]).distance_to(at) > radius:
 			continue
 		var t := regs[sreg[i]]
+		if (t.machine == "ram" or t.machine == "tower") and t.mhp > 0.0:
+			continue
 		var dmg := rng.randf_range(9.0, 26.0) if stone else rng.randf_range(14.0, 26.0)
 		t.morale -= 1.6 if stone else 0.8
 		_killed(i, maxf(1.0, dmg - float(t.u["armor"]) * 0.3), -1)
@@ -1449,8 +1461,6 @@ func _land_engine_shot(s: Array) -> void:
 		last_blood = tick
 
 func _siege_tick() -> void:
-	if impacts.size() > 120:
-		impacts = impacts.slice(impacts.size() - 80)
 	# the defenders push the ladders down
 	if tick % 20 == 7:
 		for k in ladders.size():

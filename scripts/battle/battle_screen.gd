@@ -180,7 +180,7 @@ func _trace(delta: float) -> void:
 		elif sim.sst[i] == 0 and sim.tick - sim.satk[i] < 10:
 			fight += 1
 	var line := "t=%.1f %s fps=%d mem=%dMB caduti=%d mischia=%d frecce=%d polvere=%d vista=%d%s%s\n" % [sim.tick * BattleSim.DT, sim.phase, Engine.get_frames_per_second(),
-		OS.get_static_memory_usage() / 1048576, down, fight, view.arrows_used, view.dust_used, int(dist), " capitano" if sim.direct else "", " essenziale" if Settings.lean_battle else ""]
+		OS.get_static_memory_usage() / 1048576, down, fight, view.arrows_used, view.fx_used, int(dist), " capitano" if sim.direct else "", " essenziale" if Settings.lean_battle else ""]
 	var f := FileAccess.open("user://battle_trace.txt", FileAccess.READ_WRITE if FileAccess.file_exists("user://battle_trace.txt") else FileAccess.WRITE)
 	if f:
 		f.seek_end()

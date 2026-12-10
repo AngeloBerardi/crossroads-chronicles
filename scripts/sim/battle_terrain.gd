@@ -10,6 +10,14 @@ var forest := PackedByteArray()  # 1 = woods at that grid point
 var seed := 0
 var biome := "green"
 
+## no woods between these two lines (the approach to a town)
+func clear_band(y0: float, y1: float) -> void:
+	for j in N:
+		var y := j * h / (N - 1)
+		if y >= y0 and y <= y1:
+			for i in N:
+				forest[j * N + i] = 0
+
 func generate(p_seed: int, p_w: float, p_h: float, p_biome := "green") -> void:
 	seed = p_seed
 	w = p_w
