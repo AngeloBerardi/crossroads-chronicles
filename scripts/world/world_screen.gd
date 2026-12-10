@@ -7,7 +7,9 @@ var c: Campaign
 var svc: SubViewportContainer
 var cam: Camera3D
 var pivot := Vector3.ZERO
-var dist := 95.0
+var dist := 82.0
+var sun: DirectionalLight3D
+var pitch := 0.0
 var yaw := 0.0
 var follow := true
 var running := false
@@ -58,21 +60,22 @@ func _build_world() -> void:
 	svc = SubViewportContainer.new()
 	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	svc.stretch = true
-	svc.stretch_shrink = clampi(Settings.pixel_scale + (1 if Settings.pixel_art else 0), 1, 6)
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if Settings.pixel_scale > 1 else CanvasItem.TEXTURE_FILTER_LINEAR
+	svc.stretch_shrink = PixelArt.shrink(1)
+	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	PixelArt.apply(svc)
 	var vp := SubViewport.new()
-	vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.pixel_art else Viewport.MSAA_2X
+	Look.finish(svc, vp)
 	svc.add_child(vp)
 	world3d = Node3D.new()
 	vp.add_child(world3d)
-	world_env = Look.environment("Sereno", true)
+	world_env = Look.environment(c.weather, true, fmod(c.hours, 24.0))
 	world3d.add_child(world_env)
-	world3d.add_child(Look.sun(260.0))
+	sun = Look.sun(260.0, c.weather, fmod(c.hours, 24.0), true)
+	world3d.add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 40
+	cam.fov = 42
 	cam.far = 5000
 	vp.add_child(cam)
 	cam.current = true
@@ -193,13 +196,8 @@ func _season_look() -> void:
 	land_mat.set_shader_parameter("snow_line", 0.42 if se == "Inverno" else (0.56 if se == "Autunno" else 0.6))
 	land_mat.set_shader_parameter("season_dry", 0.8 if se == "Autunno" else (0.5 if se == "Estate" else 0.0))
 
-func _road_mat() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m
+func _road_mat() -> ShaderMaterial:
+	return MeshKit.material(false, 0.0, 0.0, true)
 
 func _river_mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -356,7 +354,7 @@ func _near_town_old(p: Vector2, r: float) -> bool:
 			return true
 	return false
 
-func _vc_mat() -> StandardMaterial3D:
+func _vc_mat() -> ShaderMaterial:
 	return MeshKit.material(true, 0.07)
 
 ## the ground under a place, in the place's own units (so houses follow the slope)
@@ -425,29 +423,6 @@ func _ports() -> void:
 		var col := DB.faction_color(t["f"])
 		var seed := int(t["id"]) + c.seed
 		tiles.add_place(n, func(): return [Places.port(seed, col), Places.port(seed, col)])
-
-var clouds: Array = []
-
-func _clouds() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = c.seed + 77
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1, 1, 1, 0.85)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for k in 10:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for q in 4:
-			MeshKit.blob(st, Vector3(q * 7.0 - 10.0, rng.randf_range(-1, 2), rng.randf_range(-4, 4)), Vector3(rng.randf_range(6, 10), rng.randf_range(3, 5), rng.randf_range(5, 8)), Color(0.98, 0.98, 1.0), rng, 6, 3)
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = mat
-		mi.position = Vector3(rng.randf_range(0, Campaign.SIZE), rng.randf_range(55, 75), rng.randf_range(0, Campaign.SIZE))
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		world3d.add_child(mi)
-		clouds.append(mi)
 
 func _weather_particles() -> void:
 	pass
@@ -556,8 +531,9 @@ func _process(delta: float) -> void:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.y), 0.2)
 		seen[int(p["id"])] = true
 		if p["kind"] == "player":
-			# trees open up around the company, wide enough for its marker (see foliage.gdshader)
+			# the woods open around the company and between it and the eye (see foliage.gdshader)
 			RenderingServer.global_shader_parameter_set("focus", Vector4(n.position.x, n.position.y, n.position.z, 6.5))
+			RenderingServer.global_shader_parameter_set("sight", Vector4(n.position.x, n.position.y + 2.0, n.position.z, 6.0))
 			var pin: Node3D = n.get_node_or_null("pin")
 			if pin:
 				pin.position.y = 11.0 + 0.8 * sin(_anim_t * 3.0)
@@ -572,8 +548,6 @@ func _process(delta: float) -> void:
 			tn.set_meta("f", t["f"])
 			_town_meshes(tn, t)
 	_weather_update()
-	if world_env:
-		world_env.environment.fog_density = 0.0009 * clampf(140.0 / dist, 0.15, 1.0) * (0.3 if Settings.pixel_art else 1.0)
 	if overlay:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if tiles:
@@ -599,9 +573,23 @@ func _process(delta: float) -> void:
 	if follow:
 		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
 	pivot.y = _h(pivot.x, pivot.z)
-	var pitch := deg_to_rad(lerpf(30.0, 60.0, clampf((dist - 30.0) / 260.0, 0, 1)))
+	# the light of the hour and the weather of the day
+	if Engine.get_process_frames() % 6 == 0:
+		Look.apply(fmod(c.hours, 24.0), c.weather, true, sun, world_env.environment)
+	if c.weather != "Nebbia":
+		# the higher the eye, the farther off the haze begins: the realm never washes out
+		RenderingServer.global_shader_parameter_set("fog_par", Vector4(maxf(150.0, dist * 1.25), 0.0011 * clampf(180.0 / dist, 0.2, 1.0), 0.8, 0.004))
+	if sun:
+		sun.directional_shadow_max_distance = clampf(dist * 2.2 + 40.0, 130.0, 520.0)
+	# close in the eye comes down and the horizon opens; far out it looks down on the realm
+	var want := deg_to_rad(lerpf(19.0, 60.0, pow(clampf((dist - 34.0) / 280.0, 0, 1), 0.6)))
+	# a mountain in the way: climb until the company is in sight again
+	while want < deg_to_rad(66.0) and _hidden(want):
+		want += deg_to_rad(3.0)
+	pitch = want if pitch <= 0.0 else lerpf(pitch, want, 1.0 - exp(-5.0 * delta))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
-	cam.look_at(pivot, Vector3.UP)
+	var aim := pivot + Vector3(0, 7.0 * (1.0 - clampf((dist - 34.0) / 80.0, 0.0, 1.0)), 0)
+	cam.look_at(aim, Vector3.UP)
 	PixelArt.snap(cam, svc, dist)
 	_hud_update(delta)
 
@@ -609,6 +597,15 @@ func _process(delta: float) -> void:
 var paused := false
 
 var hud_ui: Hud
+
+## is there ground between the eye (at this pitch) and the spot it looks at?
+func _hidden(at: float) -> bool:
+	var back := Vector3(sin(yaw) * cos(at), sin(at), cos(yaw) * cos(at)) * dist
+	for k in range(2, 13):
+		var p := pivot + back * (k / 12.0)
+		if _h(p.x, p.z) + 3.5 > p.y + 1.0:
+			return true
+	return false
 
 func _build_hud() -> void:
 	var hud := Control.new()
@@ -937,7 +934,7 @@ func _on_input(e: InputEvent) -> void:
 			var v := touches.values()
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
-				dist = clampf(dist * pinch0 / maxf(10, d), 40, 1400)
+				dist = clampf(dist * pinch0 / maxf(10, d), 34, 1400)
 				dist_goal = -1.0
 			pinch0 = d
 			dragging = true

@@ -1,7 +1,7 @@
 class_name WorldLife
 extends RefCounted
 ## The small motions that make the map feel alive: companies that bob as they march and lean
-## into turns, the player's ring turning, clouds drifting with the wind, smoke from the chimneys
+## into turns, the player's ring turning, smoke from the chimneys
 ## of the towns, flocks of birds wheeling over the fields near the camera, flags in the wind.
 ## Visual only (the view), nothing here touches the campaign.
 
@@ -126,15 +126,6 @@ static func update(ws, delta: float) -> void:
 				var k := 1.0 + 0.08 * sin(t * 3.0)
 				ring.scale = Vector3(k, 1.0, k)
 	life["last"] = last
-	# clouds drift with the wind and come back on the other side
-	for cl in ws.clouds:
-		var ci := cl as Node3D
-		ci.position.x += delta * 2.6
-		ci.position.z += delta * 0.8
-		if ci.position.x > Campaign.SIZE + 60.0:
-			ci.position.x = -60.0
-		if ci.position.z > Campaign.SIZE + 60.0:
-			ci.position.z = -60.0
 	# birds: a few flocks wheel around the camera's point of view when close to the ground
 	var bm: MultiMeshInstance3D = life.get("birds")
 	if bm:

@@ -10,6 +10,10 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			shots(a.substr(8))
+		if a.begins_with("--beauty="):
+			var bt: Node = load("res://scripts/tools/beauty.gd").new()
+			bt.out = a.substr(9)
+			add_child(bt)
 		if a.begins_with("--units="):
 			var u: Node3D = load("res://scripts/tools/look_units.gd").new()
 			u.out = a.substr(8)

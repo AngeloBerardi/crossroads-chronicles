@@ -99,11 +99,10 @@ static func gable(st: SurfaceTool, c: Vector3, w: float, d: float, h: float, col
 	tri(st, A + Vector3(0.15, 0, 0.15), D + Vector3(0.15, 0, -0.15), E + Vector3(0.15, -0.1, 0), wall, mid + Vector3(1, 0, 0))
 	tri(st, B + Vector3(-0.15, 0, 0.15), F + Vector3(-0.15, -0.1, 0), C + Vector3(-0.15, 0, -0.15), wall, mid - Vector3(1, 0, 0))
 
-static func material(ink := true, width := 0.06) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+static func material(ink := true, width := 0.06, flutter := 0.0, two_sided := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/solid_2s.gdshader" if two_sided else "res://shaders/solid.gdshader")
+	m.set_shader_parameter("flutter", flutter)
 	if ink and Settings.outline:
 		var o := ShaderMaterial.new()
 		o.shader = load("res://shaders/ink.gdshader")

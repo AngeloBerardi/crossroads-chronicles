@@ -23,7 +23,10 @@ La Compagnia di ventura della Taverna (web, three.js r128, ogni soldato un agent
 Misurato dai test: a truppe pari il Veterano batte la Recluta in 5 casi su 6 o più.
 
 ## Resa
-- Mondo 3D in un `SubViewport` a risoluzione ridotta (`pixel_scale`) ingrandito senza filtro: pixel netti. Contorni da profondità (`outline.gdshader`, solo renderer Mobile/Forward+).
+- Mondo dipinto all'aria aperta, a piena risoluzione: una sola luce per tutto (`air.gdshaderinc`), a due toni morbidi, con cielo, nuvole, monti lontani e foschia che cambiano con l'ora e il tempo. La pixel art resta come finitura facoltativa.
+- La scena non deve mai nascondere il gioco: gli alberi spariscono sopra i plotoni, sulla linea di vista e intorno alla compagnia; l'erba si abbassa dove stanno gli uomini; la camera in mappa sale se c'è un monte di mezzo.
+- Camera: vicina scende tra gli uomini e apre l'orizzonte, lontana guarda dall'alto. All'inizio di ogni battaglia una carrellata (un tocco la accorcia).
+- Niente file di modelli né texture disegnate a mano: tutto in codice, più due immagini generate da `tools/make_textures.py`.
 - Soldati: `MultiMesh` per tipo di modello, modelli a blocchi (`MeshKit`), animazione nello shader (passo, affondo, corsa), colore della squadra al posto del magenta. Caduti a terra. Niente file di modelli: tutto in codice.
 - Bandiere per plotone, anelli di selezione, frecce in arco, anteprima della linea (quadratini dove staranno gli uomini).
 

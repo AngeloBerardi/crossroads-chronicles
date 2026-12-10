@@ -33,6 +33,9 @@ func goto(name: String) -> void:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func start_battle(cfg: Dictionary, from: String) -> void:
+	# in the campaign the battle is fought under the light of the hour it begins
+	if from != "quick" and campaign and not cfg.has("hour"):
+		cfg["hour"] = fmod(campaign.hours, 24.0)
 	pending_battle = cfg
 	battle_from = from
 	Settings.mark_battle(true)

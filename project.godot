@@ -33,14 +33,103 @@ window/handheld/orientation=4
 
 [shader_globals]
 
+sight={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 focus={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
 
-toon={
+sun_col={
+"type": "vec3",
+"value": Vector3(1.1, 1, 0.8)
+}
+
+shade_col={
+"type": "vec3",
+"value": Vector3(0.28, 0.45, 0.68)
+}
+
+rim_col={
+"type": "vec3",
+"value": Vector3(0.25, 0.4, 0.35)
+}
+
+fog_col={
+"type": "vec3",
+"value": Vector3(0.35, 0.6, 0.85)
+}
+
+glow_col={
+"type": "vec3",
+"value": Vector3(0.9, 0.9, 0.7)
+}
+
+sun_dir={
+"type": "vec3",
+"value": Vector3(-0.6, 0.6, 0.5)
+}
+
+sky_top={
+"type": "vec3",
+"value": Vector3(0.03, 0.2, 0.8)
+}
+
+sky_low={
+"type": "vec3",
+"value": Vector3(0.5, 0.75, 0.9)
+}
+
+cloud_lit={
+"type": "vec3",
+"value": Vector3(1, 0.97, 0.9)
+}
+
+cloud_dim={
+"type": "vec3",
+"value": Vector3(0.35, 0.5, 0.75)
+}
+
+cloud_cover={
 "type": "float",
-"value": 1.0
+"value": 0.44
+}
+
+cloud_amt={
+"type": "float",
+"value": 0.6
+}
+
+night={
+"type": "float",
+"value": 0.0
+}
+
+fog_par={
+"type": "vec4",
+"value": Vector4(70, 0.003, 0.8, 0.012)
+}
+
+wind={
+"type": "vec4",
+"value": Vector4(0.86, 0.51, 1, 0)
+}
+
+presence_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+presence_tex={
+"type": "sampler2D",
+"value": "res://assets/art/noise.png"
+}
+
+noise_tex={
+"type": "sampler2D",
+"value": "res://assets/art/noise.png"
 }
 
 [input_devices]

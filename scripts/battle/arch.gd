@@ -17,8 +17,8 @@ const DARK := 8
 const BLANK := 9
 const COBBLE := 10
 
-const C_STONE := Color(0.74, 0.7, 0.62)
-const C_STONE_D := Color(0.6, 0.57, 0.5)
+const C_STONE := Color(0.86, 0.79, 0.65)
+const C_STONE_D := Color(0.70, 0.64, 0.53)
 const C_ROOF := Color(0.72, 0.38, 0.24)
 const C_WOOD := Color(0.45, 0.31, 0.2)
 const C_BRICK := Color(0.66, 0.36, 0.26)

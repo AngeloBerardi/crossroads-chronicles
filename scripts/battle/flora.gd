@@ -1,26 +1,37 @@
 class_name Flora
 extends RefCounted
-## Trees, bushes, grass and stones built in code for the foliage shader (no imported assets).
+## Trees, bushes, grass and stones built in code for the foliage shader.
 ## Vertex colour = base colour; UV.y = sway (0 at the root, 1 at the top of the crown).
-## Crowns are clusters of lumps whose normals point away from the crown centre: soft, leafy light.
+## Crowns are masses of leaf cards (clumps painted by tools/make_textures.py) that face the camera,
+## around a small dark core; their normals point away from the crown centre: soft, rounded light.
 ## `lod`: 0 = close (battle), 1 = medium, 2 = far (campaign map).
 
-const BARK := Color(0.33, 0.25, 0.18)
-const BARK_GREY := Color(0.5, 0.48, 0.44)
-const LEAF := Color(0.25, 0.42, 0.14)
-const LEAF_DARK := Color(0.13, 0.27, 0.13)
-const NEEDLE := Color(0.11, 0.24, 0.16)
-const OLIVE := Color(0.43, 0.5, 0.36)
+const BARK := Color(0.21, 0.115, 0.062)
+const BARK_GREY := Color(0.36, 0.30, 0.22)
+const LEAF := Color(0.19, 0.38, 0.045)
+const LEAF_DARK := Color(0.055, 0.21, 0.05)
+const NEEDLE := Color(0.035, 0.155, 0.075)
+const OLIVE := Color(0.33, 0.43, 0.19)
+
+# cells of the leaf atlas
+const BROAD := 0
+const NEEDLES := 1
+const SMALL := 2
+const HANGING := 3
 
 static func _st() -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
 	return st
 
 static var ao_now := 0.0   # crown occlusion written into UV.x by lump() (0 = none)
+static var leaf_now := BROAD   # which leaf clump lump() uses
+static var card_now := Color(0, 0, 0, 0)   # CUSTOM0: corner x, corner y, half size, atlas cell
 
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, sway: float) -> void:
 	st.set_color(col)
+	st.set_custom(0, card_now)
 	st.set_uv(Vector2(ao_now, sway))
 	st.set_normal(n)
 	st.add_vertex(p)
@@ -53,9 +64,55 @@ static func limb(st: SurfaceTool, a: Vector3, b: Vector3, r0: float, r1: float, 
 		_tri(st, a + d0 * r0, a + d1 * r0, b + d1 * r1, d0, d1, d1, c0, c0, c1, s0, s0, s1)
 		_tri(st, a + d0 * r0, b + d1 * r1, b + d0 * r1, d0, d1, d0, c0, c1, c1, s0, s1, s1)
 
-## a leafy lump: jittered sphere, normals bent away from the crown centre
+## one leaf card: four vertices on the same point, pushed apart by the shader toward the camera
+static func card(st: SurfaceTool, p: Vector3, size: float, n: Vector3, col: Color, sway: float, cell: int, ao: float) -> void:
+	ao_now = ao
+	var q := [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1)]
+	for k in [0, 1, 2, 0, 2, 3]:
+		var c: Vector2 = q[k]
+		card_now = Color(c.x, c.y, size, cell)
+		_v(st, p, n, col, sway)
+	card_now = Color(0, 0, 0, 0)
+	ao_now = 0.0
+
+## greens painted warmer and richer than their plain values
+static func _leafy(col: Color) -> Color:
+	if col.g > col.r and col.g > col.b + 0.07:
+		return Color(col.r * 0.95, col.g * 1.04, col.b * 0.55)
+	return col
+
+## a mass of foliage: a dark core wrapped in leaf cards (small ones stay solid: fruit, flower heads)
 static func lump(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, crown: Vector3,
 		h_top: float, seg := 7, rings := 5, jag := 0.16) -> void:
+	var avg := (r.x + r.y + r.z) / 3.0
+	if avg < 0.2:
+		ball(st, c, r, col, rng, crown, h_top, seg, rings, jag, 0.0)
+		return
+	col = _leafy(col)
+	var narrow := minf(r.x, r.z)
+	var tall := maxf(1.0, r.y / maxf(0.05, narrow))
+	var detail := 1.0 if seg >= 7 else (0.66 if seg == 6 else 0.46)
+	var n := maxi(4, int(clampf(5.0 + narrow * 5.0 * tall, 5.0, 22.0) * detail))
+	var size := minf(avg, narrow * 1.25) * 0.72 * (1.0 if seg >= 7 else (1.18 if seg == 6 else 1.36))
+	if avg > 0.5:
+		ball(st, c, r * 0.56, col.darkened(0.22), rng, crown, h_top, 5, 3, jag, 0.55)
+	var turn := rng.randf() * TAU
+	for k in n:
+		var fy := 1.0 - 2.0 * (k + 0.5) / n
+		var rad := sqrt(maxf(0.0, 1.0 - fy * fy))
+		var th := turn + k * 2.39996
+		var d := Vector3(cos(th) * rad, fy, sin(th) * rad)
+		var p := c + d * r * rng.randf_range(0.64, 0.9)
+		var nrm := ((p - crown).normalized() * 0.65 + d * 0.35 + Vector3(0, 0.12, 0)).normalized()
+		var outer := clampf((p - crown).length() / maxf(0.5, avg + (c - crown).length()), 0.0, 1.0)
+		var ao := clampf(0.2 + 0.4 * outer + 0.45 * (nrm.y * 0.5 + 0.5) + rng.randf_range(-0.06, 0.06), 0.18, 1.0)
+		var jit := rng.randf_range(-0.07, 0.09)
+		var cl := Color(col.r * (1.0 + jit * 1.6), col.g * (1.0 + jit), col.b)
+		card(st, p, size * rng.randf_range(0.86, 1.14), nrm, cl, clampf(p.y / h_top, 0.0, 1.0), leaf_now, ao)
+
+## a jittered sphere, normals bent away from the crown centre (cores, fruit, flower heads)
+static func ball(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, crown: Vector3,
+		h_top: float, seg := 7, rings := 5, jag := 0.16, ao_k := 1.0) -> void:
 	var pts: Array = []
 	for j in rings + 1:
 		var row: Array = []
@@ -85,38 +142,38 @@ static func lump(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rng: Rando
 			# occlusion: deep inside and low in the crown is darker, the sunny outer top is bright
 			var mid: Vector3 = (q[0] + q[3]) * 0.5
 			var outer := clampf((mid - crown).length() / maxf(0.5, r.x + (c - crown).length()), 0.0, 1.0)
-			ao_now = clampf(0.25 + 0.45 * outer + 0.3 * ((ns[0] as Vector3).y * 0.5 + 0.5), 0.2, 1.0)
+			ao_now = clampf(0.25 + 0.45 * outer + 0.3 * ((ns[0] as Vector3).y * 0.5 + 0.5), 0.2, 1.0) * ao_k if ao_k > 0.0 else 0.0
 			if j > 0:
 				_tri(st, q[0], q[1], q[2], ns[0], ns[1], ns[2], cs[0], cs[1], cs[2], ss[0], ss[1], ss[2])
 			if j < rings - 1:
 				_tri(st, q[1], q[3], q[2], ns[1], ns[3], ns[2], cs[1], cs[3], cs[2], ss[1], ss[3], ss[2])
 	ao_now = 0.0
 
-## a ring of drooping needles (one tier of a fir): star-shaped rim, tip on top
+## one tier of a fir: a dark cone dressed in drooping clumps of needles
 static func tier(st: SurfaceTool, y: float, r: float, h: float, col: Color, rng: RandomNumberGenerator, h_top: float, seg := 10) -> void:
 	var tip := Vector3(0, y + h, 0)
-	var rim: Array = []
-	for i in seg * 2:
-		var th := TAU * float(i) / (seg * 2) + rng.randf_range(-0.08, 0.08)
-		var rr := r * (1.0 if i % 2 == 0 else 0.72) * rng.randf_range(0.9, 1.08)
-		var dy := -0.25 * r if i % 2 == 0 else 0.05 * r
-		rim.append(Vector3(cos(th) * rr, y + dy, sin(th) * rr))
-	var inner := Vector3(0, y + h * 0.15, 0)
-	var light := col.lightened(0.1)
-	var dark := col.darkened(0.3)
-	for i in rim.size():
-		var a: Vector3 = rim[i]
-		var b: Vector3 = rim[(i + 1) % rim.size()]
-		var na := Vector3(a.x, r * 0.8, a.z).normalized()
-		var nb := Vector3(b.x, r * 0.8, b.z).normalized()
-		var shade := 0.85 + 0.15 * cos(atan2(a.z, a.x) - 0.8)
-		var cl := Color(light.r * shade, light.g * shade, light.b * shade)
-		_tri(st, a, b, tip, na, nb, Vector3.UP, cl, cl, light, a.y / h_top, b.y / h_top, tip.y / h_top)
-		_tri(st, a, inner, b, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, dark, dark, dark, a.y / h_top, inner.y / h_top, b.y / h_top)
+	var core := col.darkened(0.3)
+	ao_now = 0.4
+	for i in 6:
+		var a0 := TAU * i / 6.0
+		var a1 := TAU * (i + 1) / 6.0
+		var p0 := Vector3(cos(a0) * r * 0.55, y, sin(a0) * r * 0.55)
+		var p1 := Vector3(cos(a1) * r * 0.55, y, sin(a1) * r * 0.55)
+		_tri(st, p0, p1, tip, Vector3(p0.x, r * 0.6, p0.z).normalized(), Vector3(p1.x, r * 0.6, p1.z).normalized(), Vector3.UP,
+			core, core, col, y / h_top, y / h_top, tip.y / h_top)
+	ao_now = 0.0
+	var turn := rng.randf() * TAU
+	for i in seg:
+		var th := turn + TAU * i / seg + rng.randf_range(-0.12, 0.12)
+		var p := Vector3(cos(th) * r * 0.62, y + h * 0.12 + rng.randf_range(-0.1, 0.1), sin(th) * r * 0.62)
+		var n := Vector3(cos(th), 0.75, sin(th)).normalized()
+		card(st, p, r * 0.6 * (1.0 if seg >= 7 else 1.25), n, col.lightened(rng.randf_range(0.0, 0.08)), p.y / h_top, NEEDLES, rng.randf_range(0.6, 0.88))
+	card(st, Vector3(0, y + h * 0.62, 0), r * 0.46, Vector3.UP, col.lightened(0.12), (y + h) / h_top, NEEDLES, 0.95)
 
 # ---------------------------------------------------------------- trees
 
 static func oak(seed := 1, lod := 0) -> ArrayMesh:
+	leaf_now = BROAD
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -159,6 +216,7 @@ static func fir(seed := 2, lod := 0) -> ArrayMesh:
 
 ## the dark flame-shaped cypress of Italian hills
 static func cypress(seed := 3, lod := 0) -> ArrayMesh:
+	leaf_now = NEEDLES
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -176,6 +234,7 @@ static func cypress(seed := 3, lod := 0) -> ArrayMesh:
 
 ## the stone pine: tall bare trunk and a wide flat umbrella
 static func stone_pine(seed := 4, lod := 0) -> ArrayMesh:
+	leaf_now = NEEDLES
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -198,6 +257,7 @@ static func stone_pine(seed := 4, lod := 0) -> ArrayMesh:
 
 ## a gnarled olive: short twisted trunks, silvery crown
 static func olive(seed := 5, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -216,6 +276,7 @@ static func olive(seed := 5, lod := 0) -> ArrayMesh:
 	return st.commit()
 
 static func birch(seed := 6, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -232,6 +293,7 @@ static func birch(seed := 6, lod := 0) -> ArrayMesh:
 
 ## tall poplar: a narrow column of light leaves (riverbanks)
 static func poplar(seed := 7, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -247,6 +309,7 @@ static func poplar(seed := 7, lod := 0) -> ArrayMesh:
 	return st.commit()
 
 static func bush(seed := 8, lod := 0) -> ArrayMesh:
+	leaf_now = BROAD
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -281,41 +344,73 @@ static func tuft(seed := 9, flowers := false) -> ArrayMesh:
 			_tri(st, p + Vector3(-0.07, 0, -0.05), p + Vector3(0.07, 0, -0.05), p + Vector3(0, 0.02, 0.08), Vector3.UP, Vector3.UP, Vector3.UP, fc, fc, fc, 1.0, 1.0, 1.0)
 	return st.commit()
 
-## a boulder: jittered low sphere, flat faces, moss on top
-static func stone(seed := 10, moss := true) -> ArrayMesh:
-	var st := _st()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
+## one weathered block of rock: a jittered sphere with soft facets, darker below, mossy on top
+static func _rock(st: SurfaceTool, c: Vector3, r: Vector3, rng: RandomNumberGenerator, moss: bool, col := Color(0.40, 0.36, 0.28)) -> void:
+	var seg := 8
+	var rings := 5
 	var pts: Array = []
-	var seg := 7
-	var rings := 4
 	for j in rings + 1:
 		var row: Array = []
-		var phi := PI * 0.5 * float(j) / rings
+		var phi := PI * float(j) / rings
 		for i in seg:
-			var th := TAU * float(i) / seg
-			var k := rng.randf_range(0.75, 1.15) if j < rings else 1.0
-			row.append(Vector3(cos(phi) * cos(th) * k, sin(phi) * 0.65 * k - 0.15, cos(phi) * sin(th) * k * 0.8))
+			var th := TAU * (float(i) + (0.5 if j % 2 == 1 else 0.0)) / seg
+			var k := 1.0 if (j == 0 or j == rings) else rng.randf_range(0.78, 1.18)
+			# squarish: flatten the sphere toward a block
+			var d := Vector3(sin(phi) * cos(th), cos(phi), sin(phi) * sin(th))
+			d = Vector3(signf(d.x) * pow(absf(d.x), 0.75), signf(d.y) * pow(absf(d.y), 0.75), signf(d.z) * pow(absf(d.z), 0.75))
+			row.append(c + d * r * k)
 		pts.append(row)
-	var rock := Color(0.52, 0.5, 0.46)
 	for j in rings:
 		for i in seg:
-			var a: Vector3 = pts[j][i]
-			var b: Vector3 = pts[j][(i + 1) % seg]
-			var c: Vector3 = pts[j + 1][i]
-			var d: Vector3 = pts[j + 1][(i + 1) % seg]
-			for t in [[a, b, c], [b, d, c]]:
+			var q := [pts[j][i], pts[j][(i + 1) % seg], pts[j + 1][i], pts[j + 1][(i + 1) % seg]]
+			for t in [[q[0], q[1], q[2]], [q[1], q[3], q[2]]]:
 				var p0: Vector3 = t[0]
 				var p1: Vector3 = t[1]
 				var p2: Vector3 = t[2]
 				var n := (p1 - p0).cross(p2 - p0).normalized()
-				if n.dot((p0 + p1 + p2) / 3.0 - Vector3(0, -0.2, 0)) < 0.0:
+				if n.length_squared() < 0.5:
+					continue
+				var mid := (p0 + p1 + p2) / 3.0
+				if n.dot(mid - c) < 0.0:
 					n = -n
-				var cl := rock.lerp(rock.lightened(0.15), rng.randf())
-				if moss and n.y > 0.6:
-					cl = cl.lerp(Color(0.3, 0.4, 0.18), 0.55)
-				cl = Color(cl.r * (0.8 + 0.2 * n.y), cl.g * (0.8 + 0.2 * n.y), cl.b * (0.8 + 0.2 * n.y))
-				_tri(st, p0, p1, p2, n, n, n, cl, cl, cl, 0.0, 0.0, 0.0)
+				var cl := col * rng.randf_range(0.9, 1.12)
+				cl.a = 1.0
+				if moss and n.y > 0.62:
+					cl = Color(0.17, 0.30, 0.04).lerp(Color(0.30, 0.40, 0.05), rng.randf())
+				var low := clampf((mid.y - c.y) / maxf(0.1, r.y) * 0.5 + 0.5, 0.0, 1.0)
+				cl = cl.darkened(0.28 * (1.0 - low))
+				var ns: Array = []
+				for p in [p0, p1, p2]:
+					ns.append((n * 0.72 + ((p as Vector3) - c).normalized() * 0.28).normalized())
+				_tri(st, p0, p1, p2, ns[0], ns[1], ns[2], cl, cl, cl, 0.0, 0.0, 0.0)
+
+## a boulder with a smaller stone leaning on it
+static func stone(seed := 10, moss := true) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	_rock(st, Vector3(0, 0.22, 0), Vector3(1.0, 0.62, 0.8), rng, moss)
+	_rock(st, Vector3(0.85, 0.05, 0.4), Vector3(0.45, 0.34, 0.42), rng, moss)
+	return st.commit()
+
+## a tall crag of layered rock, a landmark on the hills around a battlefield (about 14 high)
+static func crag(seed := 31, moss := true) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var y := 0.0
+	var w := 4.2
+	var off := Vector3.ZERO
+	for k in 5:
+		var h := rng.randf_range(2.2, 3.6)
+		var col := Color(0.46, 0.37, 0.25) if k % 2 == 0 else Color(0.38, 0.33, 0.27)
+		_rock(st, off + Vector3(0, y + h * 0.4, 0), Vector3(w, h * 0.62, w * 0.85), rng, moss and k >= 3, col)
+		y += h * 0.78
+		w *= rng.randf_range(0.74, 0.9)
+		off += Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+	for k in 3:
+		var a := rng.randf() * TAU
+		_rock(st, Vector3(cos(a) * 4.5, 0.6, sin(a) * 4.5), Vector3(2.2, 1.8, 2.0) * rng.randf_range(0.6, 1.1), rng, moss)
 	return st.commit()
 
 ## a fallen trunk lying in the grass
@@ -326,6 +421,7 @@ static func log_mesh() -> ArrayMesh:
 
 ## chestnut: a broad dense dome, dark glossy leaves, a stout trunk
 static func chestnut(seed := 11, lod := 0) -> ArrayMesh:
+	leaf_now = BROAD
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -344,6 +440,7 @@ static func chestnut(seed := 11, lod := 0) -> ArrayMesh:
 
 ## weeping willow by the water: a short trunk and long hanging curtains of leaves
 static func willow(seed := 12, lod := 0) -> ArrayMesh:
+	leaf_now = HANGING
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -360,6 +457,7 @@ static func willow(seed := 12, lod := 0) -> ArrayMesh:
 
 ## a fruit tree of the orchards: small round crown dotted with fruit
 static func fruit_tree(seed := 13, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -381,6 +479,7 @@ static func fruit_tree(seed := 13, lod := 0) -> ArrayMesh:
 
 ## a grapevine on its stake (vineyard rows)
 static func vine(seed := 14) -> ArrayMesh:
+	leaf_now = BROAD
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -396,6 +495,7 @@ static func vine(seed := 14) -> ArrayMesh:
 
 ## a row of vines one unit long along z (stretched per row), stakes at the ends, a wire of leaves
 static func vine_row(seed := 18) -> ArrayMesh:
+	leaf_now = BROAD
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -408,6 +508,7 @@ static func vine_row(seed := 18) -> ArrayMesh:
 
 ## a clump of ripe wheat: many thin stalks with heavy ears
 static func wheat(seed := 15) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -441,6 +542,7 @@ static func reeds(seed := 16) -> ArrayMesh:
 
 ## poppies, thistles and ferns: the wild plants of the meadow edges
 static func wildflowers(kind: String, seed := 17) -> ArrayMesh:
+	leaf_now = SMALL
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -472,6 +574,7 @@ static func wildflowers(kind: String, seed := 17) -> ArrayMesh:
 
 ## very simple trees for the far campaign map (a few dozen triangles each)
 static func far(kind: String) -> ArrayMesh:
+	leaf_now = {"umbrella": NEEDLES, "column": NEEDLES, "olive": SMALL, "willow": HANGING, "fruit": SMALL, "column_light": SMALL}.get(kind, BROAD)
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = kind.hash()
@@ -549,6 +652,7 @@ static func space_out(groups: Array, k := 0.62) -> void:
 static func material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/foliage.gdshader")
+	m.set_shader_parameter("leaves", load("res://assets/art/leaves.png"))
 	return m
 
 ## one MultiMesh of a model at many points, each with its own turn, size and tint

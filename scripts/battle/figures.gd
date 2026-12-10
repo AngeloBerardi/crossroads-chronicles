@@ -10,17 +10,20 @@ const ACCENT := Color(0, 1, 1)
 const SKIN := Color(0.86, 0.68, 0.52)
 const HAIR := Color(1, 1, 0)
 const BEARD := Color(1, 0.5, 0)
-const STEEL := Color(0.66, 0.68, 0.72)
+const STEEL := Color(0.60, 0.63, 0.70)
 const MAIL := Color(0.52, 0.54, 0.57)
 const DARK := Color(0.22, 0.2, 0.19)
-const HOSE := Color(0.3, 0.26, 0.24)
-const BOOT := Color(0.24, 0.17, 0.12)
+const HOSE := Color(0.48, 0.39, 0.29)
+const BOOT := Color(0.36, 0.24, 0.15)
 const LEATHER := Color(0.42, 0.3, 0.2)
 const WOOD := Color(0.48, 0.33, 0.2)
 const GOLD := Color(0.92, 0.75, 0.3)
 const CLOTH := Color(0.55, 0.5, 0.42)
 const ARM := Vector2(1, 0)
 static var lo := false   # lightest quality: fewer sides on every rounded part
+# heads are modelled life-size and swelled around the neck, so faces and helmets read from afar
+static var swell := 1.0
+static var swell_at := Vector3.ZERO
 const LEG := Vector2(0, 1)
 
 static func _st() -> SurfaceTool:
@@ -29,6 +32,8 @@ static func _st() -> SurfaceTool:
 	return st
 
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, uv: Vector2) -> void:
+	if swell != 1.0:
+		p = swell_at + (p - swell_at) * swell
 	st.set_color(col)
 	st.set_uv(uv)
 	st.set_normal(n)
@@ -170,8 +175,8 @@ static func helmet(st: SurfaceTool, kind: String, c: Vector3) -> void:
 		"cap":
 			lathe(st, c, [Vector2(0.125, 0.0), Vector2(0.12, 0.08), Vector2(0.07, 0.13), Vector2(0.0, 0.14)], 8, LEATHER)
 		"hood":
-			ellipsoid(st, c + Vector3(0, -0.01, 0.02), Vector3(0.13, 0.15, 0.135), Color(0.32, 0.36, 0.22), Vector2.ZERO, 8, 5)
-			prism(st, c + Vector3(0, -0.12, 0.02), c + Vector3(0, -0.2, 0.03), Vector2(0.14, 0.14), Vector2(0.2, 0.17), 8, Color(0.3, 0.34, 0.2))
+			ellipsoid(st, c + Vector3(0, -0.01, 0.02), Vector3(0.13, 0.15, 0.135), Color(0.46, 0.55, 0.27), Vector2.ZERO, 8, 5)
+			prism(st, c + Vector3(0, -0.12, 0.02), c + Vector3(0, -0.2, 0.03), Vector2(0.14, 0.14), Vector2(0.2, 0.17), 8, Color(0.42, 0.50, 0.25))
 		"straw":
 			lathe(st, c, [Vector2(0.27, 0.0), Vector2(0.26, 0.02), Vector2(0.12, 0.04), Vector2(0.1, 0.12), Vector2(0.0, 0.13)], 10, Color(0.85, 0.74, 0.44))
 		_:
@@ -198,8 +203,11 @@ static func body(st: SurfaceTool, helm := "kettle", armour := MAIL, heavy := fal
 	for sx in [-0.25, 0.25]:
 		ellipsoid(st, Vector3(sx, 1.39, 0), Vector3(0.11, 0.08, 0.11), STEEL if heavy else armour, Vector2.ZERO, 7, 4)
 	prism(st, Vector3(0, 1.42, 0), Vector3(0, 1.53, 0), Vector2(0.055, 0.055), Vector2(0.05, 0.05), 6, SKIN, Vector2.ZERO, false)
+	swell = 1.26
+	swell_at = Vector3(0, 1.5, 0)
 	head(st, Vector3(0, 1.63, 0), helm == "")
 	helmet(st, helm, Vector3(0, 1.69, 0))
+	swell = 1.0
 	# left arm, bent forward at the elbow (it holds the shield or the bow)
 	prism(st, Vector3(-0.29, 1.38, 0.0), Vector3(-0.31, 1.13, 0.02), Vector2(0.06, 0.06), Vector2(0.055, 0.055), 6, armour)
 	prism(st, Vector3(-0.31, 1.13, 0.02), Vector3(-0.3, 1.02, -0.17), Vector2(0.052, 0.052), Vector2(0.045, 0.045), 6, coat if tabard else armour)
@@ -280,8 +288,11 @@ static func rider(st: SurfaceTool, helm: String, coat: Color, heavy: bool) -> vo
 	for sx in [-0.25, 0.25]:
 		ellipsoid(st, Vector3(sx, 2.14, 0.02), Vector3(0.11, 0.08, 0.11), STEEL if heavy else MAIL, Vector2.ZERO, 7, 4)
 	prism(st, Vector3(0, 2.17, 0.02), Vector3(0, 2.28, 0.02), Vector2(0.055, 0.055), Vector2(0.05, 0.05), 6, SKIN, Vector2.ZERO, false)
+	swell = 1.24
+	swell_at = Vector3(0, 2.25, 0.02)
 	head(st, Vector3(0, 2.38, 0.02))
 	helmet(st, helm, Vector3(0, 2.44, 0.02))
+	swell = 1.0
 	prism(st, Vector3(-0.29, 2.13, 0.02), Vector3(-0.31, 1.88, 0.04), Vector2(0.06, 0.06), Vector2(0.055, 0.055), 6, MAIL)
 	prism(st, Vector3(-0.31, 1.88, 0.04), Vector3(-0.28, 1.78, -0.18), Vector2(0.052, 0.052), Vector2(0.045, 0.045), 6, coat)
 	ellipsoid(st, Vector3(-0.28, 1.76, -0.2), Vector3(0.045, 0.05, 0.05), SKIN, Vector2.ZERO, 6, 3)

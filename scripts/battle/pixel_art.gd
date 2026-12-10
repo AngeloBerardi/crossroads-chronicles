@@ -1,14 +1,8 @@
 class_name PixelArt
 extends RefCounted
-## The pixel-art finish of the 3D views (menu backdrop, campaign map, battle):
-## - a fixed palette of our own: hue-shifted ramps (shadows cooler, lights warmer), as pixel artists
-##   paint them, so every scene shares the same colours;
-## - the post shader (shaders/pixel_post.gdshader): crisp silhouettes, lit top edges, richer colour
-##   (ordered dithering and the fixed palette below stay available, off by default);
-## - painted sunlight in three tones with cool, coloured shade (shaders/toon.gdshaderinc, global
-##   `toon`; ambient and sun colours in Look), leafy crown edges (foliage.gdshader);
-## - a camera that moves by whole pixels of the small image, with the leftover fraction slid on
-##   screen, so the field does not shimmer while panning.
+## The finish of the 3D views. By default a soft grade (shaders/grade.gdshader). Settings.pixel_art
+## brings back the optional pixel finish: big pixels, crisp edges (shaders/pixel_post.gdshader) and a
+## camera that moves by whole pixels, with the leftover fraction slid on screen.
 
 ## ramps: [hue, saturation, darkest lightness, lightest lightness, shades]
 const RAMPS := [
@@ -104,14 +98,21 @@ static func lut() -> ImageTexture:
 	_lut = ImageTexture.create_from_image(img)
 	return _lut
 
-## put the finish on a SubViewportContainer (call once, after it is added and its shrink is set)
+## put the finish on a SubViewportContainer (call once, after it is added and its shrink is set):
+## normally the soft grade of the open-air look; with Settings.pixel_art the optional pixel finish
 static func apply(svc: SubViewportContainer) -> void:
-	RenderingServer.global_shader_parameter_set("toon", 1.0 if Settings.pixel_art else 0.0)
 	RenderingServer.global_shader_parameter_set("focus", Vector4.ZERO)   # the map sets it again
-	if not Settings.pixel_art:
-		svc.material = null
-		return
+	RenderingServer.global_shader_parameter_set("presence_rect", Vector4.ZERO)   # the battle sets it again
+	RenderingServer.global_shader_parameter_set("sight", Vector4.ZERO)
 	var m := ShaderMaterial.new()
+	if not Settings.pixel_art:
+		if Settings.quality == 0:
+			svc.material = null
+			return
+		m.shader = preload("res://shaders/grade.gdshader")
+		svc.material = m
+		svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		return
 	m.shader = preload("res://shaders/pixel_post.gdshader")
 	# flat painted colour: no weave and no fixed palette (both still available: `strength`, `dither`)
 	m.set_shader_parameter("strength", 0.0)
@@ -127,6 +128,10 @@ static func apply(svc: SubViewportContainer) -> void:
 	svc.offset_left = -mg; svc.offset_top = -mg
 	svc.offset_right = mg; svc.offset_bottom = mg
 	svc.set_meta("px_base", Vector2(-mg, -mg))
+
+## the size of the 3D picture: full resolution, or big pixels with the optional pixel finish
+static func shrink(extra := 0) -> int:
+	return clampi(Settings.pixel_scale + extra, 1, 6) if Settings.pixel_art else 1
 
 ## after the camera has been placed (look_at done): move it by whole pixels of the small image and
 ## slide the picture by the leftover, so still things stay on the same pixels while the view pans.
