@@ -22,6 +22,9 @@ func _ready() -> void:
 	root3.add_child(g)
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/soldier.gdshader")
+	if "--only=troops" in OS.get_cmdline_user_args():
+		_troops(mat)
+		return
 	var kinds := BattleView.MESHES
 	for k in kinds.size():
 		var m := MultiMesh.new()
@@ -70,8 +73,64 @@ func _ready() -> void:
 	cam.position = Vector3(0, 3.2, 9.5)
 	cam.look_at(Vector3(0, 1.1, 0))
 
+## the soldiers of the far cultures, one row each, in a 3/4 view (--only=troops)
+var rows_at: Array = []
+func _troops(mat: ShaderMaterial) -> void:
+	var cults := ["boreali", "steppa", "monti", "deserto", "savana", "foresta", "isole"]
+	var k := 0
+	for ci in cults.size():
+		var kinds: Array = []
+		for t in DB.CULTURES[cults[ci]]:
+			kinds.append(String(DB.unit(t)["mesh"]))
+		kinds.append_array(GLORIES[cults[ci]])
+		rows_at.append(kinds.size())
+		for i in kinds.size():
+			var m := MultiMesh.new()
+			m.transform_format = MultiMesh.TRANSFORM_3D
+			m.use_custom_data = true
+			m.use_colors = true
+			m.mesh = MeshKit.soldier(kinds[i])
+			m.instance_count = 1
+			m.set_instance_transform(0, Transform3D(Basis(Vector3.UP, PI * 0.82), Vector3(i * 3.6, 0, ci * 24.0)))
+			m.set_instance_color(0, Color.WHITE)
+			m.set_instance_custom_data(0, Color(0.13 * (k + 1), 0, 0, 0.0))
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = m
+			mi.material_override = mat
+			root3.add_child(mi)
+			k += 1
+	cam = Camera3D.new()
+	cam.fov = 40
+	root3.add_child(cam)
+	cam.position = Vector3(0, 3.2, 9.5)
+	cam.look_at(Vector3(0, 1.1, 0))
+	troop_mode = true
+
+const GLORIES := {"boreali": ["jarlguard", "bearskins", "greywolves"], "steppa": ["hordeguard", "khaneagles"], "monti": ["ironsquare"],
+	"deserto": ["sapphirelances", "sultanbows"], "savana": ["livingtowers", "hidewall"], "foresta": ["templeguard", "poisonmasters"],
+	"isole": ["admiralguard", "pearldivers", "hoplites"]}
+
+var troop_mode := false
+var troop_shot := 0
 func _process(_d: float) -> void:
 	frame += 1
+	if troop_mode:
+		if frame % 12 == 0:
+			var ci := troop_shot / 2
+			if ci >= rows_at.size():
+				get_tree().quit()
+				return
+			var half := troop_shot % 2
+			var n: int = rows_at[ci]
+			var x0 := (0.0 if half == 0 else 4.0) * 3.6
+			cam.position = Vector3(x0 + 9.0, 3.4, ci * 24.0 + 13.0)
+			cam.look_at(Vector3(x0 + 9.0, 1.5, ci * 24.0))
+			if troop_shot > 0 or frame > 12:
+				pass
+			troop_shot += 1
+		if frame % 12 == 6 and troop_shot > 0:
+			get_viewport().get_texture().get_image().save_png(out + "/troops_%d_%d.png" % [(troop_shot - 1) / 2, (troop_shot - 1) % 2])
+		return
 	if frame == 20:
 		get_viewport().get_texture().get_image().save_png(out + "/units.png")
 		cam.position = Vector3(0, 9, 8)

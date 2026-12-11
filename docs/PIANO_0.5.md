@@ -4,10 +4,12 @@ Richiesta dell'11 dicembre 2026. Questo file serve a ripartire senza rifare lo s
 
 ## Stato
 - [x] Caricamento (schermata iniziale e di passaggio): vedi `scripts/ui/loading.gd`
-- [ ] Albero unico dei talenti
-- [ ] Mondo grande: continenti, climi, mare
-- [ ] Flora e fauna per bioma
-- [ ] Truppe per cultura
+- [x] Albero unico dei talenti (sei rami, `scripts/sim/capitano.gd`; via attributi e abilità)
+- [x] Mondo grande: continenti, climi, mare (`mappa.gd`, `mare.gd`, `relief.gd`, `atlas.gd`)
+- [x] Flora e fauna per bioma (`flora.gd`, `fauna.gd`, `beasts.gd`)
+- [x] Truppe per cultura: sette culture da 7 truppe più 15 truppe di gloria dei regni (64 nuovi tipi, circa 100 in tutto); modelli in `troop_specs.gd` e `troop_models.gd`
+- Fatto in una sola richiesta di unione invece di una per tappa. `Campaign.VERSION` è 5: le vecchie partite non continuano.
+- Da guardare sul telefono: prestazioni della mappa grande e dei branchi, leggibilità dell'albero a undici pagine.
 
 ## 1. Mondo: il compromesso scelto
 Una sfera vera non conviene (percorsi, camera, riquadri e salvataggi andrebbero riscritti). Si fa un pianeta «a cilindro»:

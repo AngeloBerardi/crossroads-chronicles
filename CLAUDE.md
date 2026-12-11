@@ -14,6 +14,8 @@ Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla �
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --ui=/tmp/ui [--only=menu,town,albero,clan,talenti,…] [--lang=en]` | solo i menu, in pochi secondi (`scripts/tools/look_ui.gd`); con `--resolution 1600x720` il formato largo dei telefoni |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --portraits=/tmp/p` | foglio di tutti i ritratti 3D (`scripts/tools/look_portraits.gd`) |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --units=/tmp/units` | primi piani di soldati, cavalli e alberi (`scripts/tools/look_units.gd`) |
+| `xvfb-run godot --path . --rendering-driver opengl3 -- --world=/tmp/w [--only=near,high,lands,sea,atlas,porto] [--seed=11]` | la mappa vicina e lontana, le altre terre, la nave in mare, l'atlante e il globo, il porto (`scripts/tools/look_world.gd`); ogni scatto col rendering software vuole circa due minuti: in sottofondo |
+| `... -- --portraits=/tmp/p --only=troops`, `--units=/tmp/u --only=troops` | solo le truppe delle culture: tre fogli di ritratti, primi piani per cultura |
 | `... -- --hud=DIR`, `--siege=DIR`, `--duel=DIR`, `--lessons=DIR` | scatti dei comandi di battaglia, degli assedi, del duello, delle lezioni (`scripts/tools/look_*.gd`) |
 | `... -- --lang=de` (con qualunque strumento) | lo stesso nella lingua scelta |
 | `godot --headless --path . -- --smoke --audit=/tmp/audit.txt` | scritte a schermo che non passano da `L.t()`, e in `audit.txt.keys` le chiavi senza traduzione (`scripts/tools/pseudo_audit.gd`) |
@@ -27,10 +29,12 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Comandi di battaglia sul telefono (tasti, barra degli ordini, capitano) | `scripts/battle/touch_key.gd`, `command_bar.gd`, `captain_pad.gd` |
 | Assedi: regole di campo e campagna; resa e pagina d'assedio | `scripts/sim/assedi.gd` (`Assedi`), mura e macchine in `battle_sim.gd`; `scripts/battle/siege_view.gd`, `scripts/world/siege_page.gd` |
 | Duello (regole, resa, comandi) | `scripts/sim/duel_sim.gd` (`DuelSim`), `scripts/battle/duel_screen.gd`, `fighter_rig.gd`, `duel_rose.gd` |
-| Forma del mondo (terre unite, regni, strade) | `scripts/sim/mappa.gd` (`Mappa`) |
+| Forma del mondo: pianeta a cilindro (est e ovest si ricongiungono, i poli sono ghiacci), continenti e grandi isole, climi (`Mappa.biome`), regni, strade; tutto dal seme, mai salvato | `scripts/sim/mappa.gd` (`Mappa`) |
+| Mare: porti, passaggio a pagamento e nave propria, rotte (anche dietro il mondo), tempeste, pirati, viveri di bordo, carte e terre viste (`c.voyage`, `c.ship`, `c.seen`) | `scripts/sim/mare.gd` (`Mare`, statico) |
 | Eserciti del mondo, fortuna del capitano, ambizioni | `scripts/sim/schiere.gd`, `sorte.gd`, `ambizioni.gd` |
 | Il capitano creato dal giocatore | `scripts/core/aspetto.gd` (`Aspetto`), `scripts/battle/hero_figure.gd`, `scripts/ui/look_editor.gd`, `coat.gd` |
-| Alberi (quercia, castagno, abete, cipresso, pino domestico, ulivo, betulla, pioppo, salice, da frutto), vigne, grano, canne, fiori, erba, sassi | `scripts/battle/flora.gd` (`Flora`) + `shaders/foliage.gdshader` (vento, tinta per istanza, ombra nella chioma) |
+| Alberi (quercia, castagno, abete, cipresso, pino domestico, ulivo, betulla, pioppo, salice, da frutto), vigne, grano, canne, fiori, erba, sassi | `scripts/battle/flora.gd` (`Flora`; per i climi anche larice, palma, cactus, acacia, baobab, bambù, giungla, sterpaglia, latifoglia) + `shaders/foliage.gdshader` (vento, tinta per istanza, ombra nella chioma) |
+| Animali selvatici dei climi (cervi, cinghiali, lupi, capre, alci, orsi, renne, foche, cavalli selvatici, bisonti, cammelli, avvoltoi, gazzelle, elefanti, leoni, pappagalli, scimmie, tigri): forme, mandrie per clima, andatura | `scripts/battle/fauna.gd` (`Fauna`) + `shaders/fauna.gdshader`, `fauna_ink.gdshader`, `fauna_move.gdshaderinc`; il corpo a quattro zampe è in `scripts/battle/beasts.gd` (`Beasts`, senza impostazioni: lo usano anche i modelli delle truppe) |
 | Persone e animali a forme arrotondate (volti, capelli e barbe variabili, elmi torniti, cavalli, contadini, pecore, mucche) | `scripts/battle/figures.gd` (`Figures`); colori per uomo in `shaders/soldier.gdshader` |
 | Mesh morbide (superfici lofted, snodi per l'animazione) e cavallo modellato | `scripts/battle/sculpt.gd` (`Sculpt`), `model_pack.gd`; il cavallo si rifà con `tools/make_horse.py` (modulo `bpy`) e `tools/pack_models.gd` → `assets/models/horse.res`; andature in `shaders/soldier_anim.gdshaderinc` |
 | Mappa da vicino: colonne in marcia, soste e accampamenti; erba, cespugli e sassi; strade | `scripts/world/columns.gd` (`WorldColumns`), `world_grass.gd` (`WorldGrass`), `shaders/road.gdshader`. Un'unità di mappa è circa 3 m, gli uomini sono disegnati a 0,31 |
@@ -45,6 +49,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
 | Eroe (attributi, abilità, tratti, ruoli) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
 | Talenti del capitano (quattro rami, un punto a livello; `Eroe.fx` li somma) | `scripts/sim/capitano.gd` (`Capitano`, statico) |
+| Truppe delle sette culture (nord, steppa, monti, deserto, savana, foresta, isole; 7 unità ciascuna, più 15 truppe di gloria dei regni): numeri, reclutatori, descrizioni | `scripts/core/data.gd` (`DB.UNITS`, `DB.CULTURES`, `DB.RECRUITS`, `DB.UNIQUE`, `DB.UNIT_ABOUT`), alberi in `Truppe.TREE` |
+| Modelli 3D delle truppe nuove: elmi, armi, scudi, cavalcature (cavallo, cammello, elefante con torre, bufalo) | `scripts/battle/troop_specs.gd` (`TroopSpecs.SPECS`, dati) e `troop_models.gd` (`TroopModels`, disegno); `Figures.soldier` li usa per gli id sconosciuti. Colori: evitare i rapporti della pelle (g/r 0,74-0,84 e b/r 0,55-0,66) in `soldier_colors.gdshaderinc` |
 | Uomini della compagnia: pile per tipo, tetto di uomini, albero a cinque gradi, promozioni | `scripts/sim/truppe.gd` (`Truppe`, statico); in battaglia i blocchi per tipo li fa `BattleSim.setup` |
 | Armi, armature, cavalli, armaiolo, bottino, fucina | `scripts/sim/armeria.gd` (`Armeria`, statico) |
 | Influenza, leggi, decisioni del consiglio, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |
@@ -52,7 +58,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Insediamenti: notabili e reclute, favori, prosperità, edifici, villaggi, mercato a scorte, botteghe | `scripts/sim/borghi.gd` (`Borghi`, statico) |
 | Strade, ponti, porti, velocità di marcia | `scripts/sim/strade.gd` (`Strade`, statico) |
 | Commercio: specialità, dazi, libro dei prezzi, gilda e commesse, banco, navi, fondaci, luoghi di lavoro, contrabbando; eventi del mondo | `scripts/sim/commercio.gd` (`Commercio`), `scripts/sim/eventi.gd` (`Eventi`) |
-| Mappa grande: rilievo e riquadri caricati a pezzi (WorkerThreadPool), atlante | `scripts/world/relief.gd`, `world_tiles.gd`, `atlas.gd`; pagine di commercio `trade_ui.gd`, libro `libro_mercante.gd` |
+| Mappa grande: rilievo e riquadri caricati a pezzi (WorkerThreadPool), atlante (carta e globo che ruota), colori dei regni sulla terra | `scripts/world/relief.gd`, `world_tiles.gd`, `atlas.gd`, `shaders/wash.gdshader`, `shaders/globe.gdshader`; pagine di commercio `trade_ui.gd`, libro `libro_mercante.gd` |
 | Campagna (vista) | `scripts/world/world_screen.gd` (mappa, barra, menu delle città) e `scripts/world/libro.gd` (i libri del capitano) |
 | Pagine del libro: albero delle truppe, talenti a costellazione, clan | `scripts/world/troop_tree.gd` (`TroopTree`), `talent_sky.gd` (`TalentSky`), `clan_page.gd` (`ClanPage`); barra in alto `scripts/ui/top_bar.gd` |
 | Vista 3D di un luogo dietro i menu (città, rocca, villaggio, abbazia, locanda, rovine, covo, miniera; menu principale e preparativi) | `scripts/world/vista.gd` (`Vista`; mentre è aperta la mappa non tocca la luce, `Vista.holding`) |

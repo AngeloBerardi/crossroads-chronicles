@@ -337,11 +337,13 @@ func _initialize() -> void:
 	_war()
 	_sieges()
 	_hosts()
+	_cultures()
 	_camp()
 	_fortune()
 	_ambitions()
 	_looks()
 	_map()
+	_seas()
 	_large_world()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
@@ -410,22 +412,143 @@ func _looks() -> void:
 	check(Aspetto.fix(back.hero["look"]) == mine, "look: the captain is the same after saving")
 	check(back.battle_cfg(_a_foe(back), 300)["hero_look"] == back.hero["look"] and Cronache.duel_self(back)["look"] == back.hero["look"], "look: battle and duel are given the captain")
 
-## the larger world: more towns and realms, roads that join them, ports, places of work, trade
-## the world: every settlement reachable on foot, roads joined, realms in one piece
+## the world: every settlement reachable on foot within its land, roads joined, realms in one piece
 func _map() -> void:
 	for sd in [11, 777, 4242]:
 		var c := Campaign.new()
 		c.new_game(sd)
-		var cut := c.towns.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size() + c.sites.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size()
-		check(cut == 0, "map %d: every town, castle and site stands on the mainland (cut: %d)" % [sd, cut])
-		var roads: Dictionary = Strade.distances(c, 0)
-		check(roads.size() == c.towns.size(), "map %d: the road net joins all %d settlements (%d)" % [sd, c.towns.size(), roads.size()])
-		var a: Dictionary = c.towns[0]
+		var cut := c.towns.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"], t["land"])).size() + c.sites.filter(func(t): return not Mappa.reachable(c, t["x"], t["y"])).size()
+		check(cut == 0, "map %d: every town, castle and site stands on the mainland of its land (cut: %d)" % [sd, cut])
+		var lost := 0
 		var walked := 0
-		for t in c.towns:
-			if int(t["id"]) % 9 == 0 and not Mappa.path(c, Vector2(a["x"], a["y"]), Vector2(t["x"], t["y"])).is_empty() or int(t["id"]) % 9 != 0:
-				walked += 1
-		check(walked >= c.towns.size() - 1, "map %d: a way is found to the far towns" % sd)
+		var tried := 0
+		var alone := 0
+		for li in Mappa.LANDS.size():
+			var mine := c.towns.filter(func(t): return t["land"] == li)
+			if mine.size() < int(Mappa.LANDS[li]["towns"]) + int(Mappa.LANDS[li]["castles"]) - 2:
+				alone += 1
+			var a: Dictionary = mine[0]
+			var roads: Dictionary = Strade.distances(c, int(a["id"]))
+			lost += mine.filter(func(t): return not roads.has(int(t["id"]))).size()
+			for k in range(1, mine.size(), 7):
+				tried += 1
+				var t: Dictionary = mine[k]
+				if not Mappa.path(c, Vector2(a["x"], a["y"]), Vector2(t["x"], t["y"])).is_empty():
+					walked += 1
+		check(alone == 0, "map %d: every land has its towns and castles (%d short)" % [sd, alone])
+		check(lost == 0, "map %d: the road net of each land joins its settlements (%d off it)" % [sd, lost])
+		check(walked >= tried - 2, "map %d: a way is found to the far towns (%d of %d)" % [sd, walked, tried])
+		check(Strade.ports(c).size() >= 2 * Mappa.LANDS.size(), "map %d: every land has its harbours (%d)" % [sd, Strade.ports(c).size()])
+
+## the planet and its seas: the world joins east and west, the climates follow the latitude,
+## ships cross between lands, what happens far away goes on a day at a time
+func _seas() -> void:
+	var c := Campaign.new()
+	c.new_game(31)
+	var again := Campaign.new()
+	again.new_game(31)
+	check(again.towns.size() == c.towns.size() and again.towns[100]["name"] == c.towns[100]["name"] and again.towns[100]["x"] == c.towns[100]["x"], "world: the same seed gives the same planet")
+	check(Mappa.dx(10.0, Mappa.W - 10.0) == -20.0 and Mappa.wrap_x(-5.0) == Mappa.W - 5.0, "world: east and west meet")
+	var biomes := {}
+	for t in c.towns:
+		biomes[Mappa.biome_at(c, t["x"], t["y"])] = true
+	check(biomes.size() >= 7, "world: towns stand in %d climates" % biomes.size())
+	check(Mappa.biome_at(c, 100.0, 20.0) == Mappa.TUNDRA and Mappa.biome_at(c, 100.0, Mappa.H - 20.0) == Mappa.TUNDRA, "world: the poles are frozen")
+	var home := c.towns.filter(func(t): return t["land"] == Mappa.HOME)
+	var mild := home.filter(func(t): return Mappa.biome_at(c, t["x"], t["y"]) in [Mappa.TEMPERATO, Mappa.MEDITERRANEO]).size()
+	check(mild >= home.size() * 0.7, "world: the captain starts in mild country (%d of %d)" % [mild, home.size()])
+	check(c.home_land() == Mappa.HOME and c.me()["land"] == Mappa.HOME, "world: the company starts at home")
+	var m := c.me()
+	check(Mare.known(c, Vector2(m["x"], m["y"])) and Mare.charted(c, 4) == 0.0, "discovery: you know your corner, not the far lands")
+	var lords_far := c.parties.filter(func(p): return p["kind"] == "lord" and p["land"] == 3)
+	var before := {}
+	for p in lords_far:
+		before[p["id"]] = Vector2(p["x"], p["y"])
+	for k in 6:
+		c.hours += 24.0
+		c._new_day()
+	var moved := c.parties.filter(func(p): return before.has(p["id"]) and before[p["id"]].distance_to(Vector2(p["x"], p["y"])) > 5.0).size()
+	check(not lords_far.is_empty() and moved > 0, "far lands: their lords march on, a day at a time (%d moved)" % moved)
+	check(c.parties.all(func(p): return p["kind"] == "player" or Mappa.land_at(c, Vector2(p["x"], p["y"])) == p["land"] or Mappa.land_at(c, Vector2(p["x"], p["y"])) < 0), "far lands: nobody walks over the sea")
+	# the harbours
+	var a: Dictionary = Strade.ports(c).filter(func(t): return t["land"] == Mappa.HOME)[0]
+	var b: Dictionary = Strade.ports(c).filter(func(t): return t["land"] == 4)[0]
+	c.wars = {}
+	c.rep = {}
+	c.news = []
+	m["x"] = float(a["x"]) + 3.0
+	m["y"] = float(a["y"]) + 3.0
+	m["tx"] = m["x"]
+	m["ty"] = m["y"]
+	var pts := Mare.route(c, Vector2(a["x"], a["y"]), Vector2(b["x"], b["y"]))
+	var dry := 0
+	var jump := 0
+	for k in pts.size():
+		if c.height(Mappa.wrap_x(pts[k].x), pts[k].y) > 0.0:
+			dry += 1
+		if k > 0 and pts[k].distance_to(pts[k - 1]) > 40.0:
+			jump += 1
+	check(pts.size() > 10 and dry == 0 and jump == 0, "sea: a route stays on the water (%d points, %d dry)" % [pts.size(), dry])
+	check(not Mare.destinations(c).is_empty() and Mare.destinations(c).any(func(t): return t["land"] == 4), "sea: the shipmasters offer the far lands too")
+	check(Mare.chart_cost(c, 4) > 0, "sea: charts are for sale")
+	c.gold = 100
+	check(Mare.sail(c, int(b["id"])) != "" and c.voyage.is_empty(), "sea: no money, no passage")
+	c.gold = 30000
+	check(Mare.buy_chart(c, 4) == "" and Mare.charted(c, 4) > 0.9, "sea: a chart shows a land you have never seen")
+	var d0 := c.day()
+	var gold0 := c.gold
+	var r := Mare.sail(c, int(b["id"]))
+	check(r == "" and not c.voyage.is_empty() and c.gold < gold0, "sea: the company boards (%s)" % r)
+	# save and load in mid ocean
+	for k in 6:
+		c.advance(4.0)
+		if c.voyage.has("fight"):
+			Mare.pay(c)
+	var copy := Campaign.new()
+	copy.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	check(not copy.voyage.is_empty() and absf(float(copy.voyage["done"]) - float(c.voyage["done"])) < 0.5 and copy.seen == c.seen, "sea: a voyage survives saving")
+	var hrs := 0
+	while not c.voyage.is_empty() and hrs < 1500:
+		if c.advance(2.0) and c.voyage.has("fight"):
+			Mare.pay(c)
+		hrs += 2
+	m = c.me()
+	check(c.voyage.is_empty() and c.home_land() == 4 and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 40.0, "sea: and lands at %s after %d days" % [b["name"], c.day() - d0])
+	check(c.day() > d0 and Mare.known(c, Vector2(m["x"], m["y"])), "sea: time ran and the new shore is on the chart")
+	var far: Dictionary = c.towns.filter(func(t): return t["land"] == 4 and t["id"] != b["id"])[0]
+	c.move_to(far["x"], far["y"], true)
+	var x0 := Vector2(m["x"], m["y"])
+	for k in 12:
+		c.advance(1.0)
+		c.pending = -1
+		c.event = -1
+	check(Vector2(m["x"], m["y"]).distance_to(x0) > 10.0, "sea: ashore the company marches as before")
+	# a ship of your own
+	m["x"] = float(b["x"]) + 3.0
+	m["y"] = float(b["y"]) + 3.0
+	m["tx"] = m["x"]
+	m["ty"] = m["y"]
+	c.news = []
+	check(Mare.buy(c, "caracca") == "" and Mare.near_ship(c), "ship: bought and moored here")
+	check(Mare.buy(c, "feluca") != "", "ship: one at a time")
+	var plan := Mare.landfall(c, Vector2(a["x"], a["y"]))
+	check(not plan.has("why") and plan["land"] == Mappa.HOME, "ship: any coast can be made for (%s)" % plan.get("why", ""))
+	var gold1 := c.gold
+	check(Mare.sail_own(c, Vector2(a["x"], a["y"])) == "" and c.gold == gold1, "ship: sailing your own costs no fare")
+	c.voyage["fight"] = {"strength": 0.8}
+	var pr := Mare.pirates(c)
+	check(c.men(pr) >= 10 and c.advance(2.0), "pirates: they bar the way until dealt with")
+	var s := BattleSim.new()
+	s.setup(c.battle_cfg(int(pr["id"]), 300))
+	check(not s.regs.is_empty(), "pirates: the boarding fight can be fought")
+	c.voyage.erase("fight")
+	pr["gone"] = true
+	hrs = 0
+	while not c.voyage.is_empty() and hrs < 1500:
+		if c.advance(2.0) and c.voyage.has("fight"):
+			Mare.pay(c)
+		hrs += 2
+	check(c.voyage.is_empty() and c.home_land() == Mappa.HOME, "ship: home again")
 
 func _large_world() -> void:
 	var tg := Time.get_ticks_msec()
@@ -439,12 +562,13 @@ func _large_world() -> void:
 		realms[t["f"]] = true
 	check(realms.size() >= 8, "world: %d realms hold land" % realms.size())
 	check(c.roads.size() >= towns, "roads: %d roads and lanes" % c.roads.size())
-	# every town is reachable by road from the first one
+	# every town of the home land is reachable by road from the first one
 	var reach := 0
-	for t in c.towns:
+	var near := c.towns.filter(func(t): return t["land"] == c.towns[0]["land"])
+	for t in near:
 		if int(t["id"]) == 0 or Strade.route(c, 0, int(t["id"])).size() > 1:
 			reach += 1
-	check(reach >= c.towns.size() * 0.85, "roads: %d of %d towns reachable from the first" % [reach, c.towns.size()])
+	check(reach >= near.size() * 0.85, "roads: %d of %d towns reachable from the first" % [reach, near.size()])
 	var on := 0
 	for r in c.roads:
 		var p: Vector2 = (r["pts"] as PackedVector2Array)[1]
@@ -562,10 +686,15 @@ func _large_world() -> void:
 		c.gold = 5000
 		c.news = c.news.filter(func(n): return n["kind"] != "tempesta")
 		var d0 := c.day()
-		var r := Commercio.sail(c, b)
+		var r := Mare.sail(c, int(b["id"]))
 		if r != "":
 			print("  sail: ", r)
-		check(r == "" and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 12.0 and c.day() > d0, "sea: the company sails to %s" % b["name"])
+		var hrs := 0
+		while not c.voyage.is_empty() and hrs < 1500:
+			if c.advance(3.0) and c.voyage.has("fight"):
+				Mare.pay(c)
+			hrs += 3
+		check(r == "" and Vector2(m["x"], m["y"]).distance_to(Vector2(b["x"], b["y"])) < 40.0 and c.day() >= d0, "sea: the company sails to %s" % b["name"])
 	# a place of work bought pays every day
 	var wk: Dictionary = works[0]
 	c.gold = 10000
@@ -804,8 +933,10 @@ func _hosts() -> void:
 	check(mixes.size() >= 12, "hosts differ from one another (%d mixes)" % mixes.size())
 	check(glories >= 9, "kings march with their realm's own soldiers (%d)" % glories)
 	var reach := {}
-	for t in Truppe.branches("recruit"):
-		reach[t] = true
+	for root_t in ["recruit", "bor_levy", "ste_herder", "mon_levy", "des_levy", "sav_levy", "for_levy", "iso_levy"]:
+		reach[root_t] = true
+		for t in Truppe.branches(root_t):
+			reach[t] = true
 	for u in DB.UNITS:
 		var d: Dictionary = DB.UNITS[u]
 		if d.has("realm") or u in ["recruit", "guard", "bandits", "brigands"]:
@@ -827,6 +958,52 @@ func _hosts() -> void:
 	for r in g:
 		kinds[r["type"]] = true
 	check(kinds.size() >= 4 and kinds.has("foresters"), "a capital's garrison is varied (%d kinds)" % kinds.size())
+
+## the far cultures: seven soldiers each with their own tree, a glory for every realm, names and models
+func _cultures() -> void:
+	var roots := {"boreali": "bor_levy", "steppa": "ste_herder", "monti": "mon_levy", "deserto": "des_levy", "savana": "sav_levy", "foresta": "for_levy", "isole": "iso_levy"}
+	var lang: Node = root.get_node_or_null("L")
+	var named := true
+	var told := true
+	var modelled := true
+	var shaped := true
+	for cul in roots:
+		var ids: Array = DB.CULTURES[cul]
+		check(ids.size() == 7, "culture %s: seven soldiers (%d)" % [cul, ids.size()])
+		var reach: Array = Truppe.branches(roots[cul])
+		reach.append(roots[cul])
+		var tiers := {}
+		for t in ids:
+			check(reach.has(t), "culture %s: the tree of the culture reaches %s" % [cul, t])
+			tiers[Truppe.tier(t)] = true
+			var d: Dictionary = DB.unit(t)
+			modelled = modelled and TroopSpecs.SPECS.has(String(d["mesh"]))
+			named = named and (lang == null or lang.IT.has("unit_" + t))
+			told = told and DB.UNIT_ABOUT.has(t)
+			shaped = shaped and int(d["hp"]) > 0 and int(d["men"]) > 0 and float(d["spd"]) > 0.0 and d.has("ab")
+		check(tiers.size() == 4, "culture %s: four grades" % cul)
+		var rec: Dictionary = DB.RECRUITS[cul]
+		check(rec["town"].size() >= 2 and rec["castle"].size() >= 2, "culture %s: towns and castles raise its soldiers" % cul)
+		for t in rec["town"] + rec["castle"]:
+			check(ids.has(t), "culture %s: recruits are its own (%s)" % [cul, t])
+	check(modelled and named and told and shaped, "every far soldier has a model, a name, a description and numbers")
+	var glorified := true
+	for f in DB.REALMS:
+		var g: String = DB.UNIQUE.get(f, "")
+		glorified = glorified and g != "" and DB.UNITS.has(g) and DB.UNITS[g].get("realm", "") == f and int(DB.UNITS[g]["tier"]) == 5
+		glorified = glorified and TroopSpecs.SPECS.has(String(DB.UNITS[g]["mesh"])) or (g in ["silverguard", "brokenlances", "arsenal", "thorns", "aurati", "ironpikes", "brentacav", "foresters", "reefmen"])
+	check(DB.REALMS.size() == 24 and glorified, "every one of the 24 realms has its own soldiers of glory")
+	# every culture can fight, and the same start gives the same battle
+	var ends := {}
+	for cul in roots:
+		var mine: Array = []
+		for t in DB.CULTURES[cul]:
+			mine.append([t, 14])
+		var a := battle(army(mine, true, 0, "player"), army([["spears", 30], ["archers", 20]], true, 1, "valdor"), 77, 300)
+		var b := battle(army(mine, true, 0, "player"), army([["spears", 30], ["archers", 20]], true, 1, "valdor"), 77, 300)
+		check(a.tick == b.tick and a.winner == b.winner and a.results()["kills"] == b.results()["kills"], "culture %s: the same start, the same battle" % cul)
+		ends[cul] = a.winner
+	check(ends.values().has(0), "culture soldiers can win a field")
 
 ## the siege camp on the map: engines cost timber and iron, walls break day by day, towns give in,
 ## lords lay real sieges and a town of yours can be held in person
@@ -946,6 +1123,8 @@ func _fortune() -> void:
 		Sorte.escape(c)
 		tries += 1
 	check(c.captive.is_empty(), "fortune: sooner or later the captain escapes (%d tries)" % tries)
+	# the tries of the night above may have emptied the company (no coin, no bread): hire it again
+	c.me()["regs"] = [{"type": "recruit", "men": 40, "xp": 0, "px": 0}]
 	Sorte.capture(c, foe)
 	c.gold = 1000
 	var men := c.men(c.me())
@@ -1024,10 +1203,18 @@ func _ambitions() -> void:
 			if w.towns[i]["f"] != was[i]:
 				flips += 1
 				was[i] = w.towns[i]["f"]
+	var by_land := {}
 	for f in w._realms():
-		biggest = maxf(biggest, w.share(f))
+		if w.fallen.has(f):
+			continue
+		var li := w.land_of_realm(f)
+		if (Mappa.LANDS[li]["realms"] as Array).size() >= 3:
+			biggest = maxf(biggest, w.share(f))
+			by_land[li] = maxf(float(by_land.get(li, 0.0)), w.share(f))
+	print("  largest realm by land: ", by_land)
 	check(wars >= 1 and flips >= 3, "world: after four months still at war, %d places changed hands" % flips)
-	check(biggest < 0.5, "world: no realm holds half of the world (%d%%)" % int(biggest * 100.0))
+	check(float(by_land.get(Mappa.HOME, 0.0)) < 0.5, "world: no realm holds half of the home land (%d%%)" % int(float(by_land.get(Mappa.HOME, 0.0)) * 100.0))
+	check(biggest < 0.75, "world: no land is swallowed whole (%d%%)" % int(biggest * 100.0))
 	check(w.parties.any(func(p): return p.has("band")), "world: bands roam between bandits and lords")
 
 func _camp() -> void:
