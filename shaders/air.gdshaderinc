@@ -8,6 +8,7 @@
 // in vertex(), and in fragment() writes ALBEDO, then AIR_FRAGMENT.
 // Optional defines before the include: AIR_EDGE (where the shade starts), AIR_SOFT (width of the
 // border), AIR_RIM (strength of the rim), AIR_TRANS (light through leaves).
+global uniform vec4 curve;       // xy: the point the horizon falls away from; z: how fast (0: flat)
 global uniform vec3 sun_col;
 global uniform vec3 shade_col;
 global uniform vec3 rim_col;
@@ -47,7 +48,8 @@ vec4 air_fog(vec3 wpos, vec3 cam) {
 	return vec4(mix(fog_col, glow_col, s), clamp(a, 0.0, 1.0));
 }
 
-#define AIR_VERTEX(wp) air_pos = (wp)
+// the world is round: far from the point looked at, everything sinks below the horizon
+#define AIR_VERTEX(wp) air_pos = (wp); if (curve.z > 0.0) { vec2 air_c = air_pos.xz - curve.xy; VERTEX.y -= dot(air_c, air_c) * curve.z / max(MODEL_MATRIX[1][1], 0.01); }
 #define AIR_FRAGMENT air_cld = air_cloud(air_pos.xz, TIME); FOG = air_fog(air_pos, CAMERA_POSITION_WORLD); ROUGHNESS = 1.0
 
 void light() {

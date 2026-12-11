@@ -214,22 +214,30 @@ static func _sites(c: Campaign) -> void:
 				c.sites.append({"id": id, "kind": "villaggio", "name": "%s di %s" % [vn[id % vn.size()], t["name"]] if k > 0 else vn[id % vn.size()], "x": x, "y": y, "used": -99, "comp": "", "town": int(t["id"])})
 				id += 1
 				break
-	var plan := {"monastero": 12, "locanda": 16, "rovina": 14}
-	for kind in plan:
-		var names: Array = SITE_NAMES[kind]
-		for k in plan[kind]:
-			for tries in 80:
-				var x := c.rng.randf_range(20, Campaign.SIZE - 20)
-				var y := c.rng.randf_range(20, Campaign.SIZE - 20)
-				if not Mappa.reachable(c, x, y) or _crowded(c, x, y, 24.0):
-					continue
-				var site := {"id": id, "kind": kind, "name": names[k % names.size()] + ("" if k < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][k % 4]), "x": x, "y": y, "used": -99, "comp": ""}
-				if kind == "locanda":
-					site["comp"] = _free_companion(c, used)
-					used[site["comp"]] = true
-				c.sites.append(site)
-				id += 1
-				break
+	# abbeys, inns and ruins on every land, the more towns the more of them
+	var sh := Mappa.shapes(c.seed)
+	var plan := {"monastero": 0.28, "locanda": 0.36, "rovina": 0.34}
+	var seen := {}
+	for li in Mappa.LANDS.size():
+		var at: Vector2 = sh[li]["at"]
+		var reach: Vector2 = sh[li]["r"] * 1.4
+		for kind in plan:
+			var names: Array = SITE_NAMES[kind]
+			for k in maxi(1, int(round(float(Mappa.LANDS[li]["towns"]) * float(plan[kind])))):
+				for tries in 80:
+					var x := clampf(c.rng.randf_range(at.x - reach.x, at.x + reach.x), 20.0, Mappa.W - 20.0)
+					var y := clampf(c.rng.randf_range(at.y - reach.y, at.y + reach.y), 20.0, Mappa.H - 20.0)
+					if not Mappa.reachable(c, x, y, li) or _crowded(c, x, y, 24.0):
+						continue
+					var n := int(seen.get(kind, 0))
+					seen[kind] = n + 1
+					var site := {"id": id, "kind": kind, "name": names[n % names.size()] + ("" if n < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][int(n / names.size() - 1) % 4]), "x": x, "y": y, "used": -99, "comp": ""}
+					if kind == "locanda":
+						site["comp"] = _free_companion(c, used)
+						used[site["comp"]] = true
+					c.sites.append(site)
+					id += 1
+					break
 
 static func _crowded(c: Campaign, x: float, y: float, r: float) -> bool:
 	for t in c.towns:
@@ -462,8 +470,20 @@ static func battle_mods(c: Campaign) -> Dictionary:
 	return {"morale": 8.0 if has(c, "morale") else 0.0, "ranged": 1.15 if has(c, "ranged") else 1.0,
 		"charge": 1.3 if has(c, "charge") else 1.0, "cap": captain_mods(c), "xp": 1 if has(c, "drill") else 0}
 
+## the look of the day for a fight: the weather, the season's mood ("snow", "autumn", "green") and the
+## climate of the land under the company (the sun-lands never see snow, the frozen ones keep it long)
 static func weather_cfg(c: Campaign) -> Dictionary:
-	return {"weather": c.weather, "biome": "snow" if season(c) == "Inverno" else ("autumn" if season(c) == "Autunno" else "green")}
+	var m := c.me()
+	var clima := Mappa.biome_at(c, float(m["x"]), float(m["y"]))
+	var sea := season(c)
+	var mood := "snow" if sea == "Inverno" else ("autumn" if sea == "Autunno" else "green")
+	if clima in [Mappa.DESERTO, Mappa.SAVANA, Mappa.GIUNGLA]:
+		mood = "green"
+	elif clima == Mappa.MEDITERRANEO and mood == "snow":
+		mood = "autumn"
+	elif clima == Mappa.TUNDRA and sea in ["Autunno", "Primavera"]:
+		mood = "snow"
+	return {"weather": c.weather, "biome": mood, "clima": clima}
 
 # ---------------------------------------------------------------- sieges and fiefs
 static func garrison_army(c: Campaign, t: Dictionary) -> Array:

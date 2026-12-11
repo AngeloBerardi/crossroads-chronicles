@@ -50,10 +50,20 @@ static func unit(type: String, w: int, h: int, team := TEAM) -> Texture2D:
 	if team == TEAM:
 		team = DB.faction_color("player")
 	var kind: String = "captain" if type == "captain" else String(DB.unit(type)["mesh"])
-	var mounted := kind in ["cav", "knight", "gendarme", "captain", "mxbow", "stradiot", "brenta"]
+	var mounted := kind in ["cav", "knight", "gendarme", "captain", "mxbow", "stradiot", "brenta"] or kind in BattleView.MOUNTED
 	var key := "u|%s|%d|%d|%s" % [type, w, h, team.to_html(false)]
 	var job := {"mesh": "s|" + kind, "kind": kind, "team": team, "id": float(absi(hash(type)) % 97) / 97.0,
 		"yaw": 0.95 if mounted else 0.5, "y": 1.62 if mounted else 1.44, "high": 2.65 if mounted else 1.46, "ink": 0.014 if mounted else 0.01}
+	match String(TroopSpecs.SPECS.get(kind, {}).get("mount", "")):
+		"elephant":
+			job["y"] = 2.1 if not TroopSpecs.SPECS[kind].get("tower", false) else 2.25
+			job["high"] = 4.3 if not TroopSpecs.SPECS[kind].get("tower", false) else 4.7
+		"camel":
+			job["y"] = 1.78
+			job["high"] = 3.3
+		"buffalo":
+			job["y"] = 1.5
+			job["high"] = 2.7
 	return _request(key, w, h, job)
 
 ## the captain as the player made him

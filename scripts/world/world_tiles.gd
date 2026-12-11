@@ -1,15 +1,21 @@
 class_name WorldTiles
 extends Node3D
-## The campaign land drawn in tiles that are built while you play, so the large map opens at once
+## The campaign land drawn in tiles that are built while you play, so a whole planet opens at once
 ## and stays light on a phone:
-## - every tile has a far version (coarse ground) made at the start;
-## - near the camera a tile gets its full ground, woods, vineyards, farms and flocks, built in a
-##   worker thread (WorkerThreadPool) and handed to the scene a little at a time;
-## - towns and other places are built the same way, the nearest first.
+## - tiles of open sea are never made (the water plane is enough);
+## - a tile first gets a far version (coarse ground), then near the point looked at its full
+##   ground, woods, vineyards, farms and flocks; what is left far behind is thrown away;
+## - towns and other places are built the same way, the nearest first;
+## - the world is round: whatever lies past the cut of the map is moved to the near side.
 ## Worker threads only compute arrays; meshes and nodes are made on the main thread.
 
 const TILE := 240.0
 const NEAR_R := 420.0           # full detail within this distance of the camera
+const NEAR_BUILD := 520.0       # tiles are given their detail this close to the point looked at
+const NEAR_FREE := 840.0        # and lose it this far behind
+const FAR_BUILD := 2600.0
+const PLACE_BUILD := 760.0
+const PLACE_FREE := 1350.0
 const NEAR_STEP := 2.5
 const FAR_STEP := 10.0
 const MAX_JOBS := 2
@@ -27,9 +33,10 @@ var relief: Relief
 var land_mat: ShaderMaterial
 var flora_mat: ShaderMaterial
 var vc_mat: ShaderMaterial
+var fauna_mat: ShaderMaterial
 var arch_mat: ShaderMaterial
-var n_tiles := 0
-var tiles: Array = []           # {ix, iy, far, near, state, task, out, centre}
+var looking := Vector2.ZERO     # the point of the land looked at last
+var tiles: Array = []           # {ix, iy, far, near, state, task, out, centre, off, far_state ...}
 var places: Array = []          # {node, build: Callable, state, task, out, near_mi, far_mi}
 var extra: Array = []           # other work: {build: Callable, done: Callable, state, task, out}
 var jobs := 0
@@ -42,9 +49,29 @@ var dens := 1.0
 var decks: Array = []           # bridges as walked over: [centre, direction, half length, height]
 var _corner := {}               # heights at the corners of the near ground grid, kept for the walkers
 
-const SPECIES := ["oak", "chestnut", "birch", "fir", "pine", "olive", "cypress", "poplar", "willow", "fruit"]
+const SPECIES := ["oak", "chestnut", "birch", "fir", "pine", "olive", "cypress", "poplar", "willow", "fruit",
+	"larch", "palm", "cactus", "acacia", "baobab", "bamboo", "jungle", "broadleaf", "scrub", "heath"]
 const FAR_OF := {"oak": "broad", "chestnut": "broad", "birch": "broad", "fruit": "broad", "olive": "broad", "willow": "broad",
-	"fir": "fir", "cypress": "column", "poplar": "column", "pine": "umbrella"}
+	"fir": "fir", "cypress": "column", "poplar": "column", "pine": "umbrella", "larch": "fir", "palm": "palm", "cactus": "cactus",
+	"acacia": "acacia", "baobab": "baobab", "bamboo": "column", "jungle": "jungle", "broadleaf": "scrub", "scrub": "scrub", "heath": "scrub"}
+## what grows in every climate (Mappa.biome): how thick the woods are and, apart from them, how
+## often a lone plant stands; the trees of the woods and of the open ground with their shares
+const GROWTH := [
+	{},   # temperate: the countryside of home, chosen by height and fields (below)
+	{"woods": 0.62, "lone": 0.035, "wood": {"pine": 0.3, "olive": 0.2, "cypress": 0.18, "oak": 0.32}, "open": {"olive": 0.45, "scrub": 0.3, "cypress": 0.15, "pine": 0.1}},
+	{"woods": 1.15, "lone": 0.06, "wood": {"fir": 0.6, "larch": 0.24, "birch": 0.16}, "open": {"birch": 0.35, "fir": 0.4, "heath": 0.25}},
+	{"woods": 0.14, "lone": 0.075, "wood": {"fir": 0.45, "heath": 0.55}, "open": {"heath": 0.95, "birch": 0.05}},
+	{"woods": 0.10, "lone": 0.06, "wood": {"scrub": 0.6, "birch": 0.2, "poplar": 0.2}, "open": {"scrub": 1.0}},
+	{"woods": 0.03, "lone": 0.016, "wood": {"palm": 0.5, "scrub": 0.5}, "open": {"cactus": 0.5, "scrub": 0.5}},
+	{"woods": 0.20, "lone": 0.04, "wood": {"acacia": 0.65, "baobab": 0.12, "scrub": 0.23}, "open": {"acacia": 0.4, "scrub": 0.52, "baobab": 0.08}},
+	{"woods": 1.35, "lone": 0.2, "wood": {"jungle": 0.4, "palm": 0.18, "broadleaf": 0.27, "bamboo": 0.15}, "open": {"palm": 0.45, "broadleaf": 0.4, "bamboo": 0.15}},
+]
+
+## how often a cell of the map holds a herd, per climate, and the size of each beast on the map
+const HERD_CHANCE := [0.16, 0.18, 0.2, 0.2, 0.3, 0.12, 0.34, 0.18]
+const SCALE_OF := {"deer": 0.3, "boar": 0.3, "wolf": 0.3, "goat": 0.3, "elk": 0.31, "bear": 0.31, "reindeer": 0.3,
+	"seal": 0.3, "wildhorse": 0.31, "bison": 0.31, "camel": 0.31, "vulture": 0.33, "gazelle": 0.3, "elephant": 0.32,
+	"lion": 0.3, "parrot": 0.33, "monkey": 0.33, "tiger": 0.3}
 
 func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 	c = p_c
@@ -59,9 +86,14 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 	Places.prepare()
 	near_meshes = {"oak": Flora.oak(c.seed, 1), "fir": Flora.fir(c.seed, 1), "pine": Flora.stone_pine(c.seed, 1), "olive": Flora.olive(c.seed, 1),
 		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1),
-		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1)}
+		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1),
+		"larch": Flora.larch(c.seed, 1), "palm": Flora.palm(c.seed, 1), "cactus": Flora.cactus(c.seed, 1), "acacia": Flora.acacia(c.seed, 1),
+		"baobab": Flora.baobab(c.seed, 1), "bamboo": Flora.bamboo(c.seed, 1), "jungle": Flora.jungle(c.seed, 1), "broadleaf": Flora.broadleaf(c.seed, 1),
+		"scrub": Flora.scrub(c.seed, 1), "heath": Flora.scrub(c.seed + 3, 1, Color(0.38, 0.27, 0.14))}
 	var low := Settings.quality < 2
-	far_meshes = {"broad": Flora.far("broad", low), "fir": Flora.far("fir", low), "column": Flora.far("column", low), "umbrella": Flora.far("umbrella", low)}
+	far_meshes = {}
+	for k in ["broad", "fir", "column", "umbrella", "palm", "cactus", "acacia", "baobab", "jungle", "scrub"]:
+		far_meshes[k] = Flora.far(k, low)
 	vine_mesh = Flora.vine_row(c.seed)
 	for k in near_meshes:
 		var a: AABB = (near_meshes[k] as Mesh).get_aabb()
@@ -72,17 +104,34 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 	Figures.level = 1
 	life_meshes["sheep"] = Figures.sheep()
 	life_meshes["cow"] = Figures.cow()
+	for k in Fauna.KINDS:
+		if k != "sheep":
+			life_meshes["w_" + k] = Fauna.model(k)
+	fauna_mat = Fauna.material()
 	Figures.level = 0
 	for b in c.bridges:
 		var at: Vector2 = b["p"]
 		decks.append([at, (b["dir"] as Vector2).normalized(), float(b["w"]) + 1.5, maxf(relief.h(at.x, at.y), 0.0) + Places.DECK])
-	n_tiles = int(ceil(Campaign.SIZE / TILE))
-	for iy in n_tiles:
-		for ix in n_tiles:
-			var t := {"ix": ix, "iy": iy, "far": null, "near": null, "state": 0, "task": -1, "out": {},
-				"centre": Vector2((ix + 0.5) * TILE, (iy + 0.5) * TILE)}
-			tiles.append(t)
-			_far_ground(t)
+	for iy in int(Mappa.H / TILE):
+		for ix in int(Mappa.W / TILE):
+			if not _has_land(ix, iy):
+				continue
+			tiles.append({"ix": ix, "iy": iy, "far": null, "near": null, "state": 0, "task": -1, "out": {}, "off": 0.0,
+				"far_state": 0, "far_task": -1, "far_out": {}, "centre": Vector2((ix + 0.5) * TILE, (iy + 0.5) * TILE)})
+
+## any ground above the sea, or just under it, in this tile?
+func _has_land(ix: int, iy: int) -> bool:
+	var n := int(TILE / Mappa.CELL)
+	for j in n + 1:
+		var row := mini(iy * n + j, Mappa.NY - 1) * Mappa.NX
+		for i in n + 1:
+			if c.heights[row + (ix * n + i) % (Mappa.NX - 1)] > -0.07:
+				return true
+	return false
+
+## how far a point of the map is, the short way round the world
+static func far_from(a: Vector2, b: Vector2) -> float:
+	return Vector2(Mappa.dx(a.x, b.x), b.y - a.y).length()
 
 ## the height of the near ground as it is drawn (the same triangles), for whoever stands on it
 func ground_y(x: float, y: float) -> float:
@@ -129,35 +178,60 @@ static func _corner_h(rel: Relief, cache: Dictionary, i: int, j: int) -> float:
 
 ## the tiles around a point built right away (the first view must not be bare)
 func warm(at: Vector2) -> void:
+	looking = at
+	_shift(at.x)
 	for t in tiles:
-		if (t["centre"] as Vector2).distance_to(at) < TILE * 0.95:
+		var d := far_from(t["centre"], at)
+		if d < TILE * 1.6 and t["far_state"] == 0:
+			t["far_out"] = {}
+			_far_job(t["far_out"], int(t["ix"]), int(t["iy"]))
+			_apply_far(t)
+		if d < TILE * 0.95 and t["state"] == 0:
 			var out := {}
 			_tile_job(out, int(t["ix"]), int(t["iy"]))
 			t["out"] = out
 			_apply_tile(t)
 	for p in places:
-		var n: Node3D = p["node"]
-		if Vector2(n.position.x, n.position.z).distance_to(at) < 180.0:
+		if p["state"] == 0 and far_from(Vector2(p["x"], p["z"]), at) < 180.0:
 			var out2 := {}
-			_place_job(out2, p["build"])
+			_place_job(out2, _builder_of(p))
 			p["out"] = out2
 			_apply_place(p)
 
+## whatever lies the other side of the cut of the map is brought round to the side looked at
+func _shift(x: float) -> void:
+	for t in tiles:
+		var off: float = round((x - (t["centre"] as Vector2).x) / Mappa.W) * Mappa.W
+		if off != float(t["off"]):
+			t["off"] = off
+			for k in ["far", "near"]:
+				if t[k] != null:
+					(t[k] as Node3D).position.x = off
+	for p in places:
+		var off2: float = round((x - float(p["x"])) / Mappa.W) * Mappa.W
+		var n: Node3D = p["node"]
+		if is_instance_valid(n) and absf(n.position.x - float(p["x"]) - off2) > 1.0:
+			n.position.x = float(p["x"]) + off2
+
 ## every frame: finish what the workers have done (one piece a frame) and give them more
 func update(cam_ground: Vector2) -> void:
+	looking = cam_ground
+	_shift(cam_ground.x)
 	var applied := false
 	for t in tiles:
-		if t["state"] == 1 and WorkerThreadPool.is_task_completed(int(t["task"])):
-			WorkerThreadPool.wait_for_task_completion(int(t["task"]))
-			jobs -= 1
-			if not applied:
-				_apply_tile(t)
+		for kind: String in ["far_", ""]:
+			var st: int = t[kind + "state"]
+			if st == 1 and WorkerThreadPool.is_task_completed(int(t[kind + "task"])):
+				WorkerThreadPool.wait_for_task_completion(int(t[kind + "task"]))
+				jobs -= 1
+				t[kind + "state"] = 3   # done, waiting to be applied
+				st = 3
+			if st == 3 and not applied:
+				if kind == "":
+					_apply_tile(t)
+				else:
+					_apply_far(t)
 				applied = true
-			else:
-				t["state"] = 3   # done, waiting to be applied
-		elif t["state"] == 3 and not applied:
-			_apply_tile(t)
-			applied = true
 	for e in extra:
 		if e["state"] == 1 and WorkerThreadPool.is_task_completed(int(e["task"])):
 			WorkerThreadPool.wait_for_task_completion(int(e["task"]))
@@ -180,36 +254,65 @@ func update(cam_ground: Vector2) -> void:
 		if p["state"] == 3 and not applied:
 			_apply_place(p)
 			applied = true
+	if Engine.get_process_frames() % 30 == 0:
+		_release(cam_ground)
 	if jobs >= MAX_JOBS:
 		return
 	# the next piece of work: the nearest tile or place still missing
 	var best: Dictionary = {}
 	var bd := INF
-	var is_place := false
+	var what := ""
 	for t in tiles:
-		if t["state"] == 0:
-			var d := (t["centre"] as Vector2).distance_to(cam_ground)
-			if d < bd:
-				bd = d
-				best = t
-				is_place = false
+		if t["state"] != 0 and t["far_state"] != 0:
+			continue
+		var d := far_from(t["centre"], cam_ground)
+		if t["far_state"] == 0 and d < FAR_BUILD and d - 150.0 < bd:
+			bd = d - 150.0
+			best = t
+			what = "far"
+		if t["state"] == 0 and d < NEAR_BUILD and d < bd:
+			bd = d
+			best = t
+			what = "near"
 	for p in places:
 		if p["state"] == 0:
-			var n: Node3D = p["node"]
-			var d2 := Vector2(n.position.x, n.position.z).distance_to(cam_ground) - 60.0
-			if d2 < bd:
-				bd = d2
+			var d2 := far_from(Vector2(p["x"], p["z"]), cam_ground)
+			if d2 < PLACE_BUILD and d2 - 60.0 < bd:
+				bd = d2 - 60.0
 				best = p
-				is_place = true
+				what = "place"
 	if best.is_empty():
 		return
-	best["out"] = {}
-	if is_place:
-		best["task"] = WorkerThreadPool.add_task(_place_job.bind(best["out"], best["build"]))
-	else:
-		best["task"] = WorkerThreadPool.add_task(_tile_job.bind(best["out"], int(best["ix"]), int(best["iy"])))
-	best["state"] = 1
+	match what:
+		"far":
+			best["far_out"] = {}
+			best["far_task"] = WorkerThreadPool.add_task(_far_job.bind(best["far_out"], int(best["ix"]), int(best["iy"])))
+			best["far_state"] = 1
+		"near":
+			best["out"] = {}
+			best["task"] = WorkerThreadPool.add_task(_tile_job.bind(best["out"], int(best["ix"]), int(best["iy"])))
+			best["state"] = 1
+		_:
+			best["out"] = {}
+			best["task"] = WorkerThreadPool.add_task(_place_job.bind(best["out"], _builder_of(best)))
+			best["state"] = 1
 	jobs += 1
+
+## the detail left far behind is thrown away: the phone keeps only the country around you
+func _release(at: Vector2) -> void:
+	for t in tiles:
+		if t["state"] == 2 and far_from(t["centre"], at) > NEAR_FREE:
+			(t["near"] as Node).queue_free()
+			t["near"] = null
+			for k in ["fine", "mid", "wide"]:
+				t.erase(k)
+			t["state"] = 0
+			if t["far"] != null:
+				(t["far"] as MeshInstance3D).visibility_range_begin = 0.0
+	for p in places:
+		if p["state"] == 2 and far_from(Vector2(p["x"], p["z"]), at) > PLACE_FREE:
+			_drop_meshes(p)
+	_fars = _fars.filter(func(w): return is_instance_valid(w) and not w.is_queued_for_deletion())
 
 ## any other work for a worker: `build` runs in the thread, `done` gets its result on the main thread
 func add_job(build: Callable, done: Callable) -> void:
@@ -218,13 +321,20 @@ func add_job(build: Callable, done: Callable) -> void:
 func _extra_job(out: Dictionary, build: Callable) -> void:
 	out["r"] = build.call()
 
+## what is still missing from the view around the point looked at
 func busy() -> int:
 	var n := 0
 	for t in tiles:
-		if t["state"] != 2:
+		var d := far_from(t["centre"], looking)
+		if d < NEAR_BUILD * 0.7 and t["state"] != 2:
+			n += 1
+		if d < NEAR_BUILD * 1.6 and t["far_state"] != 2:
 			n += 1
 	for p in places:
-		if p["state"] != 2:
+		if p["state"] != 2 and far_from(Vector2(p["x"], p["z"]), looking) < PLACE_BUILD * 0.5:
+			n += 1
+	for e in extra:
+		if e["state"] != 2:
 			n += 1
 	return n
 
@@ -233,6 +343,8 @@ func _exit_tree() -> void:
 	for t in tiles:
 		if t["state"] == 1:
 			WorkerThreadPool.wait_for_task_completion(int(t["task"]))
+		if t["far_state"] == 1:
+			WorkerThreadPool.wait_for_task_completion(int(t["far_task"]))
 	for p in places:
 		if p["state"] == 1:
 			WorkerThreadPool.wait_for_task_completion(int(p["task"]))
@@ -242,19 +354,28 @@ func _exit_tree() -> void:
 
 # ---------------------------------------------------------------- ground
 
-func _far_ground(t: Dictionary) -> void:
-	var arr := _ground_arrays(int(t["ix"]), int(t["iy"]), FAR_STEP, -0.35)
+func _far_job(out: Dictionary, ix: int, iy: int) -> void:
+	out["arr"] = _ground_arrays(ix, iy, FAR_STEP, -0.35)
+
+func _apply_far(t: Dictionary) -> void:
+	t["far_state"] = 2
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t["far_out"]["arr"])
+	t["far_out"] = {}
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.material_override = land_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.x = float(t["off"])
+	if t["near"] != null:
+		mi.visibility_range_begin = NEAR_R - 25.0
+		mi.visibility_range_begin_margin = 20.0
 	add_child(mi)
 	t["far"] = mi
 
 ## the ground of a tile: heights, normals from the neighbours, masks in the colour (farm, wood, road),
-## the raw height in UV.x; a skirt hangs from the edges so tiles of different detail never show a gap
+## the raw height in UV.x, the climate in UV2; a skirt hangs from the edges so tiles of different
+## detail never show a gap
 func _ground_arrays(ix: int, iy: int, step: float, drop: float) -> Array:
 	var n := int(round(TILE / step))
 	var W := n + 1
@@ -271,11 +392,13 @@ func _ground_arrays(ix: int, iy: int, step: float, drop: float) -> Array:
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
+	var clim := PackedVector2Array()
 	var count := W * W + 4 * W
 	verts.resize(count)
 	norms.resize(count)
 	cols.resize(count)
 	uvs.resize(count)
+	clim.resize(count)
 	for j in W:
 		for i in W:
 			var x := x0 + i * step
@@ -296,6 +419,7 @@ func _ground_arrays(ix: int, iy: int, step: float, drop: float) -> Array:
 			norms[k] = nrm
 			cols[k] = Color(fm, wd, relief.at(relief.road, x, y), 1.0)
 			uvs[k] = Vector2(s, 0.0)
+			clim[k] = relief.climate(x, y)
 	# the skirt: a copy of each edge row, 6 units lower
 	var edges := [[0, 1, 0], [0, 1, n], [1, 0, 0], [1, 0, n]]
 	var base := W * W
@@ -309,6 +433,7 @@ func _ground_arrays(ix: int, iy: int, step: float, drop: float) -> Array:
 			norms[k2] = norms[src]
 			cols[k2] = cols[src]
 			uvs[k2] = uvs[src]
+			clim[k2] = clim[src]
 	var idx := PackedInt32Array()
 	idx.resize(n * n * 6 + 4 * n * 12)
 	var w := 0
@@ -341,6 +466,7 @@ func _ground_arrays(ix: int, iy: int, step: float, drop: float) -> Array:
 	arr[Mesh.ARRAY_NORMAL] = norms
 	arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_TEX_UV2] = clim
 	arr[Mesh.ARRAY_INDEX] = idx
 	return arr
 
@@ -370,15 +496,35 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 			var fm := relief.at(relief.farm, x, y)
 			var nv := relief.woods(x, y)
 			var wood := nv > 0.0 or (hgt > 0.3 and nv > -0.3)
+			var cl := relief.climate(x, y)
+			var biome := Mappa.biome(cl.x, cl.y)
+			var grow: Dictionary = GROWTH[biome]
 			var pt := 0.02 * dens
 			if wood and fm < 0.45:
-				pt = minf(1.0, 1.3 * dens) * (1.0 if hgt < 0.48 else 0.45) * (1.0 - fm * 0.8)
+				pt = minf(1.0, 1.3 * dens) * (1.0 if hgt < 0.48 else 0.45) * (1.0 - fm * 0.8) * float(grow.get("woods", 1.0))
 			elif fm > 0.3:
 				pt = 0.05 * dens
+			else:
+				pt = float(grow.get("lone", 0.02)) * dens
 			if rng.randf() > pt:
 				continue
 			var r := rng.randf()
 			var sp := "oak"
+			if not grow.is_empty():
+				if fm > 0.3 and biome == Mappa.MEDITERRANEO:
+					sp = "cypress" if r < 0.5 else "olive"
+				else:
+					var table: Dictionary = grow["wood"] if wood else grow["open"]
+					for k in table:
+						sp = k
+						r -= float(table[k])
+						if r <= 0.0:
+							break
+					# high on the slopes only the hardy ones
+					if hgt > 0.42 and biome != Mappa.DESERTO:
+						sp = "fir"
+				lists[sp].append(Vector3(x, relief.h(x, y) - 0.15, y))
+				continue
 			if hgt > 0.4:
 				sp = "fir"
 			elif hgt > 0.3:
@@ -444,10 +590,14 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 			var side := (path[k + 1] - a3).normalized().orthogonal() * (5.5 + rng.randf() * 2.0) * (1.0 if rng.randf() < 0.5 else -1.0)
 			var q2 := a3 + side
 			if relief.smooth(q2.x, q2.y) > 0.03:
-				lists["poplar" if rng.randf() < 0.6 else "willow"].append(Vector3(q2.x, relief.h(q2.x, q2.y) - 0.15, q2.y))
+				var cr := relief.climate(q2.x, q2.y)
+				var warm: bool = Mappa.biome(cr.x, cr.y) in [Mappa.DESERTO, Mappa.SAVANA, Mappa.GIUNGLA]
+				var bank := "palm" if warm else ("poplar" if rng.randf() < 0.6 else "willow")
+				lists[bank].append(Vector3(q2.x, relief.h(q2.x, q2.y) - 0.15, q2.y))
 	# crowns touch, they do not grow into each other: orchard rows first, then the woods
 	var groups: Array = []
-	for k in ["olive", "fruit", "cypress", "poplar", "birch", "fir", "pine", "chestnut", "oak", "willow"]:
+	for k in ["olive", "fruit", "cypress", "poplar", "birch", "fir", "pine", "chestnut", "oak", "willow",
+			"baobab", "jungle", "acacia", "palm", "larch", "bamboo", "cactus", "broadleaf", "scrub", "heath"]:
 		if lists.has(k):
 			groups.append([lists[k], float(tree_r.get(k, 2.0))])
 	Flora.space_out(groups, 0.46)
@@ -573,6 +723,13 @@ func _life(x0: float, y0: float, rng: RandomNumberGenerator) -> Dictionary:
 					cows.append([cp + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)), rng.randf() * TAU])
 	var out := {}
 	var heights := {}
+	var herds := {}
+	_wild(x0, y0, herds)
+	for k in herds:
+		if k == "sheep":
+			sheep.append_array(herds[k])
+		else:
+			out["w_" + k] = herds[k]
 	for pair in [["men", men, 0.31], ["sheep", sheep, 0.3], ["cow", cows, 0.32]]:
 		var list: Array = pair[1]
 		if list.is_empty():
@@ -588,7 +745,55 @@ func _life(x0: float, y0: float, rng: RandomNumberGenerator) -> Dictionary:
 			b[o + 4] = 0.0; b[o + 5] = s; b[o + 6] = 0.0; b[o + 7] = grid_y(relief, heights, p.x, p.y)
 			b[o + 8] = -sin(a) * s; b[o + 9] = 0.0; b[o + 10] = cos(a) * s; b[o + 11] = p.y
 		out[pair[0]] = b
+	for k in out.keys():
+		if (k as String).begins_with("w_") and out[k] is Array:
+			var list2: Array = out[k]
+			var kind := (k as String).substr(2)
+			var sc: float = SCALE_OF.get(kind, 0.3)
+			var b2 := PackedFloat32Array()
+			b2.resize(list2.size() * 12)
+			for j in list2.size():
+				var p2: Vector2 = list2[j][0]
+				var s2: float = sc * rng.randf_range(0.9, 1.12)
+				var a2: float = list2[j][1]
+				var o2 := j * 12
+				b2[o2] = cos(a2) * s2; b2[o2 + 1] = 0.0; b2[o2 + 2] = sin(a2) * s2; b2[o2 + 3] = p2.x
+				b2[o2 + 4] = 0.0; b2[o2 + 5] = s2; b2[o2 + 6] = 0.0; b2[o2 + 7] = grid_y(relief, heights, p2.x, p2.y)
+				b2[o2 + 8] = -sin(a2) * s2; b2[o2 + 9] = 0.0; b2[o2 + 10] = cos(a2) * s2; b2[o2 + 11] = p2.y
+			out[k] = b2
 	return out
+
+## herds of the climate's wild beasts, on open ground away from towns and fields: kind -> [[point, yaw]]
+func _wild(x0: float, y0: float, herds: Dictionary) -> void:
+	var wr := RandomNumberGenerator.new()
+	wr.seed = int(x0 * 131.0 + y0 * 7.0) + c.seed * 17 + 909
+	var cell := 48.0
+	var n := int(TILE / cell)
+	for j in n:
+		for i in n:
+			var p := Vector2(x0 + (i + wr.randf()) * cell, y0 + (j + wr.randf()) * cell)
+			var chance := wr.randf()
+			var pick := wr.randf()
+			var s := relief.smooth(p.x, p.y)
+			if s < 0.04 or s > 0.6 or relief.near_town(p) or relief.at(relief.farm, p.x, p.y) > 0.3:
+				continue
+			var cl := relief.climate(p.x, p.y)
+			var biome := Mappa.biome(cl.x, cl.y)
+			if chance > HERD_CHANCE[clampi(biome, 0, HERD_CHANCE.size() - 1)] * dens:
+				continue
+			var row := Fauna.pick(biome, pick)
+			var kind: String = row[0]
+			if kind == "seal" and s > 0.1:
+				kind = "reindeer"
+			var count := wr.randi_range(int(row[1]), int(row[2]))
+			var list: Array = herds.get(kind, [])
+			var face := wr.randf() * TAU
+			for k in count:
+				var q := p + Vector2(wr.randf_range(-1.0, 1.0), wr.randf_range(-1.0, 1.0)) * (1.2 + sqrt(count) * 0.8)
+				if relief.smooth(q.x, q.y) < 0.035:
+					continue
+				list.append([q, face + wr.randf_range(-0.7, 0.7)])
+			herds[kind] = list
 
 # ---------------------------------------------------------------- handing a finished tile to the scene
 
@@ -596,6 +801,7 @@ func _apply_tile(t: Dictionary) -> void:
 	var out: Dictionary = t["out"]
 	t["state"] = 2
 	var node := Node3D.new()
+	node.position.x = float(t["off"])
 	add_child(node)
 	t["near"] = node
 	var gm := ArrayMesh.new()
@@ -608,9 +814,10 @@ func _apply_tile(t: Dictionary) -> void:
 	g.visibility_range_end_margin = 20.0
 	node.add_child(g)
 	# the coarse ground takes over beyond the near range (and sits a little lower)
-	var far: MeshInstance3D = t["far"]
-	far.visibility_range_begin = NEAR_R - 25.0
-	far.visibility_range_begin_margin = 20.0
+	if t["far"] != null:
+		var far: MeshInstance3D = t["far"]
+		far.visibility_range_begin = NEAR_R - 25.0
+		far.visibility_range_begin_margin = 20.0
 	# modelled trees only close by, on a phone closer still; beyond them one clump each
 	var crown := 150.0 if Settings.quality >= 2 else 92.0
 	# everything small hangs from `fine`, put away when the eye draws back
@@ -637,7 +844,8 @@ func _apply_tile(t: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	for k in out["life"]:
-		_mm(fine, life_meshes[k], out["life"][k], false, vc_mat, 0.0, 110.0 if Settings.quality >= 2 else 80.0)
+		var wild: bool = (k as String).begins_with("w_")
+		_mm(fine, life_meshes[k], out["life"][k], false, fauna_mat if wild else vc_mat, 0.0, 110.0 if Settings.quality >= 2 else 80.0)
 	for step: Array in [["mid", 3, 1.7, 1.25], ["wide", 9, 2.9, 1.6]]:
 		var group := Node3D.new()
 		node.add_child(group)
@@ -709,8 +917,9 @@ func zoomed(dist: float) -> void:
 	if absf(want - _reach) < _reach * 0.12:
 		return
 	_reach = want
-	for woods: MultiMeshInstance3D in _fars:
-		woods.visibility_range_end = want
+	for woods in _fars:
+		if is_instance_valid(woods):
+			(woods as MultiMeshInstance3D).visibility_range_end = want
 
 func _mm(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array, extra: bool, mat: Material, vis_begin: float, vis_end: float) -> MultiMeshInstance3D:
 	var stride := 20 if extra else 12
@@ -738,23 +947,33 @@ func _mm(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array, extra: bool, mat: 
 
 # ---------------------------------------------------------------- places (towns, castles, villages ...)
 
-## a place to be built: `build` returns [near arrays, far arrays] (run in a worker thread)
-func add_place(node: Node3D, build: Callable) -> Dictionary:
-	var p := {"node": node, "build": build, "state": 0, "task": -1, "out": {}}
+## a place to be built when the eye comes near. `maker` is called then, on the main thread, and
+## returns the Callable a worker runs, which yields [near arrays, far arrays]
+func add_place(node: Node3D, maker: Callable) -> Dictionary:
+	var p := {"node": node, "maker": maker, "state": 0, "task": -1, "out": {}, "x": node.position.x, "z": node.position.z}
 	places.append(p)
 	return p
 
+func _builder_of(p: Dictionary) -> Callable:
+	return (p["maker"] as Callable).call()
+
+func _drop_meshes(p: Dictionary) -> void:
+	if is_instance_valid(p["node"]):
+		for k in ["a", "b"]:
+			if p.has(k) and is_instance_valid(p[k]):
+				(p[k] as Node).queue_free()
+	p.erase("a")
+	p.erase("b")
+	p["state"] = 0
+	p["out"] = {}
+
 ## rebuild a place (a town changed hands): drop the old meshes, queue it again
-func rebuild(p: Dictionary, build: Callable) -> void:
+func rebuild(p: Dictionary, maker: Callable) -> void:
 	if p["state"] == 1:
 		WorkerThreadPool.wait_for_task_completion(int(p["task"]))
 		jobs -= 1
-	for ch in (p["node"] as Node3D).get_children():
-		if ch is MeshInstance3D:
-			ch.queue_free()
-	p["build"] = build
-	p["state"] = 0
-	p["out"] = {}
+	_drop_meshes(p)
+	p["maker"] = maker
 
 func _place_job(out: Dictionary, build: Callable) -> void:
 	out["lods"] = build.call()

@@ -3,9 +3,7 @@ extends RefCounted
 ## The campaign map: realms, towns, lords, brigands and your company. Pure logic, seeded, saved as JSON.
 ## You are a condottiero: you sell your sword with contracts (condotte), and the realms rise and fall.
 
-const SIZE := 1440.0
-const NG := 361               # height grid (one point every 4 units)
-const VERSION := 4            # v4: a new shape of the world, sieges with engines, the new troops
+const VERSION := 5            # v5: a whole planet with its continents, climates and seas
 signal encounter(pid: int)
 signal note(text: String)   # template (Italian key); args in chron
 
@@ -28,7 +26,16 @@ var rivers: Array = []        # PackedVector2Array per river (from the seed, not
 var roads: Array = []         # {a, b, pts, kind} (rebuilt from the seed, not saved: see Strade)
 var bridges: Array = []
 var road_grid := PackedByteArray()
-var land := PackedByteArray()  # 1 on the walkable mainland (Mappa, not saved)
+var land := PackedByteArray()  # 1 + the land every walkable cell belongs to (Mappa, not saved)
+var owner_grid := PackedByteArray()  # 1 + the land whose shores a cell is part of, walkable or not
+var temp := PackedFloat32Array()     # how warm and how wet every cell is (Mappa.biome)
+var moist := PackedFloat32Array()
+var voyage := {}              # the crossing under way (see Mare)
+var ship := {}                # your own ship: {kind, x, y} (see Mare)
+var seen := PackedByteArray()  # the parts of the world you have set eyes on (see Mare)
+var sea: AStarGrid2D           # the grid the ships find their way on (not saved)
+var last_look := Vector2(-1e6, -1e6)
+signal sea_event(kind: String)
 var nav: AStarGrid2D            # the marching grid (not saved)
 # trade and the wider world (Commercio, Eventi)
 var ledger := {}              # town id -> {d: day seen, p: {good: price}}
@@ -108,25 +115,31 @@ func new_game(p_seed: int, opts := {}) -> void:
 	_towns()
 	for f in _realms():
 		rep[f] = 0
-	# some wars to begin with: four of them, and nobody on two fronts if it can be helped
-	var fs := _realms()
-	var made := 0
-	for k in 80:
-		if made >= 4:
-			break
-		var a: String = fs[rng.randi_range(0, fs.size() - 1)]
-		var b: String = fs[rng.randi_range(0, fs.size() - 1)]
-		if a != b and neighbours(a, b) and not wars.get(_wk(a, b), false) and wars_of(a) < (1 if k < 40 else 2) and wars_of(b) < (1 if k < 40 else 2):
-			wars[_wk(a, b)] = true
-			war_since[_wk(a, b)] = 1
-			made += 1
-	# your company starts near a random town
-	var t: Dictionary = towns[rng.randi_range(0, towns.size() - 1)]
+	# some wars to begin with, on every land with neighbours to quarrel with: nobody on two
+	# fronts if it can be helped
+	for li in Mappa.LANDS.size():
+		var here: Array = Mappa.LANDS[li]["realms"]
+		var want := 4 if li == Mappa.HOME else (1 if here.size() > 1 else 0)
+		var made := 0
+		for k in 80:
+			if made >= want:
+				break
+			var fa: String = here[rng.randi_range(0, here.size() - 1)]
+			var fb: String = here[rng.randi_range(0, here.size() - 1)]
+			if fa != fb and neighbours(fa, fb) and not wars.get(_wk(fa, fb), false) and wars_of(fa) < (1 if k < 40 else 2) and wars_of(fb) < (1 if k < 40 else 2):
+				wars[_wk(fa, fb)] = true
+				war_since[_wk(fa, fb)] = 1
+				made += 1
+	# you start in a corner of the home land, by one of its outlying towns
+	var t: Dictionary = _starting_town()
+	var at := _land_near(float(t["x"]) + 6.0, float(t["y"]) + 6.0, 4.0)
 	# a handful of men behind a banner: everything else has to be earned
-	var me := _party("player", "player", "La Compagnia", t["x"] + 6.0, t["y"] + 6.0, [
+	var me := _party("player", "player", "La Compagnia", at.x, at.y, [
 		{"type": "recruit", "men": 8, "xp": 0, "px": 0}, {"type": "militia", "men": 4, "xp": 1, "px": 0},
 		{"type": "archers", "men": 3, "xp": 0, "px": 0}], true, 1)
 	me["id"] = 0
+	Mare.init(self)
+	var fs := _realms()
 	for f in fs:
 		_spawn_king(f)
 		var owned := towns.filter(func(t): return t["f"] == f).size()
@@ -139,8 +152,10 @@ func new_game(p_seed: int, opts := {}) -> void:
 			var ls := parties.filter(func(p): return p["kind"] == "lord" and p["f"] == cf and not p.get("king", false))
 			if not ls.is_empty():
 				cs["owner"] = ls[rng.randi_range(0, ls.size() - 1)]["name"]
-	for k in 16:
-		_spawn_bandits()
+	for li in Mappa.LANDS.size():
+		var n := 16 if li == Mappa.HOME else maxi(2, int(Mappa.LANDS[li]["towns"]) / 3)
+		for k in n:
+			_spawn_bandits(li)
 	Cronache.init(self)
 	Commercio.init(self)
 	Mondo.init(self)
@@ -209,152 +224,193 @@ func me() -> Dictionary:
 	return parties[0]
 
 # ---------------------------------------------------------------- map
-## heights, then the rivers that carve them, then every sizeable piece of land joined up
+## the grid of the world, then the rivers that carve it, then every sizeable piece of each land
+## joined up (the marching grid is laid with the roads)
 func _terrain() -> void:
-	heights = Mappa.heights(seed)
+	var g := Mappa.build(seed)
+	heights = g["h"]
+	owner_grid = g["owner"]
+	temp = g["temp"]
+	moist = g["moist"]
 	_rivers()
-	heights = Mappa.connect_land(heights)
-	Mappa.build_nav(self)
+	heights = Mappa.connect_land(heights, owner_grid)
+	land = PackedByteArray()
+	Mappa.label_lands(self)
 
 ## rivers run downhill from the high ground to the sea (drawn on the map; fords everywhere)
 func _rivers() -> void:
 	rivers = []
+	var NX := Mappa.NX
+	var NY := Mappa.NY
+	var sh := Mappa.shapes(seed)
 	var srcs: Array = []
-	for j in range(4, NG - 4, 6):
-		for i in range(4, NG - 4, 6):
-			var h := heights[j * NG + i]
-			if h > 0.42 and h < 0.6:
+	for j in range(4, NY - 4, 3):
+		for i in range(4, NX - 4, 3):
+			var h := heights[j * NX + i]
+			if h > 0.4 and h < 0.6 and owner_grid[j * NX + i] > 0:
 				srcs.append(Vector2i(i, j))
-	srcs.sort_custom(func(a, b): return heights[a.y * NG + a.x] > heights[b.y * NG + b.x])
+	srcs.sort_custom(func(a, b): return heights[a.y * NX + a.x] > heights[b.y * NX + b.x])
 	var used := {}
-	for sidx in srcs.size():
-		if rivers.size() >= 16:
-			break
-		var p: Vector2i = srcs[sidx]
-		if used.has(p / 8):
+	var count := {}
+	for p: Vector2i in srcs:
+		var li := int(owner_grid[p.y * NX + p.x]) - 1
+		var most := int(Mappa.LANDS[li]["towns"]) / 3 + 1
+		if int(count.get(li, 0)) >= most or used.has(p / 8):
 			continue
+		var centre: Vector2 = sh[li]["at"] / Mappa.CELL
 		var path := PackedVector2Array()
 		var cur := p
-		for stp in 400:
-			path.append(Vector2(cur.x, cur.y) * SIZE / (NG - 1))
-			if heights[cur.y * NG + cur.x] < -0.01:
+		for stp in 300:
+			path.append(Vector2(cur) * Mappa.CELL)
+			if heights[cur.y * NX + cur.x] < -0.01:
 				break
 			var best := cur
-			var bh := heights[cur.y * NG + cur.x]
+			var bh := heights[cur.y * NX + cur.x]
 			for oy in [-1, 0, 1]:
 				for ox in [-1, 0, 1]:
-					var q := Vector2i(clampi(cur.x + ox, 0, NG - 1), clampi(cur.y + oy, 0, NG - 1))
-					var hq := heights[q.y * NG + q.x]
+					var q := Vector2i(clampi(cur.x + ox, 0, NX - 1), clampi(cur.y + oy, 0, NY - 1))
+					var hq := heights[q.y * NX + q.x]
 					if hq < bh:
 						bh = hq
 						best = q
 			if best == cur:
-				# a hollow: dig through it so the river keeps going
-				heights[cur.y * NG + cur.x] -= 0.02
-				var nxt := cur + Vector2i(1 if cur.x < NG / 2 else -1, 1 if cur.y < NG / 2 else -1)
-				best = Vector2i(clampi(nxt.x, 0, NG - 1), clampi(nxt.y, 0, NG - 1))
+				# a hollow: dig through it, away from the heart of the land, so the river goes on
+				heights[cur.y * NX + cur.x] -= 0.02
+				var nxt := cur + Vector2i(1 if cur.x > centre.x else -1, 1 if cur.y > centre.y else -1)
+				best = Vector2i(clampi(nxt.x, 0, NX - 1), clampi(nxt.y, 0, NY - 1))
 			cur = best
-		if path.size() > 12 and heights[cur.y * NG + cur.x] < 0.0:
+		if path.size() > 6 and heights[cur.y * NX + cur.x] < 0.0:
 			rivers.append(path)
 			used[p / 8] = true
+			count[li] = int(count.get(li, 0)) + 1
 			# the valley the river carves
 			for v in path:
-				var gi := int(v.x / SIZE * (NG - 1))
-				var gj := int(v.y / SIZE * (NG - 1))
-				if heights[gj * NG + gi] > 0.03:
-					heights[gj * NG + gi] -= 0.015
+				var id := Mappa.cell_of(v)
+				if heights[id.y * NX + id.x] > 0.03:
+					heights[id.y * NX + id.x] -= 0.015
 
 func neighbours(a: String, b: String) -> bool:
 	for t in towns:
 		if t["f"] != a:
 			continue
 		for u in towns:
-			if u["f"] == b and Vector2(t["x"], t["y"]).distance_to(Vector2(u["x"], u["y"])) < 150.0:
+			if u["f"] == b and u.get("land", 0) == t.get("land", 0) and Vector2(t["x"], t["y"]).distance_to(Vector2(u["x"], u["y"])) < 170.0:
 				return true
 	return false
 
 func height(x: float, y: float) -> float:
-	var fx := clampf(x / SIZE * (NG - 1), 0.0, NG - 1.001)
-	var fy := clampf(y / SIZE * (NG - 1), 0.0, NG - 1.001)
+	var fx := clampf(x / Mappa.CELL, 0.0, Mappa.NX - 1.001)
+	var fy := clampf(y / Mappa.CELL, 0.0, Mappa.NY - 1.001)
 	var i := int(fx)
 	var j := int(fy)
 	var tx := fx - i
 	var ty := fy - j
-	return lerpf(lerpf(heights[j * NG + i], heights[j * NG + i + 1], tx), lerpf(heights[(j + 1) * NG + i], heights[(j + 1) * NG + i + 1], tx), ty)
+	var k := j * Mappa.NX + i
+	return lerpf(lerpf(heights[k], heights[k + 1], tx), lerpf(heights[k + Mappa.NX], heights[k + Mappa.NX + 1], tx), ty)
 
 func passable(x: float, y: float) -> bool:
-	if x < 2 or y < 2 or x > SIZE - 2 or y > SIZE - 2:
+	if x < 2.0 or y < 2.0 or x > Mappa.W - 2.0 or y > Mappa.H - 2.0:
 		return false
 	var h := height(x, y)
-	return h > 0.0 and h < 0.62
+	return h > 0.0 and h < Mappa.HIGH
 
+## towns and castles on every land, their capitals far apart, each settlement to the capital
+## nearest by road so that the realms hold together
 func _towns() -> void:
-	var names: Array = DB.TOWN_NAMES.duplicate()
-	var cnames: Array = DB.CASTLE_NAMES.duplicate()
-	var tries := 0
-	while towns.size() < 44 and tries < 20000:
-		tries += 1
-		var x := rng.randf_range(30, SIZE - 30)
-		var y := rng.randf_range(30, SIZE - 30)
-		var h := height(x, y)
-		if h < 0.05 or h > 0.4 or not Mappa.reachable(self, x, y):
+	var sh := Mappa.shapes(seed)
+	for li in Mappa.LANDS.size():
+		var L: Dictionary = Mappa.LANDS[li]
+		var book: Dictionary = DB.PLACE_NAMES.get(L["id"], {"towns": DB.TOWN_NAMES, "castles": DB.CASTLE_NAMES})
+		var at: Vector2 = sh[li]["at"]
+		var r: Vector2 = sh[li]["r"] * 1.5
+		var apart := 100.0 if int(L["towns"]) > 8 else 66.0
+		for kind in ["town", "castle"]:
+			var want := int(L["towns" if kind == "town" else "castles"])
+			var names: Array = book["towns" if kind == "town" else "castles"]
+			var made := 0
+			for tries in 12000:
+				if made >= want:
+					break
+				var x := rng.randf_range(maxf(30.0, at.x - r.x), minf(Mappa.W - 30.0, at.x + r.x))
+				var y := rng.randf_range(maxf(30.0, at.y - r.y), minf(Mappa.H - 30.0, at.y + r.y))
+				var h := height(x, y)
+				if h < (0.05 if kind == "town" else 0.1) or h > (0.4 if kind == "town" else 0.5) or not Mappa.reachable(self, x, y, li):
+					continue
+				var gap := apart if kind == "town" else apart * 0.6
+				# a land too crowded for the rule gets its places a little closer together
+				if tries > 6000:
+					gap *= 0.7
+				var ok := true
+				for t in towns:
+					if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < gap:
+						ok = false
+						break
+				if ok:
+					var rec := {"id": towns.size(), "kind": kind, "name": names[made % names.size()], "x": x, "y": y, "f": "", "land": li,
+						"garrison": 90 if kind == "town" else 60, "pool": {}, "prosper": 1.0 if kind == "town" else 0.8, "owner": ""}
+					towns.append(rec)
+					made += 1
+		var fs: Array = L["realms"]
+		var only := towns.filter(func(t): return t["land"] == li and t["kind"] == "town")
+		if only.is_empty():
 			continue
-		var ok := true
-		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 100.0:
-				ok = false
-				break
-		if ok:
-			towns.append({"id": towns.size(), "kind": "town", "name": names[towns.size() % names.size()], "x": x, "y": y, "f": "", "garrison": 90, "pool": {}, "prosper": 1.0, "owner": ""})
-	var castles := 0
-	tries = 0
-	while castles < 26 and tries < 20000:
-		tries += 1
-		var x := rng.randf_range(30, SIZE - 30)
-		var y := rng.randf_range(30, SIZE - 30)
-		var h := height(x, y)
-		if h < 0.12 or h > 0.5 or not Mappa.reachable(self, x, y):
-			continue
-		var ok := true
-		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 60.0:
-				ok = false
-				break
-		if ok:
-			towns.append({"id": towns.size(), "kind": "castle", "name": cnames[castles % cnames.size()], "x": x, "y": y, "f": "", "garrison": 60, "pool": {}, "prosper": 0.8, "owner": ""})
-			castles += 1
-	# capitals far apart (only towns), every settlement to the nearest capital
-	var fs := _realms()
-	var only := towns.filter(func(t): return t["kind"] == "town")
-	var caps: Array = [only[0]]
-	while caps.size() < fs.size():
-		var best: Dictionary = only[0]
-		var bd := -1.0
-		for t in only:
-			var md := 1e9
-			for c in caps:
-				md = minf(md, Vector2(t["x"], t["y"]).distance_to(Vector2(c["x"], c["y"])))
-			if md > bd:
-				bd = md
-				best = t
-		caps.append(best)
-	for k in caps.size():
-		caps[k]["capital"] = fs[k]
-	# every settlement to the capital nearest by road, so that realms hold together
-	Strade.build(self)
-	var reach: Array = []
-	for cp in caps:
-		reach.append(Strade.distances(self, int(cp["id"])))
-	for t in towns:
-		var bi := 0
-		var bd := INF
+		var caps: Array = [only[0]]
+		while caps.size() < mini(fs.size(), only.size()):
+			var best: Dictionary = only[0]
+			var bd := -1.0
+			for t in only:
+				var md := 1e9
+				for cp in caps:
+					md = minf(md, Vector2(t["x"], t["y"]).distance_to(Vector2(cp["x"], cp["y"])))
+				if md > bd:
+					bd = md
+					best = t
+			caps.append(best)
 		for k in caps.size():
-			var d: float = reach[k].get(int(t["id"]), INF)
-			if d < bd:
-				bd = d
-				bi = k
-		t["f"] = fs[bi]
+			caps[k]["capital"] = fs[k]
+	Strade.build(self)
+	var reach := {}
+	for t in towns:
+		if t.has("capital"):
+			reach[t["capital"]] = Strade.distances(self, int(t["id"]))
+	for li in Mappa.LANDS.size():
+		_share_out(li, reach)
+	for t in towns:
 		_refill(t)
+
+## each town goes to the capital nearest by road, then the borders are pushed until no realm of
+## the land is born much larger than the others
+func _share_out(li: int, reach: Dictionary) -> void:
+	var fs: Array = (Mappa.LANDS[li]["realms"] as Array).filter(func(f): return reach.has(f))
+	var mine := towns.filter(func(t): return t["land"] == li)
+	if fs.is_empty() or mine.is_empty():
+		return
+	var pull := {}
+	for f in fs:
+		pull[f] = 1.0
+	var fair := float(mine.size()) / fs.size()
+	for turn in 14:
+		var count := {}
+		for t in mine:
+			var best: String = fs[0]
+			var bd := INF
+			for f in fs:
+				var d: float = float(reach[f].get(int(t["id"]), 1e8)) * float(pull[f])
+				if d < bd:
+					bd = d
+					best = f
+			t["f"] = best
+			count[best] = int(count.get(best, 0)) + 1
+		for f in fs:
+			pull[f] = float(pull[f]) * (1.0 + clampf((int(count.get(f, 0)) - fair) / fair, -1.0, 1.0) * 0.16)
+
+## one of the outlying towns of the home land: the corner your story starts from
+func _starting_town() -> Dictionary:
+	var sh := Mappa.shapes(seed)
+	var centre: Vector2 = sh[Mappa.HOME]["at"]
+	var list := towns.filter(func(t): return t["land"] == Mappa.HOME and t["kind"] == "town")
+	list.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_squared_to(centre) > Vector2(b["x"], b["y"]).distance_squared_to(centre))
+	return list[rng.randi_range(0, mini(5, list.size() - 1))]
 
 func _spawn_king(f: String) -> void:
 	var cap: Dictionary = {}
@@ -389,15 +445,18 @@ func _party(kind: String, f: String, name: String, x: float, y: float, regs: Arr
 	var p := {"id": next_id, "kind": kind, "f": f, "name": name, "x": x, "y": y, "tx": x, "ty": y,
 		"regs": regs, "captain": captain, "rank": rank, "goal": "idle", "goal_id": -1, "wait": 0.0}
 	next_id += 1
+	p["land"] = maxi(0, Mappa.land_at(self, Vector2(x, y)) if Mappa.land_at(self, Vector2(x, y)) >= 0 else Mappa.region_at(self, Vector2(x, y)))
 	parties.append(p)
 	return p
 
+## a random walkable point near here, on the same land
 func _land_near(x: float, y: float, r: float) -> Vector2:
+	var li := Mappa.land_at(self, Vector2(x, y))
 	for k in 40:
 		var p := Vector2(x + rng.randf_range(-r, r), y + rng.randf_range(-r, r))
-		if Mappa.reachable(self, p.x, p.y):
+		if Mappa.reachable(self, p.x, p.y, li):
 			return p
-	return Mappa.snap(self, Vector2(x, y))
+	return Mappa.snap(self, Vector2(x, y), li)
 
 func _spawn_lord(f: String) -> void:
 	var mine := towns.filter(func(t): return t["f"] == f)
@@ -420,26 +479,40 @@ func _spawn_lord(f: String) -> void:
 			lords["h%d" % int(h["id"])] = h
 	Mondo.meet(self, lord)
 
-func _spawn_bandits() -> void:
-	for k in 30:
-		var x := rng.randf_range(20, SIZE - 20)
-		var y := rng.randf_range(20, SIZE - 20)
-		if not Mappa.reachable(self, x, y):
+## a spot out in the open country of a land, away from the towns (Vector2.INF if none is found)
+func _wilds(li: int, away := 25.0) -> Vector2:
+	var sh := Mappa.shapes(seed)
+	var at: Vector2 = sh[li]["at"]
+	var r: Vector2 = sh[li]["r"] * 1.3
+	for k in 40:
+		var x := clampf(rng.randf_range(at.x - r.x, at.x + r.x), 20.0, Mappa.W - 20.0)
+		var y := clampf(rng.randf_range(at.y - r.y, at.y + r.y), 20.0, Mappa.H - 20.0)
+		if not Mappa.reachable(self, x, y, li):
 			continue
 		var far := true
 		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 25.0:
+			if absf(t["x"] - x) < away and absf(t["y"] - y) < away:
 				far = false
-		if not far:
-			continue
-		var regs: Array = [{"type": "bandits", "men": rng.randi_range(5, 14), "xp": 0}]
-		if rng.randf() < 0.7:
-			regs.append({"type": "brigands", "men": rng.randi_range(2, 7), "xp": 0})
-		if rng.randf() < 0.4:
-			regs.append({"type": "bandits", "men": rng.randi_range(5, 10), "xp": 1})
-		var b := _party("bandit", "bandits", "Briganti", x, y, regs, false, 0)
-		b["goal"] = "roam"
+				break
+		if far:
+			return Vector2(x, y)
+	return Vector2.INF
+
+func _spawn_bandits(li := -1) -> void:
+	var at := _wilds(li if li >= 0 else home_land())
+	if at == Vector2.INF:
 		return
+	var regs: Array = [{"type": "bandits", "men": rng.randi_range(5, 14), "xp": 0}]
+	if rng.randf() < 0.7:
+		regs.append({"type": "brigands", "men": rng.randi_range(2, 7), "xp": 0})
+	if rng.randf() < 0.4:
+		regs.append({"type": "bandits", "men": rng.randi_range(5, 10), "xp": 1})
+	var b := _party("bandit", "bandits", "Briganti", at.x, at.y, regs, false, 0)
+	b["goal"] = "roam"
+
+## the land the captain is on (while at sea, the one just left)
+func home_land() -> int:
+	return int(me().get("land", Mappa.HOME)) if not parties.is_empty() else Mappa.HOME
 
 ## who else roams the roads, between a handful of cut-throats and a lord's host
 const BANDS := {
@@ -452,17 +525,13 @@ const FREE_COMPANIES := ["Compagnia del Corvo", "Compagnia della Rosa Nera", "Co
 
 func _spawn_band(kind: String) -> Dictionary:
 	var m := me()
-	for k in 40:
-		var x := rng.randf_range(20, SIZE - 20)
-		var y := rng.randf_range(20, SIZE - 20)
-		if not Mappa.reachable(self, x, y) or Vector2(x, y).distance_to(Vector2(m["x"], m["y"])) < 70.0:
+	var li := home_land()
+	for k in 4:
+		var at := _wilds(li)
+		if at == Vector2.INF or at.distance_to(Vector2(m["x"], m["y"])) < 70.0:
 			continue
-		var near := false
-		for t in towns:
-			if Vector2(t["x"], t["y"]).distance_to(Vector2(x, y)) < 25.0:
-				near = true
-		if near:
-			continue
+		var x := at.x
+		var y := at.y
 		# they grow as the months pass
 		var g := 1.0 + minf(0.8, day() / 150.0)
 		var regs: Array = []
@@ -498,7 +567,7 @@ func _bands_day() -> void:
 		var d: Dictionary = BANDS[kind]
 		if day() < int(d["day"]):
 			continue
-		var n := parties.filter(func(p): return p.get("band", "") == kind and not p.get("gone", false)).size()
+		var n := parties.filter(func(p): return p.get("band", "") == kind and not p.get("gone", false) and p.get("land", 0) == home_land()).size()
 		if n < int(d["most"]) and rng.randf() < 0.35:
 			_spawn_band(kind)
 
@@ -532,39 +601,77 @@ func speed(p: Dictionary) -> float:
 	return s
 
 # ---------------------------------------------------------------- time
+## who is simulated step by step: the parties on the captain's land, and your own wherever they
+## are. The others move a day at a time (see _far_day).
+func live(p: Dictionary) -> bool:
+	if p["kind"] == "player" or p.get("own", false) or p["kind"] == "clan" or p.get("follow", false):
+		return true
+	return voyage.is_empty() and p.get("land", 0) == home_land()
+
 ## advance time; returns true if something needs the player (encounter)
 func advance(dh: float) -> bool:
 	var prev_day := day()
 	hours += dh
 	if day() != prev_day:
 		_new_day()
-	for p in parties:
-		_think(p)
+	if not voyage.is_empty():
+		return Mare.advance(self, dh)
+	var near := parties.filter(live)
+	for p in near:
+		_think(p, near)
 		_move(p, dh)
-	_ai_clashes()
+	_ai_clashes(near, 4.0)
 	Mondo.arrivals(self)
 	Assedi.check_camp(self)
 	var mm := me()
+	Mare.look(self, Vector2(mm["x"], mm["y"]))
 	if Vector2(mm["x"], mm["y"]).distance_to(Vector2(mm["tx"], mm["ty"])) > 1.0 and rng.randf() < dh * 0.012:
 		event = Cronache.roll_event(self)
 		road_event.emit(event)
 		return true
 	# encounters with the player
 	var m := me()
-	for p in parties:
+	for p in near:
 		if p["id"] == 0 or p.get("gone", false):
 			continue
 		if at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
 			pending = p["id"]
 			encounter.emit(p["id"])
 			return true
+	_sweep()
+	return false
+
+## the beaten and the vanished leave the map
+func _sweep() -> void:
 	for p in parties:
 		if p.get("gone", false) and p.has("hero") and int(p["hero"]) < heroes.size():
 			var h: Dictionary = heroes[int(p["hero"])]
 			if int(h["party"]) == int(p["id"]):
 				h["party"] = -1
 	parties = parties.filter(func(p): return not p.get("gone", false))
-	return false
+
+## the lands far from the captain live a day at a time: everyone covers a day's march in one
+## stride, and enemies that end up side by side settle it
+func _far_day() -> void:
+	var far := parties.filter(func(p): return not live(p) and not p.get("gone", false))
+	for p in far:
+		_think(p, far)
+		var pos := Vector2(p["x"], p["y"])
+		var tgt := Vector2(p["tx"], p["ty"])
+		var d := pos.distance_to(tgt)
+		if d < 0.5:
+			continue
+		var stride := speed(p) * 24.0
+		if d <= stride:
+			if passable(tgt.x, tgt.y):
+				p["x"] = tgt.x
+				p["y"] = tgt.y
+		else:
+			var q := Mappa.snap(self, pos + (tgt - pos) / d * stride, int(p.get("land", 0)))
+			p["x"] = q.x
+			p["y"] = q.y
+		p.erase("way")
+	_ai_clashes(far, 14.0)
 
 ## the next point to march to: straight when the way is open, otherwise round seas and peaks
 ## along the marching grid, which prefers the roads
@@ -574,7 +681,7 @@ func _way(p: Dictionary) -> Vector2:
 	var d := pos.distance_to(tgt)
 	var by_road: bool = p["kind"] != "player" or p.get("road", false)
 	# a long march by road never needs the straight line looked at
-	if d < 1.0 or ((not by_road or d < 60.0) and Mappa.clear_line(self, pos, tgt)):
+	if d < 1.0 or ((not by_road or d < 80.0) and Mappa.clear_line(self, pos, tgt)):
 		p.erase("way")
 		p.erase("way_to")
 		return tgt
@@ -628,10 +735,20 @@ func _nearest_town_id(p: Vector2, rad: float) -> int:
 			best = int(t["id"])
 	return best
 
-func _think(p: Dictionary) -> void:
+func _think(p: Dictionary, around: Array = []) -> void:
 	if p["kind"] == "player":
 		return
+	if around.is_empty():
+		around = parties
 	var pos := Vector2(p["x"], p["y"])
+	# nobody walks over the sea: a goal on another land is dropped
+	var li := int(p.get("land", 0))
+	var there := Mappa.land_at(self, Vector2(p["tx"], p["ty"]))
+	if there >= 0 and there != li and not p.get("follow", false):
+		p["tx"] = p["x"]
+		p["ty"] = p["y"]
+		if p["goal"] in ["siege", "chase", "relieve"]:
+			p["goal"] = "patrol"
 	if p["kind"] == "clan":
 		Regno.band_think(self, p)
 		return
@@ -644,7 +761,7 @@ func _think(p: Dictionary) -> void:
 		p["goal"] = "army"
 		return
 	if p["kind"] == "caravan" or p["kind"] == "villagers":
-		for o in parties:
+		for o in around:
 			# the distance first: it is far cheaper than asking who is at war with whom
 			var d := pos.distance_to(Vector2(o["x"], o["y"]))
 			if d < 25.0 and o["id"] != p["id"] and not o.get("gone", false) and o["kind"] != "caravan" and o["kind"] != "villagers" and at_war(p["f"], o["f"]):
@@ -673,7 +790,7 @@ func _think(p: Dictionary) -> void:
 	# chase or flee nearby enemies
 	var best: Dictionary = {}
 	var bd := 45.0
-	for o in parties:
+	for o in around:
 		var d := pos.distance_to(Vector2(o["x"], o["y"]))
 		if d >= bd or o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
 			continue
@@ -699,20 +816,20 @@ func _think(p: Dictionary) -> void:
 		"lord":
 			# go to an enemy town to besiege it if strong, otherwise patrol own lands
 			var target: Dictionary = {}
-			if targets.has(p["f"]) and power(p) > 1500.0 and rng.randf() < 0.6:
+			if targets.has(p["f"]) and towns[int(targets[p["f"]])].get("land", 0) == li and power(p) > 1500.0 and rng.randf() < 0.6:
 				target = towns[int(targets[p["f"]])]
 			elif power(p) > 2600.0 and rng.randf() < 0.35:
 				for t in towns:
-					if at_war(p["f"], t["f"]):
+					if t.get("land", 0) == li and at_war(p["f"], t["f"]):
 						if target.is_empty() or pos.distance_to(Vector2(t["x"], t["y"])) < pos.distance_to(Vector2(target["x"], target["y"])):
 							target = t
 			if not target.is_empty():
 				p["goal"] = "siege"
 				p["goal_id"] = target["id"]
 			else:
-				var own := towns.filter(func(t): return t["f"] == p["f"])
+				var own := towns.filter(func(t): return t["f"] == p["f"] and t.get("land", 0) == li)
 				if own.is_empty():
-					own = towns
+					own = towns.filter(func(t): return t.get("land", 0) == li)
 				target = own[rng.randi_range(0, own.size() - 1)]
 				p["goal"] = "patrol"
 			var q := _land_near(target["x"], target["y"], 5.0)
@@ -724,20 +841,21 @@ func _think(p: Dictionary) -> void:
 			p["ty"] = q.y
 
 ## AI armies that meet fight it out with a quick resolution (no field battle needed)
-func _ai_clashes() -> void:
+func _ai_clashes(list: Array, reach: float) -> void:
 	var at := PackedVector2Array()
-	for p in parties:
+	for p in list:
 		at.append(Vector2(p["x"], p["y"]))
 	var n := at.size()
+	var near2 := reach * reach
 	for i in n:
-		var a: Dictionary = parties[i]
+		var a: Dictionary = list[i]
 		if a["kind"] == "player" or a.get("gone", false):
 			continue
 		for j in n:
 			# only the few that are near are looked at more closely
-			if at[i].distance_squared_to(at[j]) > 16.0:
+			if at[i].distance_squared_to(at[j]) > near2:
 				continue
-			var b: Dictionary = parties[j]
+			var b: Dictionary = list[j]
 			if b["id"] <= a["id"] or b["kind"] == "player" or b.get("gone", false) or not at_war(a["f"], b["f"]):
 				continue
 			var pa := power(a) * rng.randf_range(0.8, 1.2)
@@ -753,7 +871,8 @@ func _ai_clashes() -> void:
 				gold += 60 + int(power(lose) / 80.0)
 				renown += 1
 				_note("La squadra di %s sconfigge %s.", [win["name"], lose["name"]])
-			if lose["kind"] == "lord" or win["kind"] == "lord":
+			# news from the far side of the world travels slowly: only what happens on your land is told
+			if (lose["kind"] == "lord" or win["kind"] == "lord") and win.get("land", 0) == home_land():
 				_note("%s (%s) sconfigge %s", [win["name"], DB.FACTIONS[win["f"]]["name"], lose["name"]])
 
 func _bleed(p: Dictionary, frac: float) -> void:
@@ -769,6 +888,8 @@ func _new_day() -> void:
 		cost += int(ceil(DB.unit(r["type"])["upkeep"] * float(r["men"]) / 10.0))
 	gold -= int(cost * Cronache.upkeep_mult(self) * float(DIFF_FX[diff]["upkeep"]) * (1.0 - Eroe.fx(self, "wage")))
 	gold -= Commercio.transport_keep(self)
+	if not ship.is_empty():
+		gold -= int(Mare.SHIPS[str(ship["kind"])]["keep"])
 	Sorte.new_day(self)
 	Truppe.day(self)
 	Cronache.new_day(self)
@@ -797,7 +918,9 @@ func _new_day() -> void:
 			r["men"] = int(r["men"] * 0.9)
 		m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 		_note("Paghe arretrate: alcuni uomini disertano.")
+	_far_day()
 	Assedi.ai_day(self)
+	_sweep()
 	Ambizioni.check(self)
 	# towns recover
 	for t in towns:
@@ -810,16 +933,42 @@ func _new_day() -> void:
 		var owned := towns.filter(func(t): return t["f"] == f).size()
 		if owned > 0 and n < 1 + owned / 2 and rng.randf() < 0.25:
 			_spawn_lord(f)
-	if parties.filter(func(p): return p["kind"] == "bandit" and not p.has("band")).size() < 10 and rng.randf() < 0.5:
-		_spawn_bandits()
+	var here := home_land()
+	var most := 10 if here == Mappa.HOME else maxi(3, int(Mappa.LANDS[here]["towns"]) / 3)
+	if parties.filter(func(p): return p["kind"] == "bandit" and not p.has("band") and p.get("land", 0) == here).size() < most and rng.randf() < 0.5:
+		_spawn_bandits(here)
 	_bands_day()
 	if day() % 5 == 0:
-		_politics()
-		_balance()
+		# every land has its own quarrels and its own giants to fear
+		for li in Mappa.LANDS.size():
+			_politics(li)
+			_balance(li)
 
-## how much of the world a realm holds
+## how much of its own land a realm holds
 func share(f: String) -> float:
-	return float(towns.filter(func(t): return t["f"] == f).size()) / maxf(1.0, towns.size())
+	var li := land_of_realm(f)
+	var all := 0
+	var mine := 0
+	for t in towns:
+		if t.get("land", 0) == li:
+			all += 1
+			if t["f"] == f:
+				mine += 1
+	return float(mine) / maxf(1.0, all)
+
+## the land a realm was born on
+func land_of_realm(f: String) -> int:
+	for li in Mappa.LANDS.size():
+		if (Mappa.LANDS[li]["realms"] as Array).has(f):
+			return li
+	for t in towns:
+		if t["f"] == f:
+			return int(t.get("land", 0))
+	return Mappa.HOME
+
+## the realms still standing on a land
+func realms_of(li: int) -> Array:
+	return (Mappa.LANDS[li]["realms"] as Array).filter(func(f): return not fallen.has(f))
 
 func active_wars() -> int:
 	var n := 0
@@ -835,13 +984,14 @@ func _declare(a: String, b: String) -> void:
 	_note("%s dichiara guerra a %s!", [DB.FACTIONS[a]["name"], DB.FACTIONS[b]["name"]])
 
 ## the great ones make the others nervous, and a world all at peace does not last
-func _balance() -> void:
-	var fs := _realms().filter(func(f): return not fallen.has(f))
+func _balance(li := 0) -> void:
+	var fs := realms_of(li)
 	if fs.size() < 2:
 		return
 	fs.sort_custom(func(a, b): return share(a) > share(b))
 	var top: String = fs[0]
-	if share(top) > 0.24:
+	# on a land of few realms the giant has to be larger to frighten the rest
+	if share(top) > maxf(0.24, 1.35 / (Mappa.LANDS[li]["realms"] as Array).size()):
 		var close := fs.filter(func(f): return f != top and neighbours(f, top) and not wars.get(_wk(f, top), false))
 		if not close.is_empty() and rng.randf() < 0.6:
 			var ally: String = close[rng.randi_range(0, close.size() - 1)]
@@ -852,7 +1002,12 @@ func _balance() -> void:
 					_note("Pace tra %s e %s.", [DB.FACTIONS[ally]["name"], DB.FACTIONS[g]["name"]])
 			_declare(ally, top)
 			return
-	if active_wars() < 3:
+	var wanted := 3 if li == Mappa.HOME else 1
+	var burning := 0
+	for k in wars:
+		if wars[k] and fs.has((k as String).split("|")[0]):
+			burning += 1
+	if burning < wanted:
 		for k in 12:
 			var a: String = fs[rng.randi_range(0, fs.size() - 1)]
 			var b: String = fs[rng.randi_range(0, fs.size() - 1)]
@@ -878,8 +1033,8 @@ func wars_of(f: String) -> int:
 			n += 1
 	return n
 
-func _politics() -> void:
-	var fs := _realms().filter(func(f): return not fallen.has(f))
+func _politics(li := 0) -> void:
+	var fs := realms_of(li)
 	if fs.size() < 2:
 		return
 	var a: String = fs[rng.randi_range(0, fs.size() - 1)]
@@ -909,8 +1064,8 @@ func _note(t: String, a: Array = []) -> void:
 # ---------------------------------------------------------------- player actions
 func move_to(x: float, y: float, by_road := false) -> void:
 	var m := me()
-	m["tx"] = clampf(x, 3, SIZE - 3)
-	m["ty"] = clampf(y, 3, SIZE - 3)
+	m["tx"] = clampf(x, 3, Mappa.W - 3)
+	m["ty"] = clampf(y, 3, Mappa.H - 3)
 	m["road"] = by_road
 
 func town_near(rad := 6.0) -> int:
@@ -1055,7 +1210,7 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	if roll < int(minf(500.0, Eroe.sk(self, "esplorare") * 2.0)):
 		ambush = true
 		theirs["morale"] = float(theirs["morale"]) - 12.0
-	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "weather": w["weather"], "ambush": ambush,
+	return {"seed": int(hours * 13.0) + pid * 101 + seed, "max_per_side": max_per_side, "biome": w["biome"], "clima": w["clima"], "weather": w["weather"], "ambush": ambush,
 		"armies": [{"regs": m["regs"], "captain": true, "faction": "player", "ai": -1, "allies": allies_regs, "guard_men": 3 + int(Eroe.fx(self, "guard"))},
 			{"regs": enemy_regs, "captain": e["captain"], "faction": e["f"], "ai": int(e["rank"]), "doctrine": str(e.get("doctrine", ""))}],
 		"mods": [mods, theirs], "enemy_id": pid, "helpers": helpers, "hero_look": hero["look"]}
@@ -1263,7 +1418,7 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 		if kind == "garrison":
 			# the assault failed: the camp stands, with what the battle changed
 			Assedi.after_assault(self, -1000 - int(e["id"]), res)
-		elif kind != "sortie" and not res.has("defence"):
+		elif kind != "sortie" and not res.has("defence") and voyage.is_empty():
 			# the company escapes a little away
 			var q := _land_near(m["x"], m["y"], 20.0)
 			m["x"] = q.x
@@ -1275,6 +1430,11 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 				var away := _land_near(e["x"], e["y"], 25.0)
 				e["tx"] = away.x
 				e["ty"] = away.y
+	if not voyage.is_empty():
+		# the boarders are beaten off or sail away with what they took: the voyage goes on
+		voyage.erase("fight")
+		if not e.is_empty() and e.get("pirate", false):
+			e["gone"] = true
 	parties = parties.filter(func(p): return p["kind"] != "garrison" and p["kind"] != "sortie")
 	m["regs"] = m["regs"].filter(func(r): return r["men"] >= 3)
 	if m["regs"].is_empty():
@@ -1344,7 +1504,8 @@ func to_dict() -> Dictionary:
 		"inv": inv, "gear": gear, "influence": influence, "influence_f": influence_f, "policies": policies, "army": army,
 		"morale": morale, "siege_camp": siege_camp,
 		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions,
-		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored}
+		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored,
+		"voyage": voyage, "ship": ship, "seen": Marshalls.raw_to_base64(seen)}
 
 func from_dict(d: Dictionary) -> void:
 	seed = int(d["seed"])
@@ -1393,6 +1554,7 @@ func from_dict(d: Dictionary) -> void:
 		st["id"] = int(st["id"])
 		st["used"] = int(st["used"])
 	Strade.build(self)
+	Mare.load_fix(self, d)
 	Commercio.load_fix(self, d)
 	diff = int(d.get("diff", 1))
 	if d.has("hero"):
@@ -1517,6 +1679,7 @@ func from_dict(d: Dictionary) -> void:
 	# JSON turns ints into floats: tidy the numbers we compare
 	for t in towns:
 		t["id"] = int(t["id"])
+		t["land"] = int(t.get("land", 0))
 		t["tourney"] = int(t.get("tourney", 0))
 		if t.has("siege"):
 			for k in t["siege"]:
@@ -1530,6 +1693,7 @@ func from_dict(d: Dictionary) -> void:
 			t["pool"][k] = int(t["pool"][k])
 	for p in parties:
 		p["id"] = int(p["id"])
+		p["land"] = int(p.get("land", 0))
 		p["rank"] = int(p["rank"])
 		p["goal_id"] = int(p["goal_id"])
 		for r in p["regs"]:

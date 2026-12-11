@@ -6,7 +6,7 @@ extends RefCounted
 ## - the best trade routes are worked out from the ledger;
 ## - the merchants' guild hands out commissions and ranks you (Garzone .. Console);
 ## - banks in the capitals take deposits and lend at interest; debts fall due;
-## - ships sail between ports (a fare, days at sea, storms and pirates);
+## - the sea and its ships are in Mare;
 ## - towns of other realms take a duty on what you sell;
 ## - warehouses keep goods in towns where you hold a workshop or a fief;
 ## - places of work (mines, quarries, salt pans, sawmills, mills) can be bought and pay every day.
@@ -101,6 +101,20 @@ static func specialize(c: Campaign, t: Dictionary) -> void:
 			spec.append_array(["formaggio", "birra", "panno"])
 		"coast":
 			spec.append_array(["vetro", "olio"])
+		"boreali":
+			spec.append_array(["pelli", "birra", "legno"])
+		"steppa":
+			spec.append_array(["cuoio", "lana", "formaggio"])
+		"monti":
+			spec.append_array(["argento", "attrezzi", "formaggio"])
+		"deserto":
+			spec.append_array(["spezie", "vetro", "tinture"] if int(t["id"]) % 2 == 0 else ["sale", "tinture", "vasellame"])
+		"savana":
+			spec.append_array(["spezie", "cuoio", "argento"] if int(t["id"]) % 2 == 0 else ["tinture", "pelli", "vasellame"])
+		"foresta":
+			spec.append_array(["spezie", "seta", "arredi"] if int(t["id"]) % 2 == 0 else ["spezie", "tinture", "legno"])
+		"isole":
+			spec.append_array(["spezie", "sale", "pesce"])
 		_:
 			spec.append_array(["vino", "olio", "miele"])
 	if int(t["id"]) % 5 == 0:
@@ -120,9 +134,13 @@ static func specialize(c: Campaign, t: Dictionary) -> void:
 		pool = ["grano", "vino", "sale", "panno", "olio", "legno", "birra"]
 	elif wet >= 3:
 		pool = ["legno", "ferro", "lana", "grano", "attrezzi", "formaggio", "pelli"]
-	elif cul == "north":
+	elif cul == "north" or cul == "boreali":
 		pool = ["vino", "olio", "sale", "uva", "vetro", "miele", "pesce"]
-	elif cul == "coast":
+	elif cul == "steppa" or cul == "savana":
+		pool = ["attrezzi", "sale", "panno", "vino", "ferro", "vetro", "carta"]
+	elif cul == "deserto" or cul == "foresta":
+		pool = ["grano", "legno", "ferro", "lana", "attrezzi", "panno", "formaggio"]
+	elif cul == "coast" or cul == "isole":
 		pool = ["grano", "ferro", "legno", "attrezzi", "cuoio", "birra", "arredi"]
 	else:
 		pool = ["legno", "pelli", "ferro", "lana", "formaggio", "carta", "sale"]
@@ -147,34 +165,43 @@ static func _place_works(c: Campaign) -> void:
 	for s in c.sites:
 		id = maxi(id, int(s["id"]) + 1)
 	var plan := {"miniera": 8, "cava": 6, "saline": 6, "segheria": 7, "mulino": 7}
-	for kind in plan:
-		var names: Array = SITE_NAMES[kind]
-		var placed := 0
-		for tries in 900:
-			if placed >= int(plan[kind]):
-				break
-			var x := c.rng.randf_range(30, Campaign.SIZE - 30)
-			var y := c.rng.randf_range(30, Campaign.SIZE - 30)
-			var h := c.height(x, y)
-			var ok := false
-			match kind:
-				"miniera":
-					ok = h > 0.4 and h < 0.58
-				"cava":
-					ok = h > 0.26 and h < 0.45
-				"saline":
-					ok = h > 0.01 and h < 0.05 and _near_sea(c, x, y)
-				"segheria":
-					ok = h > 0.15 and h < 0.4
-				"mulino":
-					ok = h > 0.03 and h < 0.25 and _near_river(c, x, y) < 22.0
-			if not ok or not Mappa.reachable(c, x, y) or Cronache._crowded(c, x, y, 30.0):
-				continue
-			var g: Array = WORK[kind]["goods"]
-			c.sites.append({"id": id, "kind": kind, "name": names[placed % names.size()] + ("" if placed < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][placed % 4]),
-				"x": x, "y": y, "used": -99, "comp": "", "prod": g[placed % g.size()], "owner": "", "guard": 0, "stock": 0.0})
-			id += 1
-			placed += 1
+	var sh := Mappa.shapes(c.seed)
+	var seen := {}
+	for li in Mappa.LANDS.size():
+		var at: Vector2 = sh[li]["at"]
+		var reach: Vector2 = sh[li]["r"] * 1.3
+		var share := float(Mappa.LANDS[li]["towns"]) / float(Mappa.LANDS[Mappa.HOME]["towns"])
+		for kind in plan:
+			var names: Array = SITE_NAMES[kind]
+			var want := maxi(1, int(round(float(plan[kind]) * share)))
+			var placed := 0
+			for tries in 500:
+				if placed >= want:
+					break
+				var x := clampf(c.rng.randf_range(at.x - reach.x, at.x + reach.x), 30.0, Mappa.W - 30.0)
+				var y := clampf(c.rng.randf_range(at.y - reach.y, at.y + reach.y), 30.0, Mappa.H - 30.0)
+				var h := c.height(x, y)
+				var ok := false
+				match kind:
+					"miniera":
+						ok = h > 0.36 and h < 0.58
+					"cava":
+						ok = h > 0.24 and h < 0.45
+					"saline":
+						ok = h > 0.005 and h < 0.06 and _near_sea(c, x, y)
+					"segheria":
+						ok = h > 0.14 and h < 0.4 and Mappa.biome_at(c, x, y) != Mappa.DESERTO
+					"mulino":
+						ok = h > 0.03 and h < 0.25 and _near_river(c, x, y) < 24.0
+				if not ok or not Mappa.reachable(c, x, y, li) or Cronache._crowded(c, x, y, 30.0):
+					continue
+				var g: Array = WORK[kind]["goods"]
+				var n := int(seen.get(kind, 0))
+				seen[kind] = n + 1
+				c.sites.append({"id": id, "kind": kind, "name": names[n % names.size()] + ("" if n < names.size() else " " + ["di Sopra", "di Sotto", "di Levante", "di Mezzo"][int(n / names.size() - 1) % 4]),
+					"x": x, "y": y, "used": -99, "comp": "", "prod": g[placed % g.size()], "owner": "", "guard": 0, "stock": 0.0})
+				id += 1
+				placed += 1
 
 static func _near_sea(c: Campaign, x: float, y: float) -> bool:
 	for k in 8:
@@ -194,10 +221,15 @@ static func _near_river(c: Campaign, x: float, y: float) -> float:
 
 static func new_day(c: Campaign) -> void:
 	var day := c.day()
+	var here := c.home_land()
 	for t in c.towns:
 		if not t.has("stock"):
 			continue
-		_produce(c, t)
+		# the markets of far lands are looked at every few days, with a longer stride
+		if t.get("land", 0) == here:
+			_produce(c, t)
+		elif (day + int(t["id"])) % 5 == 0:
+			_produce(c, t, 0.30)
 	_works_day(c)
 	_bank_day(c, day)
 	_orders_day(c, day)
@@ -207,7 +239,7 @@ static func new_day(c: Campaign) -> void:
 
 ## the market settles back to what the town is: its trades heap up what it makes, its people eat
 ## into what it lacks, and what a merchant has changed fades in a couple of weeks
-static func _produce(c: Campaign, t: Dictionary) -> void:
+static func _produce(c: Campaign, t: Dictionary, pace := 0.07) -> void:
 	var st: Dictionary = t["stock"]
 	var closed: bool = t.get("port", false) and Eventi.sea_closed(c)
 	for g in Borghi.GOODS:
@@ -215,7 +247,7 @@ static func _produce(c: Campaign, t: Dictionary) -> void:
 		if closed and LUXURY.has(g):
 			e *= 0.4
 		var now := float(st.get(g, 0.0))
-		st[g] = now + (e - now) * 0.07
+		st[g] = now + (e - now) * pace
 	Borghi._prices(c, t)
 
 static func duty(c: Campaign, t: Dictionary) -> float:
@@ -607,61 +639,10 @@ static func _bank_day(c: Campaign, day: int) -> void:
 				c.bank["loan"] = int(c.bank["loan"]) - seize
 				c._note("Il banco trattiene %d fiorini dal vostro conto per il debito.", [seize])
 
-# ---------------------------------------------------------------- ships
+# ---------------------------------------------------------------- the sea (see Mare)
 
 static func at_port(c: Campaign) -> Dictionary:
-	var m := c.me()
-	for t in c.towns:
-		if t.get("port", false) and Vector2(t["x"], t["y"]).distance_to(Vector2(m["x"], m["y"])) < 14.0:
-			return t
-	return {}
-
-static func sail_days(a: Dictionary, b: Dictionary) -> int:
-	return maxi(1, int(ceil(Vector2(a["x"], a["y"]).distance_to(Vector2(b["x"], b["y"])) / 110.0)))
-
-static func sail_cost(c: Campaign, a: Dictionary, b: Dictionary) -> int:
-	var d := Vector2(a["x"], a["y"]).distance_to(Vector2(b["x"], b["y"]))
-	return int(d * 0.35 + c.men(c.me()) * 0.6 + Cronache.cargo_count(c) * 0.5)
-
-## board a ship: pay, spend the days at sea, land in the other port (storms and pirates on the way)
-static func sail(c: Campaign, b: Dictionary) -> String:
-	var a := at_port(c)
-	if a.is_empty():
-		return "Non siete in un porto."
-	if not b.get("port", false) or a == b:
-		return "Là non si arriva per mare."
-	if Eventi.sea_closed(c):
-		return "Il mare è in tempesta: nessuna nave lascia il porto."
-	if c.hostile_to_player(b["f"]) and b["f"] != "player":
-		return "Nessun capitano vi porta in un porto nemico."
-	var cost := sail_cost(c, a, b)
-	if c.gold < cost:
-		return "Il nolo costa %d fiorini." % cost
-	c.gold -= cost
-	var days := sail_days(a, b)
-	var winter := Cronache.season(c) == "Inverno"
-	if c.rng.randf() < (0.18 if winter else 0.06):
-		days += 1
-		_lose_cargo(c, 0.1)
-		c._note("Una burrasca allunga la traversata e guasta parte del carico.")
-	if c.rng.randf() < 0.07:
-		if c.men(c.me()) >= 80:
-			c.renown += 2
-			c._note("I pirati abbordano la nave, ma la compagnia li ricaccia in mare.")
-		else:
-			_lose_cargo(c, 0.3)
-			c.gold = int(c.gold * 0.9)
-			c._note("I pirati abbordano la nave e si portano via parte del carico e della cassa.")
-	for k in days:
-		c.hours += 24.0
-		c._new_day()
-	var m := c.me()
-	m["x"] = float(b["x"]) + 6.0
-	m["y"] = float(b["y"]) + 6.0
-	m["tx"] = m["x"]
-	m["ty"] = m["y"]
-	c._note("La compagnia sbarca a %s dopo %d giorni di mare.", [b["name"], days])
-	return ""
+	return Mare.at_port(c)
 
 static func _lose_cargo(c: Campaign, frac: float) -> void:
 	for g in c.cargo.keys():
@@ -847,7 +828,7 @@ static func caravan_leg(c: Campaign, cv: Dictionary) -> void:
 		else:
 			for r in routes(c, 8, here, room, capital):
 				var b: Dictionary = c.towns[int(r["to"])]
-				if Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < CARAVAN_REACH:
+				if b.get("land", 0) == t.get("land", 0) and Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])) < CARAVAN_REACH:
 					to = int(r["to"])
 					good = r["good"]
 					break
@@ -855,7 +836,7 @@ static func caravan_leg(c: Campaign, cv: Dictionary) -> void:
 				# no known route: carry a speciality to a town that lacks it
 				for g in t.get("spec", []):
 					for b2 in c.towns:
-						if b2.get("kind", "town") == "town" and (b2.get("want", []) as Array).has(g) and not c.hostile_to_player(b2["f"]) \
+						if b2.get("kind", "town") == "town" and b2.get("land", 0) == t.get("land", 0) and (b2.get("want", []) as Array).has(g) and not c.hostile_to_player(b2["f"]) \
 							and Vector2(b2["x"], b2["y"]).distance_to(Vector2(t["x"], t["y"])) < CARAVAN_REACH:
 							to = int(b2["id"])
 							good = g
@@ -865,10 +846,10 @@ static func caravan_leg(c: Campaign, cv: Dictionary) -> void:
 	elif not route.is_empty():
 		to = int(route["a"])
 	if to < 0 or to == here:
-		var ok := c.towns.filter(func(o): return o.get("kind", "town") == "town" and int(o["id"]) != here and not c.hostile_to_player(o["f"]) \
+		var ok := c.towns.filter(func(o): return o.get("kind", "town") == "town" and o.get("land", 0) == cv.get("land", 0) and int(o["id"]) != here and not c.hostile_to_player(o["f"]) \
 			and Vector2(o["x"], o["y"]).distance_to(Vector2(cv["x"], cv["y"])) < CARAVAN_REACH)
 		if ok.is_empty():
-			ok = c.towns.filter(func(o): return o.get("kind", "town") == "town" and int(o["id"]) != here)
+			ok = c.towns.filter(func(o): return o.get("kind", "town") == "town" and o.get("land", 0) == cv.get("land", 0) and int(o["id"]) != here)
 		to = int(ok[c.rng.randi_range(0, ok.size() - 1)]["id"])
 		good = ""
 	var dest: Dictionary = c.towns[to]

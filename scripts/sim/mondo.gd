@@ -45,14 +45,17 @@ static func lord_key(p: Dictionary) -> String:
 
 # ---------------------------------------------------------------- roads
 static func spawn_caravan(c: Campaign) -> void:
-	var realms := c._realms()
+	# the roads you travel are the busy ones: most caravans set out on your own land
+	var realms := c.realms_of(c.home_land()) if c.rng.randf() < 0.75 else c._realms()
+	if realms.is_empty():
+		realms = c._realms()
 	var f: String = realms[c.rng.randi_range(0, realms.size() - 1)]
 	var own := c.towns.filter(func(t): return t["f"] == f)
 	if own.size() < 1:
 		return
 	var a: Dictionary = own[c.rng.randi_range(0, own.size() - 1)]
 	# on a large map merchants go to towns within a few days' march, and by preference where their goods are wanted
-	var dests := c.towns.filter(func(t): return t["id"] != a["id"] and not c.at_war(f, t["f"]) and t.get("kind", "town") == "town" \
+	var dests := c.towns.filter(func(t): return t["id"] != a["id"] and t.get("land", 0) == a.get("land", 0) and not c.at_war(f, t["f"]) and t.get("kind", "town") == "town" \
 		and Vector2(t["x"], t["y"]).distance_to(Vector2(a["x"], a["y"])) < 480.0)
 	if dests.is_empty():
 		return
@@ -86,7 +89,9 @@ static func spawn_caravan(c: Campaign) -> void:
 	cv["ty"] = float(b["y"]) + 3.0
 
 static func spawn_villagers(c: Campaign) -> void:
-	var vill := c.sites.filter(func(s): return s["kind"] == "villaggio")
+	var li := c.home_land()
+	var near := c.rng.randf() < 0.8
+	var vill := c.sites.filter(func(s): return s["kind"] == "villaggio" and (not near or c.towns[int(s.get("town", 0))].get("land", 0) == li))
 	if vill.is_empty():
 		return
 	var s: Dictionary = vill[c.rng.randi_range(0, vill.size() - 1)]
@@ -146,11 +151,11 @@ static func lost_on_road(c: Campaign, p: Dictionary) -> void:
 
 static func new_day(c: Campaign) -> void:
 	# a trip lasts a day or two: each morning many set out again, or the roads fall empty
-	var cv := c.parties.filter(func(p): return p["kind"] == "caravan").size()
+	var cv := c.parties.filter(func(p): return p["kind"] == "caravan" and p.get("land", 0) == c.home_land()).size()
 	for k in mini(10, 22 - cv):
 		if c.rng.randf() < 0.85:
 			spawn_caravan(c)
-	var vl := c.parties.filter(func(p): return p["kind"] == "villagers").size()
+	var vl := c.parties.filter(func(p): return p["kind"] == "villagers" and p.get("land", 0) == c.home_land()).size()
 	for k in mini(8, 18 - vl):
 		if c.rng.randf() < 0.8:
 			spawn_villagers(c)
@@ -447,7 +452,7 @@ static func town_quest(c: Campaign, tid: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = c.seed * 31 + tid * 977 + int(c.day() / 7)
 	var kind := rng.randi_range(0, 2)
-	var others := c.towns.filter(func(o): return o["id"] != tid and not c.hostile_to_player(o["f"]))
+	var others := c.towns.filter(func(o): return o["id"] != tid and o.get("land", 0) == t.get("land", 0) and not c.hostile_to_player(o["f"]))
 	if kind == 0 and not others.is_empty():
 		var d: Dictionary = others[rng.randi_range(0, others.size() - 1)]
 		var goods := Cronache.GOODS.keys()

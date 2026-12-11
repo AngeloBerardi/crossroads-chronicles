@@ -157,7 +157,7 @@ static func band_think(c: Campaign, p: Dictionary) -> void:
 	var best: Dictionary = {}
 	var bd := 70.0
 	for o in c.parties:
-		if o["kind"] == "bandit" and not o.get("gone", false):
+		if o["kind"] == "bandit" and not o.get("gone", false) and o.get("land", 0) == p.get("land", 0):
 			var d := pos.distance_to(Vector2(o["x"], o["y"]))
 			if d < bd and c.power(o) < c.power(p) * 1.1:
 				bd = d
@@ -191,8 +191,10 @@ static func own_caravan(c: Campaign, tid: int, capital := 600, guards := 0, rout
 	var cost := caravan_cost(capital, guards)
 	if c.gold < cost:
 		return "Oro insufficiente."
-	c.gold -= cost
 	var t: Dictionary = c.towns[tid]
+	if not route.is_empty() and (c.towns[int(route["a"])].get("land", 0) != t.get("land", 0) or c.towns[int(route["b"])].get("land", 0) != t.get("land", 0)):
+		return "Le carovane non attraversano il mare."
+	c.gold -= cost
 	var regs: Array = [{"type": "spears", "men": 6, "xp": 1}, {"type": "lightcav", "men": 3, "xp": 1}]
 	if guards >= 1:
 		regs.append({"type": "crossbows", "men": 10, "xp": 1})
@@ -307,11 +309,14 @@ static func new_day(c: Campaign) -> void:
 		if c.day() % 10 == 0:
 			new_feast(c)
 	# lords at war raid the villages of their enemies
+	var villages := c.sites.filter(func(s): return s["kind"] == "villaggio")
+	var here := c.home_land()
 	for p in c.parties:
 		if p["kind"] != "lord" or p.get("gone", false):
 			continue
-		for s in c.sites:
-			if s["kind"] != "villaggio" or c.day() - int(s["used"]) < 8:
+		var px := float(p["x"])
+		for s in villages:
+			if absf(float(s["x"]) - px) > 18.0 or c.day() - int(s["used"]) < 8:
 				continue
 			if Vector2(s["x"], s["y"]).distance_to(Vector2(p["x"], p["y"])) > 18.0:
 				continue
@@ -321,12 +326,14 @@ static func new_day(c: Campaign) -> void:
 				for t in c.towns:
 					if t["f"] == owner:
 						t["prosper"] = maxf(0.5, float(t.get("prosper", 1.0)) - 0.04)
-				c._note("%s saccheggia %s.", [p["name"], s["name"]])
+				if p.get("land", 0) == here:
+					c._note("%s saccheggia %s.", [p["name"], s["name"]])
 				break
 	# brigand lairs breed bands
 	if c.day() % 5 == 0:
 		for s in c.sites:
-			if s.get("lair", false) and c.parties.filter(func(p): return p["kind"] == "bandit").size() < 18:
+			var land := Mappa.land_at(c, Vector2(s["x"], s["y"])) if s.get("lair", false) else -1
+			if land >= 0 and c.parties.filter(func(p): return p["kind"] == "bandit" and p.get("land", 0) == land).size() < 18:
 				var q := c._land_near(s["x"], s["y"], 15.0)
 				var b := c._party("bandit", "bandits", "Briganti", q.x, q.y, [{"type": "bandits", "men": c.rng.randi_range(6, 12), "xp": 0}, {"type": "brigands", "men": c.rng.randi_range(3, 7), "xp": 0}], false, 0)
 				b["goal"] = "roam"

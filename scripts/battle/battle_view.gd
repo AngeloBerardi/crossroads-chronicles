@@ -3,9 +3,9 @@ extends Node3D
 ## Draws a BattleSim: terrain, meadows, woods, far hills and crags, every soldier (MultiMesh, animated on the GPU), banners, arrows,
 ## order previews. It never changes the sim.
 
-const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
+const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand", "bor_levy", "bor_axes", "bor_hunters", "bor_shields", "bor_skiers", "bor_hearth", "bor_riders", "jarlguard", "bearskins", "greywolves", "ste_herder", "ste_fieldarch", "ste_lightlance", "ste_horsearch", "ste_steppebow", "ste_cataphract", "ste_falcons", "hordeguard", "khaneagles", "mon_levy", "mon_pikes", "mon_xbow", "mon_close", "mon_axes", "mon_heavyxbow", "mon_riders", "ironsquare", "des_levy", "des_dunes", "des_slings", "des_sabres", "des_camels", "des_fire", "des_veiled", "sapphirelances", "sultanbows", "sav_levy", "sav_jav", "sav_runners", "sav_shields", "sav_archers", "sav_lions", "sav_elephants", "livingtowers", "hidewall", "for_levy", "for_blow", "for_bamboo", "for_ambush", "for_vault", "for_panther", "for_buffalo", "templeguard", "poisonmasters", "iso_levy", "iso_marines", "iso_harpoon", "iso_boarders", "iso_bowmen", "iso_corsairs", "iso_guns", "admiralguard", "pearldivers", "hoplites"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
-const MOUNTED := ["cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "brenta"]
+const MOUNTED := ["cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "brenta", "bor_riders", "ste_lightlance", "ste_horsearch", "ste_cataphract", "ste_falcons", "hordeguard", "khaneagles", "mon_riders", "des_camels", "des_veiled", "sapphirelances", "sultanbows", "sav_elephants", "livingtowers", "for_buffalo"]
 const LOD_NEAR := 20.0    # metres from the eye: the full model within, the middle one beyond
 const LOD_MID := 55.0     # and the light one beyond this
 const SHADOWS_OWN := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -516,7 +516,7 @@ func _terrain() -> void:
 	ground.mesh = st.commit()
 	ground_mat = ShaderMaterial.new()
 	ground_mat.shader = load("res://shaders/ground.gdshader")
-	var gc: Array = Look.grass(t.biome)
+	var gc: Array = Look.grass(t.biome, t.clima)
 	ground_mat.set_shader_parameter("grass_a", gc[0])
 	ground_mat.set_shader_parameter("grass_b", gc[1])
 	ground_mat.set_shader_parameter("grass_dry", gc[2])
@@ -578,16 +578,17 @@ func _far_land() -> void:
 	# woods in clumps on the far hills
 	var broad: Array = []
 	var firs: Array = []
-	for k in int([500, 1400, 2200][Settings.quality]):
+	var hills: Array = CLIMES[t.clima]["hills"]
+	for k in int([500, 1400, 2200][Settings.quality] * float(hills[2])):
 		var x := rng.randf_range(-230.0, t.w + 230.0)
 		var y := rng.randf_range(-230.0, t.h + 230.0)
 		var d := _outside(x, y)
 		if d < 34.0 or n.get_noise_2d(x * 3.0, y * 3.0) < 0.1 or _in_town_area(x, y):
 			continue
 		var p := Vector3(x, _far_y(n, x, y) - 0.4, y)
-		(firs if (snow or n.get_noise_2d(x * 1.3 + 90.0, y * 1.3) > 0.12) else broad).append(p)
-	Flora.scatter(self, Flora.far("broad"), broad, rng, 1.0, 1.7, mat)
-	Flora.scatter(self, Flora.far("fir"), firs, rng, 1.0, 1.6, mat)
+		(firs if ((snow and t.clima == 0) or n.get_noise_2d(x * 1.3 + 90.0, y * 1.3) > 0.12) else broad).append(p)
+	Flora.scatter(self, Flora.far(hills[0]), broad, rng, 1.0, 1.7, mat)
+	Flora.scatter(self, Flora.far(hills[1]), firs, rng, 1.0, 1.6, mat)
 	# crags: two tall ones beyond the enemy, others around
 	var crags: Array = []
 	var spots := [Vector2(t.w * 0.12, -72.0), Vector2(t.w * 0.86, -128.0), Vector2(-86.0, t.h * 0.34), Vector2(t.w + 74.0, t.h * 0.18),
@@ -627,11 +628,11 @@ func _meadow() -> void:
 	var grows := func(x: float, y: float) -> float:
 		if _field_at(x, y) >= 0 or (sim.siege and (y - sim.wall_y) * sim.out < 2.0):
 			return 0.0
-		var k := 1.0
+		var k: float = float(CLIMES[t.clima]["grass"])
 		if x > 0.0 and y > 0.0 and x < t.w and y < t.h:
-			k = 1.0 - 0.7 * _wood_at(x, y)
+			k *= 1.0 - 0.7 * _wood_at(x, y)
 		return k
-	meadow.build(t.w, t.h, _ground_y, grows, Look.grass(t.biome), 0.8 if t.biome == "autumn" else 0.2, 1.0 if t.biome == "snow" else 0.0, rng)
+	meadow.build(t.w, t.h, _ground_y, grows, Look.grass(t.biome, t.clima), 0.8 if t.biome == "autumn" else 0.2, 1.0 if t.biome == "snow" else 0.0, rng)
 
 ## how wooded a point is (0..1), smoothed between the grid points
 func _wood_at(x: float, y: float) -> float:
@@ -652,6 +653,37 @@ func _in_town(p: Vector3) -> bool:
 func _keep_out(list: Array) -> Array:
 	return list.filter(func(p): return not _in_town(p))
 
+## what grows on a battlefield of each climate (the index is Mappa.biome). "wood" and "lone": the trees
+## of the woods and of the open ground with their shares (empty: the countryside of home, in code);
+## "line": the two trees of the horizon; "hills": the far clumps on the hills (and how many);
+## "scrub": the colour of the bushes (none: green ones); "grass": how much grass; "plots": the fields
+const CLIMES := [
+	{"wood": [], "lone": [], "line": ["oak", "fir"], "hills": ["broad", "fir", 1.0], "grass": 1.0, "plots": 3, "plants": true},
+	{"wood": [["pine", 0.3], ["oak", 0.32], ["olive", 0.2], ["cypress", 0.18]], "lone": [], "line": ["pine", "olive"], "hills": ["umbrella", "olive", 1.0],
+		"scrub": Color(0.33, 0.36, 0.17), "grass": 0.85, "plots": 3, "plants": true},
+	{"wood": [["fir", 0.55], ["larch", 0.25], ["birch", 0.2]], "lone": [["fir", 0.5], ["birch", 0.3], ["heath", 0.2]], "line": ["fir", "larch"],
+		"hills": ["fir", "fir", 1.4], "scrub": Color(0.1, 0.2, 0.1), "grass": 0.9, "plots": 1, "plants": true},
+	{"wood": [["heath", 0.6], ["fir", 0.4]], "lone": [["heath", 0.8], ["birch", 0.2]], "line": ["heath", "fir"],
+		"hills": ["scrub", "fir", 0.45], "scrub": Color(0.38, 0.27, 0.14), "grass": 0.5, "plots": 0, "plants": false},
+	{"wood": [["scrub", 0.7], ["birch", 0.15], ["poplar", 0.15]], "lone": [["scrub", 0.85], ["poplar", 0.15]], "line": ["scrub", "poplar"],
+		"hills": ["scrub", "column", 0.3], "scrub": Color(0.5, 0.42, 0.18), "grass": 1.0, "plots": 2, "plants": true},
+	{"wood": [["palm", 0.5], ["scrub", 0.5]], "lone": [["cactus", 0.45], ["scrub", 0.4], ["palm", 0.15]], "line": ["scrub", "cactus"],
+		"hills": ["scrub", "cactus", 0.22], "scrub": Color(0.58, 0.47, 0.27), "grass": 0.06, "plots": 0, "plants": false},
+	{"wood": [["acacia", 0.6], ["baobab", 0.1], ["scrub", 0.3]], "lone": [["acacia", 0.45], ["scrub", 0.45], ["baobab", 0.1]], "line": ["acacia", "scrub"],
+		"hills": ["acacia", "scrub", 0.45], "scrub": Color(0.55, 0.43, 0.15), "grass": 1.0, "plots": 1, "plants": true},
+	{"wood": [["jungle", 0.4], ["palm", 0.18], ["broadleaf", 0.27], ["bamboo", 0.15]], "lone": [["palm", 0.4], ["broadleaf", 0.4], ["bamboo", 0.2]],
+		"line": ["jungle", "palm"], "hills": ["jungle", "palm", 1.5], "scrub": Color(0.08, 0.24, 0.07), "grass": 1.0, "plots": 1, "plants": true},
+]
+
+## a name from a list of [name, share] by a roll in 0..1
+static func _choose(table: Array, r: float) -> String:
+	var left := r
+	for row in table:
+		left -= float(row[1])
+		if left <= 0.0:
+			return str(row[0])
+	return str((table[table.size() - 1] as Array)[0])
+
 ## woods, lone trees, a tree line on the horizon, bushes, stones, logs and grass
 func _vegetation() -> void:
 	var t := sim.terrain
@@ -671,6 +703,26 @@ func _vegetation() -> void:
 	var firs: Array = []
 	var birches: Array = []
 	var bushes: Array = []
+	var cypresses: Array = []
+	var pines: Array = []
+	var olives: Array = []
+	var clima: int = t.clima
+	var zone: Dictionary = CLIMES[clima]
+	# the trees of other climates, by name
+	var more := {}
+	var put := func(sp: String, p: Vector3) -> void:
+		match sp:
+			"oak": oaks.append(p)
+			"chestnut": chestnuts.append(p)
+			"fir": firs.append(p)
+			"birch": birches.append(p)
+			"cypress": cypresses.append(p)
+			"pine": pines.append(p)
+			"olive": olives.append(p)
+			_:
+				if not more.has(sp):
+					more[sp] = []
+				(more[sp] as Array).append(p)
 	for j in N:
 		for i in N:
 			if t.forest[j * N + i] != 1:
@@ -688,7 +740,9 @@ func _vegetation() -> void:
 				var y := j * t.h / (N - 1) + rng.randf_range(-2.0, 2.0)
 				var p := Vector3(x, t.height_view(x, y) - 0.1, y)
 				var r := rng.randf()
-				if snow or r < 0.3:
+				if not (zone["wood"] as Array).is_empty():
+					put.call(_choose(zone["wood"], r), p)
+				elif snow or r < 0.3:
 					firs.append(p)
 				elif r < 0.4:
 					birches.append(p)
@@ -701,9 +755,6 @@ func _vegetation() -> void:
 				var y2 := j * t.h / (N - 1) + rng.randf_range(-2.5, 2.5)
 				bushes.append(Vector3(x2, t.height_view(x2, y2), y2))
 	# lone trees and rows of cypresses in the open: the Italian countryside
-	var cypresses: Array = []
-	var pines: Array = []
-	var olives: Array = []
 	var deploy := [sim.deploy_zone(0), sim.deploy_zone(1)]
 	for k in int(18 * tk):
 		var x := rng.randf_range(8, t.w - 8)
@@ -712,7 +763,9 @@ func _vegetation() -> void:
 			continue
 		var p := Vector3(x, t.height_view(x, y) - 0.1, y)
 		var r := rng.randf()
-		if snow:
+		if not (zone["lone"] as Array).is_empty():
+			put.call(_choose(zone["lone"], r), p)
+		elif snow:
 			firs.append(p)
 		elif r < 0.35:
 			# a short row of cypresses along a lane
@@ -744,13 +797,19 @@ func _vegetation() -> void:
 			2: x = -d; y = u * t.h
 			_: x = t.w + d; y = u * t.h
 		var p := Vector3(x, _ground_y(x, y) - 0.2, y)
-		(far_firs if (snow or rng.randf() < 0.35) else far).append(p)
-	for lst in [oaks, chestnuts, firs, birches, cypresses, pines, olives, bushes]:
+		(far_firs if ((snow and clima == 0) or rng.randf() < 0.35) else far).append(p)
+	var made := {}
+	var rads: Array = []
+	for k in more:
+		made[k] = Flora.make(k, t.seed + 20 + (k as String).length(), lod)
+		var box: AABB = (made[k] as Mesh).get_aabb()
+		rads.append([more[k], maxf(box.size.x, box.size.z) * 0.5 * 1.05])
+	for lst in [oaks, chestnuts, firs, birches, cypresses, pines, olives, bushes] + more.values():
 		var kept := _keep_out(lst)
 		lst.clear()
 		lst.append_array(kept)
 	# crowns touch, they do not grow into each other (radii of the models, at their mean size)
-	Flora.space_out([[cypresses, 1.0], [pines, 3.7], [oaks, 2.8], [chestnuts, 3.1], [olives, 2.3], [firs, 2.2], [birches, 1.4], [bushes, 1.3]])
+	Flora.space_out([[cypresses, 1.0], [pines, 3.7], [oaks, 2.8], [chestnuts, 3.1], [olives, 2.3], [firs, 2.2], [birches, 1.4], [bushes, 1.3]] + rads)
 	var planted := [
 		[Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat), "broad"],
 		[Flora.scatter(self, Flora.chestnut(t.seed + 9, lod), chestnuts, rng, 0.8, 1.2, mat), "chestnut"],
@@ -759,12 +818,15 @@ func _vegetation() -> void:
 		[Flora.scatter(self, Flora.cypress(t.seed + 3, lod), cypresses, rng, 0.85, 1.15, mat), "column"],
 		[Flora.scatter(self, Flora.stone_pine(t.seed + 4, lod), pines, rng, 0.85, 1.2, mat), "umbrella"],
 		[Flora.scatter(self, Flora.olive(t.seed + 5, lod), olives, rng, 0.9, 1.25, mat), "olive"]]
+	for k in more:
+		planted.append([Flora.scatter(self, made[k], more[k], rng, 0.85, 1.3, mat), Flora.FAR_KIND[k]])
 	if sh:
 		for p in planted:
 			Flora.shade(p[0], Flora.far(p[1]))
-	Flora.scatter(self, Flora.oak(t.seed + 7, 2), far, rng, 1.0, 1.6, mat)
-	Flora.scatter(self, Flora.fir(t.seed + 8, 2), far_firs, rng, 1.0, 1.5, mat)
-	Flora.scatter(self, Flora.bush(t.seed, lod), bushes, rng, 0.8, 1.6, mat)
+	var line: Array = zone["line"]
+	Flora.scatter(self, Flora.make(line[0], t.seed + 7, 2), far, rng, 1.0, 1.6, mat)
+	Flora.scatter(self, Flora.make(line[1], t.seed + 8, 2), far_firs, rng, 1.0, 1.5, mat)
+	Flora.scatter(self, Flora.scrub(t.seed, lod, zone["scrub"]) if zone.has("scrub") and clima != Mappa.BOREALE else Flora.bush(t.seed, lod), bushes, rng, 0.8, 1.6, mat)
 	# stones, small clusters, and a few fallen logs
 	var stones: Array = []
 	for k in 14:
@@ -774,7 +836,7 @@ func _vegetation() -> void:
 			var sx := x + rng.randf_range(-2.5, 2.5)
 			var sy := y + rng.randf_range(-2.5, 2.5)
 			stones.append(Vector3(sx, t.height_view(sx, sy), sy))
-	Flora.scatter(self, Flora.stone(t.seed, not snow), _keep_out(stones), rng, 0.35, 1.3, mat)
+	Flora.scatter(self, Flora.stone(t.seed, not snow and clima in [0, Mappa.MEDITERRANEO, Mappa.BOREALE, Mappa.GIUNGLA]), _keep_out(stones), rng, 0.35, 1.3, mat)
 	var logs: Array = []
 	for k in 6:
 		var x := rng.randf_range(5, t.w - 5)
@@ -782,7 +844,7 @@ func _vegetation() -> void:
 		logs.append(Vector3(x, t.height_view(x, y), y))
 	Flora.scatter(self, Flora.log_mesh(), _keep_out(logs), rng, 0.8, 1.2, mat)
 	# on the lightest quality there are no blades (Meadow): a few tufts stand in for them
-	var tufts: int = 0 if (snow or Settings.quality > 0) else 1500
+	var tufts: int = 0 if (snow or Settings.quality > 0) else int(1500 * float(zone["grass"]))
 	var grass: Array = []
 	var flowers: Array = []
 	for k in tufts:
@@ -801,7 +863,7 @@ func _vegetation() -> void:
 	Flora.scatter(self, Flora.tuft(t.seed + 1, true), _keep_out(flowers), rng, 0.8, 1.3, gmat)
 	# wild plants at the woods' edges and among the grass: ferns, thistles, poppies
 	var wild := {"fern": [], "thistle": [], "poppy": []}
-	for k in int(260 * tk):
+	for k in int(260 * tk * (1.0 if zone["plants"] else 0.0)):
 		var x := rng.randf_range(0, t.w)
 		var y := rng.randf_range(0, t.h)
 		if _field_at(x, y) >= 0:
@@ -813,6 +875,44 @@ func _vegetation() -> void:
 		wild[kind].append(Vector3(x, t.height_view(x, y) - 0.03, y))
 	for k in wild:
 		Flora.scatter(self, Flora.wildflowers(k, t.seed + k.length()), _keep_out(wild[k]), rng, 0.8, 1.4, gmat)
+	_wildlife(rng)
+
+## herds of the climate's wild beasts grazing beyond the field's edges, never on it
+func _wildlife(rng: RandomNumberGenerator) -> void:
+	var t := sim.terrain
+	var mat := Fauna.material()
+	var level := Figures.level
+	Figures.level = 1
+	var herds := {}
+	for k in 3:
+		var row := Fauna.pick(t.clima, rng.randf())
+		var kind: String = row[0]
+		if kind == "seal":
+			kind = "reindeer"
+		var side := rng.randi() % 4
+		var u := rng.randf()
+		var d := rng.randf_range(16.0, 70.0)
+		var at := Vector2.ZERO
+		match side:
+			0: at = Vector2(u * t.w, -d)
+			1: at = Vector2(u * t.w, t.h + d)
+			2: at = Vector2(-d, u * t.h)
+			_: at = Vector2(t.w + d, u * t.h)
+		if _in_town_area(at.x, at.y):
+			continue
+		var list: Array = herds.get(kind, [])
+		var face := rng.randf() * TAU
+		for q in rng.randi_range(int(row[1]), int(row[2])):
+			var x := at.x + rng.randf_range(-7.0, 7.0)
+			var y := at.y + rng.randf_range(-7.0, 7.0)
+			var p := Vector3(x, _ground_y(x, y), y)
+			list.append(p)
+		herds[kind] = list
+	for kind in herds:
+		var mi := Flora.scatter(self, Fauna.model(kind), herds[kind], rng, 0.92, 1.1, mat)
+		if mi:
+			mi.visibility_range_end = 260.0
+	Figures.level = level
 
 ## cultivated plots on the field: [centre x, centre z, half width, half depth, angle, kind]
 ## kinds: 0 wheat, 1 vineyard, 2 orchard, 3 ploughed, 4 young green
@@ -831,7 +931,8 @@ func _fields(gmat: Material, mat: Material, rng: RandomNumberGenerator) -> void:
 	if sim.siege:
 		return
 	var tries := 0
-	while plots.size() < 3 and tries < 40:
+	var want: int = int(CLIMES[t.clima]["plots"])
+	while plots.size() < want and tries < 40:
 		tries += 1
 		var hw := rng.randf_range(16.0, 30.0)
 		var hd := rng.randf_range(11.0, 20.0)

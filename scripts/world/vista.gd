@@ -177,6 +177,7 @@ func _terrain(world: Node3D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/land.gdshader")
 	mat.set_shader_parameter("snow_line", 0.42 if spec.get("season", "") == "Inverno" else 0.7)
+	mat.set_shader_parameter("climate", Vector2(0.55, 0.6))   # the land of home: temperate and green
 	mat.set_shader_parameter("season_dry", 1.0 if spec.get("season", "") == "Autunno" else 0.0)
 	mi.material_override = mat
 	world.add_child(mi)

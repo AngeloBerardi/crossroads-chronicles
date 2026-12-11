@@ -44,6 +44,15 @@ var weather_fx: CPUParticles3D
 var weather_now := ""
 
 # ---- scale and time: the nearer the eye, the more true the world
+const CURVE_R := 4400.0        # the radius the horizon bends with, seen from high up
+const LAY_NEAR := 1900.0       # roads, rivers and realm colours are made for lands this near
+var curve_k := 0.0             # how fast the land falls away now (0 close by: it looks flat)
+var _wrapped: Array = []       # [node, x]: meshes to keep on the near side of the round world
+var _laid := {}                # land index -> roads and rivers made
+var _overlays := {}            # land index -> {mesh, sig}
+var _road_index := {}          # cell of 64 units -> roads passing there
+var _moored: Node3D            # your ship at anchor
+var _sea_said := -1
 const ZOOM_MIN := 5.0
 const ZOOM_MAX := 1400.0
 const PACE_STD := 2.2          # game hours a second, seen from high up
@@ -63,11 +72,28 @@ func pace_k() -> float:
 
 ## game hours that pass in a real second
 func pace() -> float:
+	if not c.voyage.is_empty():
+		return PACE_STD * 2.4 * speed
 	var real := WALK / maxf(1.0, c.speed(c.me()))
 	var k := pace_k()
 	if camping:
 		k = maxf(k, 0.7)     # waiting is meant to pass the time
 	return exp(lerpf(log(real), log(PACE_STD), k)) * speed
+
+## x written on the side of the round world the eye is on
+func sx(x: float) -> float:
+	return Mappa.near_x(x, pivot.x)
+
+## how far a map point lies below the eye's horizon
+func drop(x: float, z: float) -> float:
+	if curve_k <= 0.0:
+		return 0.0
+	var dx := x - pivot.x
+	var dz := z - pivot.z
+	return (dx * dx + dz * dz) * curve_k
+
+func _away(x: float, z: float) -> float:
+	return Vector2(Mappa.dx(pivot.x, x), z - pivot.z).length()
 
 ## a company as drawn: between the last two steps of the simulation
 func where(p: Dictionary) -> Vector2:
@@ -106,8 +132,19 @@ func roads_into(at: Vector2, reach: float) -> Array:
 	if _into.has(key):
 		return _into[key]
 	var out: Array = []
-	for rd in c.roads:
-		var pts: PackedVector2Array = rd["pts"]
+	if _road_index.is_empty():
+		for i in c.roads.size():
+			for p: Vector2 in c.roads[i]["pts"]:
+				var cell := Vector2i(int(p.x / 64.0), int(p.y / 64.0))
+				if not _road_index.has(cell):
+					_road_index[cell] = {}
+				_road_index[cell][i] = true
+	var near := {}
+	for cj in range(int((at.y - reach - 8.0) / 64.0), int((at.y + reach + 8.0) / 64.0) + 1):
+		for ci in range(int((at.x - reach - 8.0) / 64.0), int((at.x + reach + 8.0) / 64.0) + 1):
+			near.merge(_road_index.get(Vector2i(ci, cj), {}))
+	for ri in near:
+		var pts: PackedVector2Array = c.roads[ri]["pts"]
 		var was := false
 		for k in pts.size():
 			var inside := absf(pts[k].x - at.x) < reach and absf(pts[k].y - at.y) < reach and pts[k].distance_to(at) < reach
@@ -134,11 +171,14 @@ func _ready() -> void:
 	c = Game.campaign
 	c.encounter.connect(_on_encounter)
 	c.road_event.connect(_on_road_event)
+	c.sea_event.connect(_on_sea_event)
 	c.note.connect(func(_t): _toast(Game.note_text(c.chron[-1])))
 	_build_world()
 	_build_hud()
 	var m := c.me()
 	pivot = Vector3(m["x"], 0, m["y"])
+	if not c.voyage.is_empty():
+		dist = maxf(dist, 90.0)
 	if Game.last_report != "":
 		_toast(Game.note_text(c.chron[-1]))
 		Game.last_report = ""
@@ -154,6 +194,10 @@ func _ready() -> void:
 	elif Game.fresh and not Settings.toured and OS.get_cmdline_user_args().is_empty():
 		_offer_tour()
 	Game.fresh = false
+
+func _exit_tree() -> void:
+	# battles and menus are flat country
+	RenderingServer.global_shader_parameter_set("curve", Vector4.ZERO)
 
 func _offer_tour() -> void:
 	var v := _modal(L.t("Benvenuto, capitano"), 560)
@@ -199,6 +243,7 @@ func _build_world() -> void:
 		n.position = Vector3(t["x"], _h(t["x"], t["y"]), t["y"])
 		n.scale = Vector3.ONE * (0.8 if t.get("kind", "town") == "castle" else 0.75)
 		world3d.add_child(n)
+		n.set_meta("f", t["f"])
 		town_nodes[int(t["id"])] = n
 		_town_meshes(n, t)
 	for st in c.sites:
@@ -210,6 +255,7 @@ func _build_world() -> void:
 		_site_meshes(n, st)
 	_ports()
 	var m0 := c.me()
+	pivot = Vector3(m0["x"], 0, m0["y"])
 	tiles.warm(Vector2(m0["x"], m0["y"]))
 	columns = WorldColumns.new()
 	world3d.add_child(columns)
@@ -257,34 +303,57 @@ func _terrain() -> void:
 	world3d.add_child(tiles)
 	tiles.setup(c, relief, land_mat)
 	# sea: depth from a height texture of the coast, so shallows and surf follow the land
-	var img := Image.create(Campaign.NG, Campaign.NG, false, Image.FORMAT_RF)
-	for j in Campaign.NG:
-		for i in Campaign.NG:
-			img.set_pixel(i, j, Color(c.heights[j * Campaign.NG + i], 0, 0))
+	var img := Image.create(Mappa.NX - 1, Mappa.NY, false, Image.FORMAT_RF)
+	for gy in Mappa.NY:
+		for gx in Mappa.NX - 1:
+			img.set_pixel(gx, gy, Color(c.heights[gy * Mappa.NX + gx], 0, 0))
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(Campaign.SIZE * 3, Campaign.SIZE * 3)
-	pm.subdivide_width = 120
-	pm.subdivide_depth = 120
+	pm.size = Vector2(7200.0, Mappa.H + 2400.0)
+	pm.subdivide_width = 180
+	pm.subdivide_depth = 130
 	sea.mesh = pm
-	sea.position = Vector3(Campaign.SIZE * 0.5, 0.25, Campaign.SIZE * 0.5)
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/water.gdshader")
 	sm.set_shader_parameter("hmap", ImageTexture.create_from_image(img))
-	sm.set_shader_parameter("map_size", Campaign.SIZE)
+	sm.set_shader_parameter("map_size", Vector2(Mappa.W, Mappa.H))
 	sea.material_override = sm
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sea.name = "sea"
+	sea.position = Vector3(c.me()["x"], 0.25, Mappa.H * 0.5)
 	world3d.add_child(sea)
-	# rivers, roads and bridges are long to work out on a large map: a worker does it
+	_sea = sea
+	tiles.add_job(_owner_job.bind(relief), _owner_done)
+	# the chart of the world for the compass and the atlas, drawn out of the way
+	if not Atlas.land_ready(c):
+		var world := c
+		tiles.add_job(func(): return Atlas.land_image(world), func(img): Atlas.keep_land(world.seed, img))
+	_lay_land(c.home_land())
+	print("mappa: terreno avviato in %d ms" % (Time.get_ticks_msec() - t0))
+
+var _sea: MeshInstance3D
+
+## the roads, rivers and bridges of a land, worked out by a worker when the eye first comes near
+func _lay_land(li: int) -> void:
+	if _laid.has(li):
+		return
+	_laid[li] = true
+	var of_land := func(line: PackedVector2Array) -> bool:
+		var at := Mappa.land_at(c, line[line.size() / 2])
+		if at < 0:
+			at = Mappa.land_at(c, line[0])
+		return at == li
+	var roads: Array = c.roads.filter(func(r): return (r["pts"] as PackedVector2Array).size() > 1 and of_land.call(r["pts"]))
+	var rivers: Array = c.rivers.filter(func(r): return (r as PackedVector2Array).size() > 1 and of_land.call(r))
+	var bridges: Array = c.bridges.filter(func(b): return Mappa.land_at(c, b["p"]) == li)
 	var rel := relief
-	var cc := c
 	var water := _river_mat()
 	var earth := _road_mat()
-	tiles.add_job(func(): return _river_arrays(cc, rel), func(lots): _add_lots(lots, water))
-	tiles.add_job(func(): return _road_arrays(cc, rel), func(lots): _add_lots(lots, earth))
-	tiles.add_job(func(): return Places.bridges(cc.bridges, func(x, z): return rel.h(x, z)), func(arr): _add_mesh(arr, tiles.arch_mat, true))
-	tiles.add_job(_owner_job.bind(rel), _owner_done)
-	print("mappa: terreno avviato in %d ms" % (Time.get_ticks_msec() - t0))
+	tiles.add_job(func(): return _river_arrays(rivers, rel), func(lots): _add_lots(lots, water))
+	tiles.add_job(func(): return _road_arrays(roads, rel), func(lots): _add_lots(lots, earth))
+	if not bridges.is_empty():
+		var centre: Vector2 = bridges[0]["p"]
+		tiles.add_job(func(): return Places.bridges(bridges, func(x, z): return rel.h(x, z)), func(arr): _add_mesh(arr, tiles.arch_mat, true, centre.x))
 
 static func _owner_job(rel: Relief) -> bool:
 	rel.build_owner()
@@ -292,14 +361,13 @@ static func _owner_job(rel: Relief) -> bool:
 
 func _owner_done(_r) -> void:
 	owner_ready = true
-	overlay_sig = ""
 	_realm_overlay()
 
 func _add_lots(lots, mat: Material) -> void:
-	for key in (lots as Dictionary):
-		_add_mesh(lots[key], mat, false)
+	for key: Vector2i in (lots as Dictionary):
+		_add_mesh(lots[key], mat, false, (key.x + 0.5) * 180.0)
 
-func _add_mesh(arr, mat: Material, arch: bool) -> void:
+func _add_mesh(arr, mat: Material, arch: bool, x := 0.0) -> void:
 	if arr == null or (arr as Array).is_empty() or (arr as Array)[Mesh.ARRAY_VERTEX] == null:
 		return
 	var mi := MeshInstance3D.new()
@@ -311,7 +379,9 @@ func _add_mesh(arr, mat: Material, arch: bool) -> void:
 		mi.mesh = m
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.x = round((pivot.x - x) / Mappa.W) * Mappa.W
 	world3d.add_child(mi)
+	_wrapped.append([mi, x])
 
 ## the land follows the seasons: dry late in the year, snow lower in winter
 func _season_look() -> void:
@@ -334,12 +404,12 @@ func _river_mat() -> ShaderMaterial:
 
 ## the roads as ribbons of beaten earth with grassy verges (lanes are narrower), laid on the ground
 ## as it is drawn and cut in squares so only what is in sight is drawn — worker thread
-static func _road_arrays(cc: Campaign, rel: Relief) -> Dictionary:
+static func _road_arrays(roads: Array, rel: Relief) -> Dictionary:
 	var lots := {}
 	var heights := {}
 	var dirt := Color(0.6, 0.5, 0.36)
 	var verge := Color(0.42, 0.42, 0.26)
-	for rd in cc.roads:
+	for rd in roads:
 		var pts := _resample(Relief.chaikin(rd["pts"], 1), 1.25)
 		var lane: bool = rd["kind"] != "strada"
 		var ws := PackedFloat32Array([-0.62, -0.38, 0.38, 0.62]) if lane else PackedFloat32Array([-1.0, -0.66, 0.66, 1.0])
@@ -392,10 +462,10 @@ static func _resample(src: PackedVector2Array, gap: float) -> PackedVector2Array
 			out.append(src[i].lerp(src[i + 1], float(k) / n))
 	return out
 
-static func _river_arrays(cc: Campaign, rel: Relief) -> Dictionary:
+static func _river_arrays(rivers: Array, rel: Relief) -> Dictionary:
 	var lots := {}
 	var heights := {}
-	for rv in cc.rivers:
+	for rv in rivers:
 		var path: PackedVector2Array = Relief.chaikin(rv, 3)
 		var along := 0.0
 		var edge: Array = []
@@ -425,40 +495,64 @@ static func _river_arrays(cc: Campaign, rel: Relief) -> Dictionary:
 		out[key] = (lots[key] as SurfaceTool).commit_to_arrays()
 	return out
 
-var overlay: MeshInstance3D
 var world_env: WorldEnvironment
-var overlay_sig := ""
+var _wash: Shader = preload("res://shaders/wash.gdshader")
 
-## realms painted on the land: a light wash of each realm's colour, stronger on the borders
+## realms painted on the land: a light wash of each realm's colour, stronger on the borders; one
+## sheet for each land, made when the eye draws near it and again when a town changes hands
 ## (the nearest town of every cell is worked out once, in a worker thread: Relief.build_owner)
 func _realm_overlay() -> void:
 	if not owner_ready:
 		return
-	var sig := ""
+	var by_land := {}
 	for t in c.towns:
-		sig += str(t["f"]).substr(0, 2)
-	if sig == overlay_sig:
-		return
-	overlay_sig = sig
-	if overlay:
-		overlay.queue_free()
-	var G := Relief.OWN_G - 1
-	var step := Campaign.SIZE / G
-	var own := PackedStringArray()
-	own.resize((G + 1) * (G + 1))
-	for k in own.size():
-		var ti: int = relief.owner[k]
-		own[k] = "" if ti < 0 else str(c.towns[ti]["f"])
+		var li := int(t.get("land", 0))
+		if not by_land.has(li):
+			by_land[li] = []
+		by_land[li].append(t)
+	for li in by_land:
+		var mine: Array = by_land[li]
+		var box := Rect2(mine[0]["x"], mine[0]["y"], 0, 0)
+		for t in mine:
+			box = box.expand(Vector2(t["x"], t["y"]))
+		if _away(box.get_center().x, box.get_center().y) > LAY_NEAR and not _overlays.has(li):
+			continue
+		var sig := ""
+		for t in mine:
+			sig += str(t["f"]) + "|"
+		if _overlays.has(li) and _overlays[li]["sig"] == sig:
+			continue
+		if _overlays.has(li):
+			var old: MeshInstance3D = _overlays[li]["mesh"]
+			_wrapped = _wrapped.filter(func(w): return w[0] != old)
+			old.queue_free()
+		_overlays[li] = {"sig": sig, "mesh": _wash_sheet(box.grow(190.0))}
+		return       # one land a turn
+
+func _wash_sheet(box: Rect2) -> MeshInstance3D:
+	var X := Relief.OWN_X
+	var step := Relief.OWN_CELL
+	var heights := {}
+	var corner := func(i: int, j: int) -> Vector3:
+		var key := j * 100000 + i
+		var v = heights.get(key)
+		if v == null:
+			v = maxf(_h(i * step, j * step), 0.0) + 1.4
+			heights[key] = v
+		return Vector3(i * step, v, j * step)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in G:
-		for i in G:
-			var o: String = own[j * (G + 1) + i]
+	var of := func(i: int, j: int) -> String:
+		var ti: int = relief.owner[clampi(j, 0, Relief.OWN_Y - 1) * X + posmod(i, X)]
+		return "" if ti < 0 else str(c.towns[ti]["f"])
+	for j in range(maxi(0, int(box.position.y / step)), mini(Relief.OWN_Y - 2, int(box.end.y / step)) + 1):
+		for i in range(maxi(0, int(box.position.x / step)), mini(X - 2, int(box.end.x / step)) + 1):
+			var o: String = of.call(i, j)
 			if o == "":
 				continue
 			var border := false
 			var sea := false
-			for q in [own[j * (G + 1) + i + 1], own[(j + 1) * (G + 1) + i], own[(j + 1) * (G + 1) + i + 1]]:
+			for q: String in [of.call(i + 1, j), of.call(i, j + 1), of.call(i + 1, j + 1)]:
 				if q == "":
 					sea = true
 				elif q != o:
@@ -467,26 +561,20 @@ func _realm_overlay() -> void:
 				continue
 			var col := DB.faction_color(o)
 			col.a = 0.5 if border else 0.1
-			var corners := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
-			var v3: Array = []
-			for cc in corners:
-				var x: float = cc.x * step
-				var y: float = cc.y * step
-				v3.append(Vector3(x, maxf(_h(x, y), 0.0) + 1.4, y))
+			var v3 := [corner.call(i, j), corner.call(i + 1, j), corner.call(i + 1, j + 1), corner.call(i, j + 1)]
 			for idx in [0, 2, 1, 0, 3, 2]:
 				st.set_color(col)
 				st.add_vertex(v3[idx])
-	overlay = MeshInstance3D.new()
-	overlay.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	overlay.material_override = m
-	overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world3d.add_child(overlay)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = _wash
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.x = round((pivot.x - box.get_center().x) / Mappa.W) * Mappa.W
+	world3d.add_child(mi)
+	_wrapped.append([mi, box.get_center().x])
+	return mi
 
 func _near_road(p: Vector2, roads: Array, w: float) -> bool:
 	for rd in roads:
@@ -523,12 +611,16 @@ func _town_build(n: Node3D, t: Dictionary) -> Callable:
 
 func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	var tid := int(t["id"])
+	var maker := func(): return _town_build(n, t)
 	if town_places.has(tid):
-		tiles.rebuild(town_places[tid], _town_build(n, t))
+		tiles.rebuild(town_places[tid], maker)
 	else:
-		town_places[tid] = tiles.add_place(n, _town_build(n, t))
+		town_places[tid] = tiles.add_place(n, maker)
 
 func _site_meshes(n: Node3D, st: Dictionary) -> void:
+	tiles.add_place(n, func(): return _site_build(n, st))["small"] = true
+
+func _site_build(n: Node3D, st: Dictionary) -> Callable:
 	var g := _ground_fn(n)
 	var seed := int(st["id"]) * 17 + 3 + c.seed
 	var kind: String = st["kind"]
@@ -546,7 +638,7 @@ func _site_meshes(n: Node3D, st: Dictionary) -> void:
 			build = func(): return [Places.ruin(seed, g, lair, 0), Places.ruin(seed, g, lair, 1)]
 		_:
 			build = func(): return [Places.work(kind, seed, g, 0), Places.work(kind, seed, g, 1)]
-	tiles.add_place(n, build)["small"] = true
+	return build
 
 ## a ship at the pier of every port, on the side where the sea is
 func _ports() -> void:
@@ -570,7 +662,7 @@ func _ports() -> void:
 		world3d.add_child(n)
 		var col := DB.faction_color(t["f"])
 		var seed := int(t["id"]) + c.seed
-		tiles.add_place(n, func(): return [Places.port(seed, col), Places.port(seed, col)])
+		tiles.add_place(n, func(): return func(): return [Places.port(seed, col), Places.port(seed, col)])
 
 func _weather_particles() -> void:
 	pass
@@ -602,6 +694,11 @@ func _party_node(p: Dictionary) -> Node3D:
 		n.add_child(fl)
 	if p["kind"] == "player":
 		fig.scale = Vector3.ONE * 3.0
+		var hull := MeshInstance3D.new()
+		hull.name = "ship"
+		hull.material_override = tiles.arch_mat
+		hull.visible = false
+		n.add_child(hull)
 		# a brass pin floating over the company, drawn over everything: you always see where you are
 		var pin := MeshInstance3D.new()
 		pin.name = "pin"
@@ -654,6 +751,26 @@ func relook() -> void:
 	columns.clear()
 	hud_ui.crest.tex = Portraits.captain(c.hero["look"], 128)
 
+## the ship that carries the company: yours, or the merchant that has taken you aboard
+func _ship_kind() -> String:
+	var k := str(c.voyage.get("ship", ""))
+	return k if k != "" else "cocca"
+
+func _ship_at_anchor() -> void:
+	var want := "" if c.ship.is_empty() or not c.voyage.is_empty() else "%s %d %d" % [c.ship["kind"], int(c.ship["x"]), int(c.ship["y"])]
+	if _moored and _moored.get_meta("what", "") != want:
+		_moored.queue_free()
+		_moored = null
+	if want != "" and _moored == null:
+		var mi := MeshInstance3D.new()
+		mi.mesh = Places.mesh(Places.ship(str(c.ship["kind"]), DB.faction_color("player")))
+		mi.material_override = tiles.arch_mat
+		mi.set_meta("what", want)
+		world3d.add_child(mi)
+		_moored = mi
+	if _moored:
+		_moored.position = Vector3(sx(c.ship["x"]), 0.35 + sin(_anim_t * 1.7) * 0.08 - drop(sx(c.ship["x"]), c.ship["y"]), c.ship["y"])
+
 func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 	var m := MeshKit.tint(src, col)
 	m.surface_set_material(0, _vc_mat())
@@ -701,11 +818,20 @@ func _process(delta: float) -> void:
 		c.alarm = -1
 		_on_alarm(at)
 	var m := c.me()
+	pivot.x = fposmod(pivot.x, Mappa.W)
+	var afloat := not c.voyage.is_empty()
 	var moving := Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) > 0.6
-	running = (moving or camping) and modal == null and not paused
+	running = (moving or camping or afloat) and modal == null and not paused
 	if running:
 		_simulate(delta)
-	if modal == null and not paused and not camping and Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) <= 0.6:
+		afloat = not c.voyage.is_empty()
+	if afloat:
+		goal_town = -1
+		goal_site = -1
+		goal_party = -1
+		if c.voyage.has("fight") and modal == null:
+			_on_sea_event("pirati")
+	if modal == null and not paused and not camping and not afloat and Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) <= 0.6:
 		# arrived where you were heading: knock at the gate
 		if goal_town >= 0:
 			var tid := goal_town
@@ -726,25 +852,52 @@ func _process(delta: float) -> void:
 				goal_party = -1
 				c.move_to(m["x"], m["y"])
 				_talk(int(gp["id"]))
+	# the horizon bends as the eye climbs
+	curve_k = smoothstep(150.0, 750.0, dist) / (2.0 * CURVE_R) if Vista.holding == 0 else 0.0
+	RenderingServer.global_shader_parameter_set("curve", Vector4(pivot.x, pivot.z, curve_k, 0))
+	if _sea:
+		_sea.position.x = pivot.x
+	for w in _wrapped:
+		(w[0] as Node3D).position.x = round((pivot.x - float(w[1])) / Mappa.W) * Mappa.W
+	_ship_at_anchor()
 	# sync nodes: from near the companies are men marching, from far their tokens
-	var near := dist < WorldColumns.SHOW and Vista.holding == 0
+	var near := dist < WorldColumns.SHOW and Vista.holding == 0 and not afloat
 	columns.update(delta, near)
 	var token := clampf(dist / 80.0, 0.55, 1.0)
 	var seen := {}
 	for p in c.parties:
-		var n := _party_node(p)
 		var at := where(p)
-		var target := Vector3(at.x, _h(at.x, at.y), at.y)
-		n.position = n.position.lerp(target, 0.3) if n.position != Vector3.ZERO else target
+		# only the companies of this part of the world are given a body
+		if p["kind"] != "player" and _away(at.x, at.y) > maxf(900.0, dist * 1.5):
+			continue
+		var n := _party_node(p)
+		var ax := sx(at.x)
+		var target := Vector3(ax, maxf(_h(at.x, at.y), 0.0), at.y)
+		if p["kind"] == "player" and afloat:
+			target.y = 0.35 + sin(_anim_t * 1.7) * 0.1
+		target.y -= drop(ax, at.y)
+		n.position = n.position.lerp(target, 0.3) if n.position != Vector3.ZERO and absf(n.position.x - target.x) < 400.0 else target
 		var real: bool = columns.shown.has(int(p["id"]))
 		# from close by, a figurine on the horizon is a speck that costs as much as one next door
-		var out_of_sight: bool = p["kind"] != "player" and ((dist < 160.0 and at.distance_to(Vector2(pivot.x, pivot.z)) > maxf(150.0, dist * 5.0))
+		var out_of_sight: bool = p["kind"] != "player" and ((dist < 160.0 and _away(at.x, at.y) > maxf(150.0, dist * 5.0))
 			or (dist > 260.0 and p["kind"] != "lord"))
 		n.visible = not real and not out_of_sight
 		var fig := n.get_child(0) as Node3D
 		fig.scale = Vector3.ONE * (3.0 if p["kind"] == "player" else 2.3) * token
+		if p["kind"] == "player":
+			fig.visible = not afloat
+			var hull := n.get_node("ship") as MeshInstance3D
+			hull.visible = afloat
+			if afloat:
+				if hull.get_meta("kind", "") != _ship_kind():
+					hull.set_meta("kind", _ship_kind())
+					hull.mesh = Places.mesh(Places.ship(_ship_kind(), DB.faction_color("player")))
+				hull.scale = Vector3.ONE * clampf(dist / 55.0, 0.7, 5.0)
+				var way: Vector2 = Mare.along(c.voyage, float(c.voyage["done"]))[1]
+				hull.rotation.z = sin(_anim_t * 1.3) * 0.05
+				n.rotation.y = lerp_angle(n.rotation.y, atan2(-way.x, -way.y), 0.08)
 		var dir := Vector2(p["tx"] - p["x"], p["ty"] - p["y"])
-		if dir.length() > 0.3:
+		if dir.length() > 0.3 and not (afloat and p["kind"] == "player"):
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.y), 0.2)
 		seen[int(p["id"])] = true
 		if p["kind"] == "player":
@@ -767,16 +920,21 @@ func _process(delta: float) -> void:
 			tn.set_meta("f", t["f"])
 			_town_meshes(tn, t)
 	_weather_update()
-	if overlay:
-		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
+	for o in _overlays.values():
+		((o["mesh"] as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("strength", clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if tiles:
 		tiles.update(Vector2(pivot.x, pivot.z))
 		tiles.zoomed(dist)
-	if Engine.get_process_frames() % 120 == 0:
+	if Engine.get_process_frames() % 40 == 0:
 		_realm_overlay()
 		_season_look()
-	dest.visible = moving
-	dest.position = Vector3(m["tx"], tiles.walk_y(m["tx"], m["ty"]) + 0.3 * token, m["ty"])
+		var sh := Mappa.shapes(c.seed)
+		for li in sh.size():
+			var at_l: Vector2 = sh[li]["at"]
+			if _away(at_l.x, at_l.y) < maxf((sh[li]["r"] as Vector2).x + 300.0, minf(LAY_NEAR, dist * 2.0)):
+				_lay_land(li)
+	dest.visible = moving and not afloat
+	dest.position = Vector3(sx(m["tx"]), tiles.walk_y(m["tx"], m["ty"]) + 0.3 * token - drop(sx(m["tx"]), m["ty"]), m["ty"])
 	var dp := (1.0 + 0.25 * sin(_anim_t * 5.0)) * clampf(dist / 90.0, 0.18, 1.0)
 	dest.scale = Vector3(dp, clampf(dist / 90.0, 0.18, 1.0), dp)
 	dest.rotation.y += delta * 1.5
@@ -794,10 +952,11 @@ func _process(delta: float) -> void:
 		var me := where(m)
 		if columns.shown.has(int(m["id"])):
 			me += columns.cols[int(m["id"])]["off"] as Vector2
-		var goal := Vector3(me.x, 0, me.y)
+		var goal := Vector3(sx(me.x), 0, me.y)
 		pivot = pivot.lerp(goal, 1.0 - exp(-(5.0 if dist < 30.0 else 4.0) * delta))
+	pivot.z = clampf(pivot.z, 40.0, Mappa.H - 40.0)
 	# the eye rides the land softly: over crags and crests it glides, it never jumps
-	var under: float = tiles.walk_y(pivot.x, pivot.z) if dist < 60.0 else _h(pivot.x, pivot.z)
+	var under: float = maxf(0.0, tiles.walk_y(pivot.x, pivot.z) if dist < 60.0 else _h(pivot.x, pivot.z))
 	if is_nan(_rest) or absf(under - _rest) > 40.0:
 		_rest = under
 	_rest = lerpf(_rest, under, 1.0 - exp(-(7.0 if dist < 20.0 else 3.0) * delta))
@@ -997,6 +1156,12 @@ func say(t: String) -> void:
 func go_to_town(tid: int) -> void:
 	_close()
 	var t: Dictionary = c.towns[tid]
+	if not c.voyage.is_empty():
+		_toast(L.t("In mare la rotta è già tracciata."))
+		return
+	if int(t.get("land", 0)) != c.home_land():
+		_offer_passage(Vector2(t["x"], t["y"]), int(t.get("land", 0)))
+		return
 	c.move_to(t["x"], t["y"] + 4.0, true)
 	goal_town = tid
 	follow = true
@@ -1012,9 +1177,38 @@ func open_atlas() -> void:
 	a.setup(self)
 	add_child(a)
 
+## a point of the atlas: march there, or set sail
+func go_to_point(p: Vector2) -> void:
+	_close()
+	if not c.voyage.is_empty():
+		paused = false
+		_time_marks()
+		_toast(L.t("In mare la rotta è già tracciata."))
+		return
+	var li := Mappa.land_at(c, p)
+	if li >= 0 and li != c.home_land():
+		_offer_passage(p, li)
+	elif Mappa.reachable(c, p.x, p.y):
+		c.move_to(p.x, p.y)
+		goal_town = -1
+		goal_site = -1
+		goal_party = -1
+		follow = true
+		paused = false
+		_time_marks()
+	elif Mare.near_ship(c):
+		_offer_passage(p, c.home_land())
+
 func go_to_site(sid: int) -> void:
 	_close()
 	var st: Dictionary = c.sites[sid]
+	if not c.voyage.is_empty():
+		_toast(L.t("In mare la rotta è già tracciata."))
+		return
+	var li := Mappa.land_at(c, Vector2(st["x"], st["y"]))
+	if li >= 0 and li != c.home_land():
+		_offer_passage(Vector2(st["x"], st["y"]), li)
+		return
 	c.move_to(st["x"], st["y"] + 3.0, true)
 	goal_site = sid
 	goal_town = -1
@@ -1025,7 +1219,7 @@ func go_to_site(sid: int) -> void:
 func _label_at(w: Vector3, text: String, col: Color, size := 18) -> void:
 	if cam.is_position_behind(w):
 		return
-	var p := PixelArt.to_screen(svc, cam.unproject_position(w))
+	var p := _screen(w)
 	var f := UI.TITLE if UI.TITLE else get_theme_default_font()
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(tw * 0.5, 0)
@@ -1040,7 +1234,9 @@ var pan_vel := Vector3.ZERO      # glide after a flick
 var life := {}                   # birds, smoke, walking: see WorldLife
 var _anim_t := 0.0
 
+## a point of the land (x written on the near side) as it falls on the screen, curve and all
 func _screen(w: Vector3) -> Vector2:
+	w.y -= drop(w.x, w.z)
 	return PixelArt.to_screen(svc, cam.unproject_position(w))
 
 ## a name plate over the map: dark enamel, a medallion in the faction colour, small icons for
@@ -1093,16 +1289,26 @@ func _draw_names() -> void:
 	for n in c.news:
 		if int(n.get("town", -1)) >= 0 and EVENT_ICON.has(n["kind"]):
 			evs[int(n["town"])] = EVENT_ICON[n["kind"]]
+	# how far names are worth reading
+	var reach := maxf(520.0, dist * 1.7)
 	# realm names, engraved and faint, when looking from high up
 	if dist > 260.0:
-		for f in DB.REALMS:
-			var own := c.towns.filter(func(t): return t["f"] == f)
-			if own.is_empty():
+		var by_realm := {}
+		for t in c.towns:
+			if not by_realm.has(t["f"]):
+				by_realm[t["f"]] = []
+			by_realm[t["f"]].append(t)
+		for f in by_realm:
+			if not DB.REALMS.has(f):
 				continue
+			var own: Array = by_realm[f]
 			var cen := Vector3.ZERO
 			for t in own:
 				cen += Vector3(t["x"], 0, t["y"])
 			cen /= own.size()
+			if _away(cen.x, cen.z) > reach or not Mare.known(c, Vector2(cen.x, cen.z)):
+				continue
+			cen.x = sx(cen.x)
 			var a := clampf((dist - 260.0) / 120.0, 0.0, 1.0)
 			var rp := _screen(cen + Vector3(0, 30, 0))
 			var blocked := false
@@ -1113,7 +1319,7 @@ func _draw_names() -> void:
 				continue
 			_label_at(cen + Vector3(0, 30, 0), " ".join(L.faction_name(f).to_upper().split("")).replace("   ", "  "), Color(DB.faction_color(f).lightened(0.45), 0.85 * a), 26)
 	# towns first, then castles, places, armies
-	var order := c.towns.duplicate()
+	var order := c.towns.filter(func(t): return _away(t["x"], t["y"]) < reach and Mare.known(c, Vector2(t["x"], t["y"])))
 	order.sort_custom(func(x, y): return (0 if x.get("kind", "town") == "town" else 1) < (0 if y.get("kind", "town") == "town" else 1))
 	for t in order:
 		var castle: bool = t.get("kind", "town") == "castle"
@@ -1139,20 +1345,21 @@ func _draw_names() -> void:
 		var edge := UI.RED.lightened(0.2) if hostile else Color(0, 0, 0, 0)
 		if ringed:
 			edge = UI.RED.lerp(UI.BRASS, 0.5 + 0.5 * sin(_anim_t * 4.0))
-		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + minf(9.0 if not castle else 7.0, 2.4 + dist * 0.13), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, edge, not castle)
+		_plate(Vector3(sx(t["x"]), _h(t["x"], t["y"]) + minf(9.0 if not castle else 7.0, 2.4 + dist * 0.13), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, edge, not castle)
 	var my: Node3D = party_nodes.get(int(m["id"]))
 	if my:
 		_plate(_drawn_at(m, my) + Vector3(0, clampf(dist * 0.12, 1.2, 12.0), 0), "%d" % c.men(m), "captain", UI.BRASS, 15, [], UI.BRASS)
 	if dist < 220.0:
 		for st in c.sites:
-			_plate(Vector3(st["x"], _h(st["x"], st["y"]) + minf(5.0, 1.6 + dist * 0.07), st["y"]), L.t(st["name"]), Hud.site_icon(str(st["kind"])), Color(0.45, 0.38, 0.28), 13)
+			if _away(st["x"], st["y"]) < reach:
+				_plate(Vector3(sx(st["x"]), _h(st["x"], st["y"]) + minf(5.0, 1.6 + dist * 0.07), st["y"]), L.t(st["name"]), Hud.site_icon(str(st["kind"])), Color(0.45, 0.38, 0.28), 13)
 	for p in c.parties:
 		if p["kind"] == "player":
 			continue
 		if dist > 260.0 and not p.get("king", false):
 			continue
 		var n: Node3D = party_nodes.get(int(p["id"]))
-		if n == null:
+		if n == null or _away(p["x"], p["y"]) > reach:
 			continue
 		var hostile: bool = c.at_war("player", p["f"]) or p["f"] == "bandits"
 		var g := "helm"
@@ -1175,23 +1382,33 @@ func _drawn_at(p: Dictionary, n: Node3D) -> Vector3:
 	if not columns.shown.has(id):
 		return n.position
 	var q := where(p) + (columns.cols[id]["off"] as Vector2)
-	return Vector3(q.x, tiles.walk_y(q.x, q.y), q.y)
+	return Vector3(sx(q.x), tiles.walk_y(q.x, q.y), q.y)
 
 ## the road ahead as marching dashes on the ground
 func _draw_route() -> void:
 	var m := c.me()
 	var tgt := Vector2(m["tx"], m["ty"])
 	var at := where(m)
-	if at.distance_to(tgt) < 0.8:
-		return
 	var pts: Array = [at]
-	for wpt in m.get("way", []):
-		pts.append(Vector2(float(wpt[0]), float(wpt[1])))
-	pts.append(tgt)
+	if not c.voyage.is_empty():
+		# the sea route still to be run
+		var done := float(c.voyage["done"])
+		var all := float(c.voyage["len"])
+		var d := done
+		while d < all and pts.size() < 90:
+			d = minf(all, d + 24.0)
+			pts.append(Mare.along(c.voyage, d)[0])
+		tgt = pts[pts.size() - 1]
+	else:
+		if at.distance_to(tgt) < 0.8:
+			return
+		for wpt in m.get("way", []):
+			pts.append(Vector2(float(wpt[0]), float(wpt[1])))
+		pts.append(tgt)
 	var scr := PackedVector2Array()
 	var lift := clampf(dist * 0.01, 0.06, 0.6)
 	for q in pts:
-		var w := Vector3(q.x, tiles.walk_y(q.x, q.y) + lift, q.y)
+		var w := Vector3(sx(q.x), maxf(0.0, tiles.walk_y(q.x, q.y)) + lift, q.y)
 		if cam.is_position_behind(w):
 			break
 		scr.append(_screen(w))
@@ -1270,10 +1487,11 @@ func _ground(screen: Vector2) -> Vector2:
 	var fine := clampf(dist * 0.012, 0.1, 0.6)
 	for k in 320:
 		p = o + d * t
-		if p.y <= _h(p.x, p.z) + fine * 0.3:
+		var under := maxf(0.0, _h(p.x, p.z)) - drop(p.x, p.z)
+		if p.y <= under + fine * 0.3:
 			break
-		t += maxf(fine, (p.y - _h(p.x, p.z)) * 0.6)
-	return Vector2(p.x, p.z)
+		t += maxf(fine, (p.y - under) * 0.6)
+	return Vector2(p.x, p.z)        # x on the near side of the round world
 
 func _on_input(e: InputEvent) -> void:
 	if modal != null:
@@ -1328,12 +1546,19 @@ func _on_input(e: InputEvent) -> void:
 
 func _tap(screen: Vector2) -> void:
 	ripples.append([screen, 0.0])
+	if not c.voyage.is_empty():
+		paused = false
+		_time_marks()
+		_toast(L.t("In mare la rotta è già tracciata."))
+		return
 	# what is under the finger on screen (name plates included) wins over the ground
 	var best := 46.0 * 46.0
 	var pick := {}
 	for t in c.towns:
+		if _away(t["x"], t["y"]) > maxf(600.0, dist * 2.0):
+			continue
 		for hh in [0.0, minf(9.0, 2.4 + dist * 0.13)]:
-			var w := Vector3(t["x"], _h(t["x"], t["y"]) + hh, t["y"])
+			var w := Vector3(sx(t["x"]), _h(t["x"], t["y"]) + hh, t["y"])
 			if not cam.is_position_behind(w):
 				var d := _screen(w).distance_squared_to(screen + Vector2(0, 12.0 if hh > 0.0 else 0.0))
 				if d < best:
@@ -1341,7 +1566,9 @@ func _tap(screen: Vector2) -> void:
 					pick = {"town": int(t["id"])}
 	if dist < 220.0:
 		for st in c.sites:
-			var w := Vector3(st["x"], _h(st["x"], st["y"]) + 2.0, st["y"])
+			if _away(st["x"], st["y"]) > 600.0:
+				continue
+			var w := Vector3(sx(st["x"]), _h(st["x"], st["y"]) + 2.0, st["y"])
 			if not cam.is_position_behind(w):
 				var d := _screen(w).distance_squared_to(screen)
 				if d < best:
@@ -1355,7 +1582,7 @@ func _tap(screen: Vector2) -> void:
 		else:
 			var st: Dictionary = c.sites[pick["site"]]
 			p0 = Vector2(st["x"], st["y"])
-		screen = _screen(Vector3(p0.x, _h(p0.x, p0.y), p0.y))
+		screen = _screen(Vector3(sx(p0.x), _h(p0.x, p0.y), p0.y))
 	var p := _ground(screen)
 	follow = true
 	camping = false
@@ -1364,9 +1591,15 @@ func _tap(screen: Vector2) -> void:
 	_time_marks()
 	goal_town = -1
 	goal_site = -1
+	goal_party = -1
 	var finger := clampf(dist * 0.09, 1.4, 5.0)
+	# another shore: it takes a ship
+	var there := Mappa.land_at(c, Vector2(Mappa.wrap_x(p.x), p.y))
+	if there >= 0 and there != c.home_land():
+		_offer_passage(Vector2(Mappa.wrap_x(p.x), p.y), there)
+		return
 	for st in c.sites:
-		if Vector2(st["x"], st["y"]).distance_to(p) < maxf(finger, 3.5):
+		if Vector2(sx(st["x"]), st["y"]).distance_to(p) < maxf(finger, 3.5):
 			c.move_to(st["x"], st["y"] + 3.0, true)
 			goal_site = int(st["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(st["x"], st["y"])) < 6.0:
@@ -1375,7 +1608,7 @@ func _tap(screen: Vector2) -> void:
 			Sfx.play("order")
 			return
 	for t in c.towns:
-		if Vector2(t["x"], t["y"]).distance_to(p) < maxf(minf(finger + 2.0, 7.0), town_radius(t)):
+		if Vector2(sx(t["x"]), t["y"]).distance_to(p) < maxf(minf(finger + 2.0, 7.0), town_radius(t)):
 			c.move_to(t["x"], t["y"] + 4.0, true)
 			goal_town = int(t["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(t["x"], t["y"])) < 7.0:
@@ -1383,18 +1616,105 @@ func _tap(screen: Vector2) -> void:
 				goal_town = -1
 			Sfx.play("order")
 			return
-	goal_party = -1
 	for q in c.parties:
-		if q["kind"] != "player" and where(q).distance_to(p) < finger:
+		var qa := where(q)
+		if q["kind"] != "player" and Vector2(sx(qa.x), qa.y).distance_to(p) < finger:
 			c.move_to(q["x"], q["y"])
 			goal_party = int(q["id"])
 			Sfx.play("order")
 			return
-	if Mappa.reachable(c, p.x, p.y):
-		c.move_to(p.x, p.y)
+	if Mappa.reachable(c, Mappa.wrap_x(p.x), p.y):
+		c.move_to(Mappa.wrap_x(p.x), p.y)
 		Sfx.play("order")
+	elif Mare.near_ship(c):
+		_offer_passage(Vector2(Mappa.wrap_x(p.x), p.y), c.home_land())
 	else:
 		_toast(L.t("Non si passa di lì."))
+
+## a tap beyond the sea: with your ship at hand you may set sail for that coast, otherwise you
+## are told where passage is to be had
+func _offer_passage(p: Vector2, li: int) -> void:
+	if not Mare.near_ship(c):
+		_toast(L.t("Per arrivarci serve una nave: cercate un passaggio in un porto."))
+		return
+	var plan := Mare.landfall(c, p)
+	if plan.has("why"):
+		_toast(L.t(plan["why"]))
+		return
+	var length := Mare.length(plan["route"])
+	var v := _modal(L.t("Si salpa?"), 560)
+	var land_name := L.t(Mappa.LANDS[int(plan["land"])]["name"]) if Mare.known(c, plan["at"]) else L.t("Terre sconosciute")
+	v.add_child(UI.wrap(L.t("Rotta per: %s. Circa %d giorni di navigazione, con la vostra nave.") % [land_name, Mare.days_for(c, length, str(c.ship["kind"]))], 19, UI.PARCH))
+	v.add_child(UI.primary(L.t("Salpa"), func():
+		var why := Mare.sail_own(c, p)
+		_close()
+		if why != "":
+			_toast(L.t(why))
+		else:
+			set_sail()))
+	v.add_child(UI.button(L.t("Restiamo a terra"), _close))
+
+## the anchor is up: the eye draws back to follow the ship
+func set_sail() -> void:
+	follow = true
+	paused = false
+	camping = false
+	dist_goal = maxf(dist, 120.0)
+	_time_marks()
+	Sfx.play("drum", 0.7)
+	Game.save_campaign()
+
+## something happens in mid ocean
+func _on_sea_event(kind: String) -> void:
+	if kind != "pirati" or c.voyage.is_empty() or not c.voyage.has("fight"):
+		return
+	running = false
+	c.parties = c.parties.filter(func(p): return not p.get("pirate", false))
+	var foes := Mare.pirates(c)
+	var pid := int(foes["id"])
+	var men := c.men(foes)
+	c.parties.erase(foes)       # they join the world only if it comes to blows
+	var v := _modal(L.t("Vele nere all'orizzonte"), 620)
+	if _sea_said != c.day():
+		_sea_said = c.day()
+		Sfx.play("drum", 0.8)
+	var head := UI.hbox(12)
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(UI.medal("skull", 60, UI.RED, Color(0.12, 0.1, 0.08)))
+	head.add_child(UI.ichip("men", str(c.men(c.me())), UI.BLUE, L.t("Noi")))
+	head.add_child(UI.ichip("men", str(men), UI.RED, L.t("Loro")))
+	v.add_child(head)
+	v.add_child(UI.wrap(L.t("I pirati accostano per l'arrembaggio."), 19, UI.PARCH))
+	var fight := func(auto: bool):
+		c.parties.append(foes)
+		_close()
+		if auto:
+			var res := c.autoresolve(pid)
+			c.apply_battle(pid, res)
+			Game.save_campaign()
+			_toast(Game.note_text(c.chron[-1]))
+		else:
+			Game.save_campaign()
+			Game.start_battle(c.battle_cfg(pid, Settings.max_per_side), "campaign")
+	v.add_child(UI.with_icon(UI.primary(L.t("Respingi l'arrembaggio"), fight.bind(false)), "sword", 34))
+	v.add_child(UI.with_icon(UI.button(L.t("Lascia fare ai capitani"), fight.bind(true)), "dice"))
+	var toll := Mare.toll(c)
+	var pay := UI.with_icon(UI.button(L.t("Paga il pedaggio (%d fiorini)") % toll, func():
+		if Mare.pay(c):
+			_close()
+			_toast(Game.note_text(c.chron[-1]))), "coin")
+	pay.disabled = c.gold < toll
+	v.add_child(pay)
+	if not c.voyage.get("fled", false):
+		v.add_child(UI.with_icon(UI.button(L.t("Forza le vele (%d%% di riuscita)") % int(Mare.flee_chance(c) * 100.0), func():
+			c.voyage["fled"] = true
+			if Mare.flee(c):
+				c.voyage.erase("fled")
+				_close()
+				_toast(Game.note_text(c.chron[-1]))
+			else:
+				_toast(L.t("Non ci mollano: tocca difendersi o pagare."))
+				_on_sea_event("pirati")), "retreat"))
 
 # ---------------------------------------------------------------- panels
 func _modal(title: String, w := 640.0, keep_view := false, aside := false) -> VBoxContainer:

@@ -428,6 +428,50 @@ static func port(seed: int, banner: Color) -> Array:
 		Arch.block(st, Vector3(-0.2 + rng.randf() * 0.4, 0.0, -1.5 - k * 0.9), Vector3(0.5, 0.45, 0.5), Basis(Vector3.UP, rng.randf()), Arch.C_WOOD.lightened(0.1), Arch.WOOD, Arch.WOOD)
 	return st.commit_to_arrays()
 
+## a ship under way, bow toward -z, riding at sea level: feluca with one slanting sail, cocca with
+## a square one, carracks with three masts and raised castles; black sails for pirates
+static func ship(kind: String, banner: Color, sail := Color(0.93, 0.89, 0.77)) -> Array:
+	var st := Arch.begin()
+	var hull := Color(0.42, 0.28, 0.18)
+	var long := 7.0 if kind == "feluca" else (9.0 if kind == "cocca" else 11.5)
+	var wide := 1.8 if kind == "feluca" else (2.6 if kind == "cocca" else 3.2)
+	var deep := 1.0 if kind == "feluca" else (1.5 if kind == "cocca" else 1.9)
+	# the hull in three steps, so that bow and stern draw in
+	Arch.block(st, Vector3(0, -0.5, 0.0), Vector3(wide, deep, long * 0.6), Basis.IDENTITY, hull, Arch.WOOD, Arch.WOOD, hull.lightened(0.14))
+	for end: float in [-1.0, 1.0]:
+		Arch.block(st, Vector3(0, -0.35, end * long * 0.38), Vector3(wide * 0.74, deep * 0.9, long * 0.18), Basis.IDENTITY, hull, Arch.WOOD, Arch.WOOD, hull.lightened(0.1))
+		Arch.block(st, Vector3(0, -0.2, end * long * 0.5), Vector3(wide * 0.34, deep * 0.8, long * 0.1), Basis(Vector3.UP, PI * 0.25), hull.darkened(0.08), Arch.WOOD, Arch.WOOD)
+	for side: float in [-1.0, 1.0]:
+		Arch.block(st, Vector3(side * wide * 0.52, deep - 0.55, 0.0), Vector3(0.14, 0.34, long * 0.62), Basis.IDENTITY, hull.darkened(0.2), Arch.WOOD)
+	if kind != "feluca":
+		Arch.block(st, Vector3(0, deep - 0.5, long * 0.3), Vector3(wide * 0.92, 0.9, long * 0.24), Basis.IDENTITY, hull.lightened(0.06), Arch.WOOD, Arch.WOOD, hull.lightened(0.16))
+	if kind == "caracca":
+		Arch.block(st, Vector3(0, deep - 0.5, -long * 0.33), Vector3(wide * 0.8, 0.8, long * 0.18), Basis.IDENTITY, hull.lightened(0.06), Arch.WOOD, Arch.WOOD, hull.lightened(0.16))
+	var masts: Array = [0.0] if kind != "caracca" else [-long * 0.24, 0.02 * long, long * 0.26]
+	for i in masts.size():
+		var z: float = masts[i]
+		var tall := (6.0 if kind == "feluca" else 7.4) * (1.0 if masts.size() == 1 or i == 1 else 0.8)
+		Arch.block(st, Vector3(0, deep - 0.5, z), Vector3(0.18, tall, 0.18), Basis.IDENTITY, Arch.C_WOOD, Arch.PLAIN)
+		if kind == "feluca" or (kind == "caracca" and i == 2):
+			# a lateen sail: a slanting yard and its cloth stepping down along it
+			var slant := Basis(Vector3.RIGHT, -0.7)
+			Arch.block(st, Vector3(0, deep + tall * 0.42, z + tall * 0.24), Vector3(0.12, tall * 0.9, 0.12), slant, Arch.C_WOOD, Arch.PLAIN)
+			for k in 5:
+				var h := tall * 0.62 * (1.0 - k / 6.0)
+				Arch.block(st, Vector3(0.06, deep + 0.3, z - tall * 0.2 + k * tall * 0.13), Vector3(0.1, h * (0.35 + k * 0.16), tall * 0.13), Basis.IDENTITY, sail, Arch.PLAIN)
+		else:
+			var wdt := wide * 1.55 * (1.0 if i == 1 or masts.size() == 1 else 0.82)
+			Arch.block(st, Vector3(0, deep - 0.5 + tall * 0.88, z - 0.16), Vector3(wdt * 1.1, 0.14, 0.14), Basis.IDENTITY, Arch.C_WOOD, Arch.PLAIN)
+			# the belly of the sail, in strips
+			for k in 5:
+				var f := k / 4.0
+				var bulge := sin(f * PI) * 0.5
+				Arch.block(st, Vector3(0, deep - 0.5 + tall * (0.34 + 0.52 * f), z - 0.22 - bulge), Vector3(wdt * (0.9 + 0.1 * f), tall * 0.115, 0.1), Basis.IDENTITY,
+					sail if k != 2 else banner.lerp(sail, 0.15), Arch.PLAIN)
+		if masts.size() == 1 or i == 1:
+			Arch.flag(st, Vector3(0, deep - 0.5 + tall + 0.7, z), 0.8, banner)
+	return st.commit_to_arrays()
+
 ## stone bridges where the roads cross the rivers (one mesh for all)
 static func bridges(list: Array, ground: Callable) -> Array:
 	var st := Arch.begin()

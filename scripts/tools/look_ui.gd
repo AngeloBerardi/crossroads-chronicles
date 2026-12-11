@@ -152,7 +152,8 @@ func run() -> void:
 			ws.open_book(pair[1], pair[2], -1)
 			await _snap(pair[0])
 			ws.close_book()
-	for bn in [["albero_tiro", "tiro", "xbows"], ["albero_cavalli", "cavalli", "lightcav"], ["albero_glorie", "glorie", "thorns"]]:
+	for bn in [["albero_tiro", "tiro", "xbows"], ["albero_cavalli", "cavalli", "lightcav"], ["albero_nord", "boreali", "bor_axes"], ["albero_steppa", "steppa", "ste_horsearch"],
+			["albero_savana", "savana", "sav_elephants"], ["albero_isole", "isole", "iso_corsairs"], ["albero_glorie", "glorie", "jarlguard"]]:
 		if _want(bn[0]):
 			ws.open_book("truppe", "albero", -1)
 			ws.modal.tree_branch = bn[1]

@@ -19,6 +19,9 @@ func _ready() -> void:
 	if "--only=hero" in OS.get_cmdline_user_args():
 		_heroes(flow)
 		return
+	if "--only=troops" in OS.get_cmdline_user_args():
+		_troops(flow)
+		return
 	var all: Array = DB.UNITS.keys()
 	all.append("captain")
 	for t in all:
@@ -28,6 +31,23 @@ func _ready() -> void:
 	await get_tree().create_timer(2.5).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out + "/portraits.png")
+	get_tree().quit()
+
+## the soldiers of the far cultures, 24 to a sheet, with the realm's own colours for the glories
+func _troops(flow: GridContainer) -> void:
+	flow.columns = 8
+	var ids: Array = TroopSpecs.SPECS.keys()
+	var sheet := 0
+	for k in ids.size():
+		var t: String = ids[k]
+		var col: Color = DB.faction_color(String(DB.unit(t).get("realm", "player")))
+		flow.add_child(_pic(Portraits.unit(t, 140, 168, col)))
+		if (k + 1) % 24 == 0 or k == ids.size() - 1:
+			await get_tree().create_timer(3.5).timeout
+			await _shot("troops%d" % sheet)
+			sheet += 1
+			for ch in flow.get_children():
+				ch.queue_free()
 	get_tree().quit()
 
 func _heroes(flow: GridContainer) -> void:

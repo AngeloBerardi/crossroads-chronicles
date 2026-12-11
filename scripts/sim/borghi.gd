@@ -27,7 +27,10 @@ const WORKSHOP_NAME := {"cantina": "Cantina", "frantoio": "Frantoio", "birrifici
 	"fucina": "Fucina", "vasaio": "Bottega del vasaio", "falegnameria": "Falegnameria"}
 ## what villages make, by culture
 const VILLAGE_GOODS := {"north": ["grano", "lana", "pelli", "ferro", "legno", "formaggio"], "south": ["grano", "uva", "olive", "pelli", "argilla", "miele"],
-	"coast": ["pesce", "sale", "uva", "olive", "lana", "miele"]}
+	"coast": ["pesce", "sale", "uva", "olive", "lana", "miele"], "boreali": ["pelli", "legno", "pesce", "miele", "ferro", "grano"],
+	"steppa": ["lana", "pelli", "formaggio", "grano", "miele", "argilla"], "monti": ["ferro", "lana", "legno", "formaggio", "pelli", "argilla"],
+	"deserto": ["sale", "argilla", "lana", "grano", "olive", "miele"], "savana": ["grano", "pelli", "argilla", "miele", "legno", "lana"],
+	"foresta": ["legno", "pesce", "miele", "argilla", "pelli", "grano"], "isole": ["pesce", "sale", "legno", "uva", "miele", "olive"]}
 
 # ---------------------------------------------------------------- buildings
 const BUILD_TOWN := ["mura", "caserma", "campi", "granaio", "fornaci", "mercato", "acquedotto", "foro", "officine"]

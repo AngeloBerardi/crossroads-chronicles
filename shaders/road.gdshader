@@ -15,7 +15,7 @@ void vertex() {
 	vdist = length(to_eye);
 	// drawn a hair toward the eye, so it lies on the ground without fighting it
 	wp += to_eye / max(vdist, 0.001) * clamp(0.04 + vdist * 0.0016, 0.04, 0.6);
-	VERTEX = wp;
+	VERTEX = wp - MODEL_MATRIX[3].xyz;
 	col = COLOR.rgb;
 	AIR_VERTEX(wp);
 }

@@ -106,12 +106,12 @@ var gnext := PackedInt32Array()
 var shots: Array = []
 
 ## cfg: {seed, max_per_side, armies:[{regs:[{type,men,xp}], captain, faction, ai (-1 player),
-## doctrine, allies}], biome, weather, mods, siege (town id), walls 0..3, def_side, engines
+## doctrine, allies}], biome, clima (Mappa.biome), weather, mods, siege (town id), walls 0..3, def_side, engines
 ## {ladders, ram, tower, catapult, trebuchet, ballista}, def_engines {ballista, catapult, oil},
 ## wall_damage {segment: share}}
 func setup(cfg: Dictionary) -> void:
 	rng.seed = int(cfg.get("seed", 1))
-	terrain.generate(int(cfg.get("seed", 1)), W, H, str(cfg.get("biome", "green")))
+	terrain.generate(int(cfg.get("seed", 1)), W, H, str(cfg.get("biome", "green")), int(cfg.get("clima", 0)))
 	gcols = int(ceil(W / CELL)) + 2
 	grows = int(ceil(H / CELL)) + 2
 	ghead.resize(gcols * grows)
@@ -1230,7 +1230,8 @@ func _fire() -> void:
 		var d := t.pos.distance_to(r.pos)
 		var aimed := r.boost == "aim"
 		var salvo := r.boost == "salvo"
-		var gun: bool = r.u["mesh"] in ["handgun", "aurato"]
+		var shot: String = r.u.get("shot", "")
+		var gun: bool = r.u["mesh"] in ["handgun", "aurato"] or shot == "ball"
 		var pierce := float(r.u.get("pierce", 0)) + (4.0 if aimed else 0.0)
 		var dens := 0.55 + 0.45 * float(t.alive) / t.n0
 		var cover := 0.55 if terrain.is_forest(t.pos.x, t.pos.y) else 1.0
@@ -1260,6 +1261,8 @@ func _fire() -> void:
 		var kind := "arrow"
 		if gun:
 			kind = "ball"
+		elif shot != "":
+			kind = shot
 		elif r.u["mesh"] in ["javelin", "stradiot", "reefman"]:
 			kind = "javelin"
 		elif r.u["mesh"] in ["xbow", "pavise", "mxbow", "arsenal", "brenta"]:

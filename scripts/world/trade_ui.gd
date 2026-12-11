@@ -417,31 +417,109 @@ static func _bank(w: Node, v: VBoxContainer, tid: int) -> void:
 
 # ---------------------------------------------------------------- port
 
+const PORT_TABS := [["passaggio", "Passaggio"], ["nave", "La vostra nave"], ["carte", "Carte nautiche"]]
+static var port_tab := "passaggio"
+
 static func _port(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	var t: Dictionary = c.towns[tid]
+	# the menu of a town is open: the company is on its quays
+	var me := c.me()
+	if Mare.at_port(c) != t:
+		me["x"] = float(t["x"]) + 3.0
+		me["y"] = float(t["y"]) + 3.0
+		me["tx"] = me["x"]
+		me["ty"] = me["y"]
+	w._tabs(v, PORT_TABS, port_tab, func(k: String):
+		port_tab = k
+		w._open_town(tid, "porto"))
+	match port_tab:
+		"nave": _own_ship(w, v, tid)
+		"carte": _charts(w, v, tid)
+		_: _passage(w, v, tid)
+
+static func _passage(w: Node, v: VBoxContainer, tid: int) -> void:
 	var c: Campaign = w.c
 	var t: Dictionary = c.towns[tid]
 	if Eventi.sea_closed(c):
 		v.add_child(UI.wrap(L.t("La tempesta tiene le navi in porto. Si salperà quando il mare si calma."), 19, UI.RED.lightened(0.3)))
 		return
-	v.add_child(UI.wrap(L.t("Un capitano porta la compagnia, i cavalli e i carri in un altro porto. In inverno le burrasche allungano il viaggio; i pirati preferiscono le compagnie piccole."), 17, UI.MUTED))
-	var dest := Strade.ports(c).filter(func(p): return p != t)
-	dest.sort_custom(func(a, b): return Vector2(a["x"], a["y"]).distance_to(Vector2(t["x"], t["y"])) < Vector2(b["x"], b["y"]).distance_to(Vector2(t["x"], t["y"])))
-	for b in dest:
+	var own := Mare.near_ship(c)
+	if own:
+		v.add_child(UI.wrap(L.t("La vostra nave è all'ancora: si salpa senza nolo, verso questi porti o toccando una costa sull'atlante."), 17, UI.MUTED))
+	else:
+		v.add_child(UI.wrap(L.t("Un capitano porta la compagnia, i cavalli e i carri in un altro porto. In inverno le burrasche allungano il viaggio; i pirati preferiscono le compagnie piccole."), 17, UI.MUTED))
+	var here := Vector2(t["x"], t["y"])
+	for b in Mare.destinations(c):
 		var bb: Dictionary = b
+		var li := int(b.get("land", 0))
+		var seen := Mare.known(c, Vector2(b["x"], b["y"]))
 		var hostile: bool = c.hostile_to_player(b["f"]) and b["f"] != "player"
-		var cost := Commercio.sail_cost(c, t, b)
-		var days := Commercio.sail_days(t, b)
-		w._row(v, "flag", "%s  ·  %s  ·  %s" % [b["name"], L.faction_name(b["f"]) if b["f"] != "player" else L.t("vostro"), L.t("%d giorni di mare") % days] + ("  ·  " + L.t("porto nemico") if hostile else ""),
-			"%d" % cost, func():
-				var me := c.me()
-				me["x"] = float(t["x"]) + 3.0
-				me["y"] = float(t["y"]) + 3.0
-				var r := Commercio.sail(c, bb)
-				w._say(r)
-				if r == "":
-					w._close()
-					w.pivot = Vector3(c.me()["x"], 0, c.me()["y"])
-					Game.save_campaign(), not hostile and c.gold >= cost, 110)
+		var length := Mare.length(Mare.route(c, here, Vector2(b["x"], b["y"])))
+		var days := L.t("%d giorni di mare") % Mare.days_for(c, length, str(c.ship["kind"]) if own else "")
+		var label := ""
+		if seen:
+			label = "%s  ·  %s  ·  %s" % [b["name"], L.faction_name(b["f"]) if b["f"] != "player" else L.t("vostro"), days]
+			if li != int(t.get("land", 0)):
+				label += "  ·  " + L.t(Mappa.LANDS[li]["name"])
+		else:
+			label = "%s  ·  %s" % [L.t("Un porto di terre sconosciute"), days]
+		if hostile:
+			label += "  ·  " + L.t("porto nemico")
+		var cost := Mare.fare(c, length)
+		var ready: bool = length > 0.0 and (own or (not hostile and c.gold >= cost))
+		w._row(v, "ship" if li != int(t.get("land", 0)) else "flag", label, L.t("Salpa") if own else "%d" % cost, func():
+			var why := Mare.sail_own(c, Vector2(bb["x"], bb["y"])) if own else Mare.sail(c, int(bb["id"]))
+			if why != "":
+				w._say(why)
+				return
+			w._close()
+			w.set_sail(), ready, 120)
+
+static func _own_ship(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	if c.ship.is_empty():
+		v.add_child(UI.wrap(L.t("Con una nave vostra salpate quando volete, verso qualsiasi costa, senza chiedere nolo né permesso. Costa la paga dell'equipaggio ogni giorno."), 17, UI.MUTED))
+		for k in Mare.SHIPS:
+			var kind: String = k
+			var sd: Dictionary = Mare.SHIPS[k]
+			var cost := Mare.price(c, kind)
+			w._row(v, "ship", "%s  ·  %s  ·  %s" % [L.t(sd["name"]), L.t("fino a %d uomini") % int(sd["hold"]), L.t("%d fiorini al giorno") % int(sd["keep"])], "%d" % cost, func():
+				w._say(Mare.buy(c, kind))
+				Game.save_campaign()
+				w._open_town(tid, "porto"), c.gold >= cost, 120)
+		return
+	var sd2: Dictionary = Mare.SHIPS[str(c.ship["kind"])]
+	v.add_child(UI.label("%s  ·  %s  ·  %s" % [L.t(sd2["name"]), L.t("fino a %d uomini") % int(sd2["hold"]), L.t("%d fiorini al giorno") % int(sd2["keep"])], 19, UI.PARCH))
+	if c.men(c.me()) > int(sd2["hold"]):
+		v.add_child(UI.wrap(L.t("La compagnia è troppo grande per la vostra nave."), 17, UI.RED.lightened(0.3)))
+	if Mare.near_ship(c):
+		w._row(v, "coin", L.t("Vendi la nave"), "%d" % (Mare.price(c, str(c.ship["kind"])) / 2), func():
+			w._say(Mare.sell(c))
+			Game.save_campaign()
+			w._open_town(tid, "porto"), true, 120)
+	else:
+		var fee := Mare.fetch_cost(c)
+		w._row(v, "ship", L.t("La nave è ormeggiata altrove: un equipaggio può portarvela qui."), "%d" % fee, func():
+			w._say(Mare.fetch(c))
+			Game.save_campaign()
+			w._open_town(tid, "porto"), c.gold >= fee, 120)
+
+static func _charts(w: Node, v: VBoxContainer, tid: int) -> void:
+	var c: Campaign = w.c
+	v.add_child(UI.wrap(L.t("I piloti vendono le carte delle terre che non avete visto: città, porti e regni compaiono sull'atlante."), 17, UI.MUTED))
+	for li in Mappa.LANDS.size():
+		var land: int = li
+		var have := Mare.charted(c, li)
+		var name := L.t(Mappa.LANDS[li]["name"])
+		if have >= 0.95:
+			w._row(v, "scroll", name, L.t("Nota"), func(): pass, false, 120)
+			continue
+		var cost := Mare.chart_cost(c, li)
+		w._row(v, "scroll", "%s  ·  %s" % [name, L.t("nota al %d%%") % int(have * 100.0)], "%d" % cost, func():
+			w._say(Mare.buy_chart(c, land))
+			Game.save_campaign()
+			w._open_town(tid, "porto"), c.gold >= cost, 120)
 
 # ---------------------------------------------------------------- warehouse
 

@@ -225,6 +225,9 @@ static func _poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
 		ci.draw_polyline(pts, col, 2.0)
 
 static func for_unit(t: String) -> String:
+	var own: String = String(DB.UNITS.get(t, {}).get("glyph", ""))
+	if own != "":
+		return own
 	match t:
 		"swords", "bandits", "rotellieri", "marines": return "sword"
 		"twohanders": return "swords"

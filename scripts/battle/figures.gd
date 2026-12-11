@@ -355,7 +355,7 @@ static func helmet(st: Sculpt, kind: String, c: Vector3) -> void:
 			lathe(st, c, [Vector2(0.130, 0.032), Vector2(0.124, 0.058)], 14, GOLD.darkened(0.15), Vector2.ZERO, 1.1)
 			plume(st, c + Vector3(0.09, 0.06, 0.0), Color(0.92, 0.9, 0.82))
 		_:
-			pass
+			TroopModels.helmet(st, kind, c)
 
 # ---------------------------------------------------------------- the body
 
@@ -1074,6 +1074,9 @@ static func soldier(kind: String, pose := false) -> ArrayMesh:
 			right_arm(st, Vector3(0.28, 1.05, -0.16), CLOTH, Color(0.62, 0.56, 0.42))
 			prism(st, Vector3(0.28, 0.5, -0.4), Vector3(0.28, 1.5, 0.1), Vector2(0.02, 0.02), Vector2(0.02, 0.02), 6, WOOD, ARM, false)
 			loft(st, [[Vector3(0.28, 0.50, -0.40), 0.014, 0.03], [Vector3(0.28, 0.44, -0.50), 0.016, 0.07], [Vector3(0.28, 0.36, -0.55), 0.004, 0.10]], 5, STEEL.darkened(0.2), ARM)
+		_:
+			# the soldiers of the far cultures: one builder, driven by a table
+			TroopModels.build(st, kind, pose)
 	return st.commit()
 
 ## a person for a portrait: shoulders and head; `look` picks the headgear and the dress
