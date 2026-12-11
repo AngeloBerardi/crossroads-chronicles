@@ -12,6 +12,42 @@ func check(c: bool, msg: String) -> void:
 		failed += 1
 		printerr("  FAIL ", msg)
 
+## the one tree: six branches, forks that shut each other out, every effect has its words
+func _tree_rules() -> void:
+	var c := Campaign.new()
+	c.new_game(77)
+	var worded := true
+	var read := true
+	for id in Capitano.TAL:
+		for key in Capitano.TAL[id][4]:
+			worded = worded and Capitano.FX_TEXT.has(key)
+		read = read and int(Capitano.TAL[id][3]) > 0
+	check(worded and read and Capitano.BRANCHES.size() == 6 and Capitano.TAL.size() >= 130, "tree: six branches and %d talents, all described" % Capitano.TAL.size())
+	for b in Capitano.BRANCHES:
+		var rows := Capitano.rows(b)
+		var below := 0
+		for r in rows.size():
+			check(rows[r].size() >= 2 and below >= Capitano.ROW_AT[r], "tree: %s row %d can be reached (%d points below)" % [b, r, below])
+			var forks := {}
+			for id in rows[r]:
+				var f := str(Capitano.TAL[id][5])
+				if f == "" or not forks.has(f):
+					below += int(Capitano.TAL[id][3])
+					forks[f] = true
+	c.hero["lvl"] = 12
+	for id in ["lama", "lama", "picca", "scudi", "scudi", "mira", "duellante"]:
+		Capitano.take(c, id)
+	check(Capitano.rank(c, "duellante") == 1 and Capitano.rival(c, "baluardo") == "duellante" and not Capitano.can_take(c, "baluardo"), "tree: a fork shuts the other way")
+	check(Capitano.points(c) == 12 + 1 + 2 - 7, "tree: a point a level and one every five (%d)" % Capitano.points(c))
+	var sk0 := Eroe.sk(c, "aste")
+	Capitano.take(c, "picca")
+	check(Eroe.sk(c, "aste") == sk0 + 30, "tree: a talent raises the craft")
+	# an old save with attributes loses them and keeps the talents
+	c.hero["attr"] = {"vigore": 5}
+	c.hero["fp"] = 3
+	Eroe.ensure(c)
+	check(not c.hero.has("attr") and not c.hero.has("fp") and Capitano.rank(c, "lama") == 2, "tree: an old captain is converted")
+
 ## the company: small, grown by the captain; the tree; talents that change the numbers
 func _troops_and_talents() -> void:
 	var c := Campaign.new()
@@ -26,6 +62,7 @@ func _troops_and_talents() -> void:
 	Capitano.take(c, "alba")
 	Capitano.take(c, "racconti")
 	check(Capitano.can_take(c, "maestri"), "talents: three points open the second row")
+	_tree_rules()
 	# the tree: training points, promotions, the fourth grade locked behind a talent
 	c.gold = 5000
 	var mil: Dictionary = {}
@@ -129,7 +166,7 @@ func _initialize() -> void:
 	# leveling and skills
 	var lv: int = c.hero["lvl"]
 	c.gain_xp(1000)
-	check(int(c.hero["lvl"]) > lv and c.raise_skill("tattica"), "hero: levels up and spends a point")
+	check(int(c.hero["lvl"]) > lv and Capitano.take(c, "lama"), "hero: levels up and spends a point")
 	# trade round trip
 	c.gold += 1000
 	var t1: Dictionary = c.towns[1]
@@ -176,8 +213,9 @@ func _initialize() -> void:
 	check(Regno.build(c, 3, "mercato") == "" and Regno.rent(c, t3) > 0, "fief: build a market")
 	# the hero: skills grow by doing, perks change the numbers
 	var s0 := Eroe.sk(c, "commercio")
-	Eroe.practice(c, "commercio", 300.0)
-	check(Eroe.sk(c, "commercio") > s0, "hero: trading teaches Commercio (%d -> %d)" % [s0, Eroe.sk(c, "commercio")])
+	var l0 := int(c.hero["lvl"])
+	Eroe.practice(c, "commercio", 3000.0)
+	check(int(c.hero["lvl"]) > l0 and Eroe.sk(c, "commercio") > s0, "hero: deeds give levels and the crafts grow with them (%d -> %d)" % [s0, Eroe.sk(c, "commercio")])
 	_troops_and_talents()
 	# gear: a bow and arrows make the captain shoot; armour adds life
 	var m0 := Armeria.captain_mods(c)

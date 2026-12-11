@@ -366,10 +366,10 @@ static func pass_to_heir(c: Campaign, hid: int) -> void:
 	var old: String = c.hero["name"]
 	c.hero["name"] = h["name"]
 	c.hero["lvl"] = maxi(1, int(c.hero["lvl"]) / 2)
-	for s in c.hero["sk"]:
-		c.hero["sk"][s] = int(c.hero["sk"][s] * 0.5)
-	c.hero["perks"] = {}
-	c.hero["fp"] = int(c.hero.get("fp", 0)) + 4
+	# the heir learns his own way, with two points of his upbringing
+	c.hero["tal"] = {}
+	c.hero["sk"] = {}
+	c.hero["bonus"] = 2
 	c.hero["born"] = int(h["born"])
 	h["alive"] = false
 	h["became_captain"] = true

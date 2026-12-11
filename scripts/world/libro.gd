@@ -11,7 +11,6 @@ var ws: Node
 var tab := "personaggio"
 var sub := ""
 var town := -1              # armourer / forge of this town when opened from a town
-var sel_skill := "comando"
 var sel_item := ""
 var sel_unit := ""
 var tree_branch := ""
@@ -82,7 +81,7 @@ func _refresh() -> void:
 	for t in TABS:
 		var key: String = t[0]
 		var badge := ""
-		if key == "personaggio" and (Eroe.open_perks(c) > 0 or Capitano.points(c) > 0 or int(c.hero.get("fp", 0)) > 0 or int(c.hero.get("ap", 0)) > 0):
+		if key == "personaggio" and Capitano.points(c) > 0:
 			badge = "!"
 		if key == "truppe" and _promotable() > 0:
 			badge = str(_promotable())
@@ -180,80 +179,35 @@ func _personaggio(body: Control) -> void:
 	if sub != "abilita":
 		TalentSky.build(self, body)
 		return
-	var cols := _columns(body, [400, 0])
+	var cols := _columns(body, [360, 0])
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
 	var h := c.hero
-	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Abilità"]], "abilita", func(k):
+	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Indole"]], "abilita", func(k):
 		sub = k
 		_refresh())
 	left.add_child(UI.label(str(h["name"]), 30, UI.BRASS))
 	left.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]) + "  ·  " + L.t(str(h.get("origin", "")).capitalize()), 19, UI.MUTED))
 	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 10))
 	left.add_child(UI.label(L.t("Esperienza %d / %d") % [int(h["xp"]), c.xp_next()], 15, UI.MUTED))
-	var pts := UI.hbox(8)
-	pts.add_child(UI.chip(L.t("Punti attributo: %d") % int(h.get("ap", 0)), UI.BRASS if int(h.get("ap", 0)) > 0 else UI.MUTED))
-	pts.add_child(UI.chip(L.t("Punti focus: %d") % int(h.get("fp", 0)), UI.BRASS if int(h.get("fp", 0)) > 0 else UI.MUTED))
-	left.add_child(pts)
-	left.add_child(UI.wrap(L.t("Le abilità crescono facendo: combattere, viaggiare, commerciare, governare. Il focus alza il limite e la velocità di apprendimento; ogni tre livelli arriva un punto attributo."), 15, UI.MUTED))
 	left.add_child(UI.section(L.t("Tratti")))
 	for t in Eroe.TRAITS:
 		var tv := Eroe.trait_val(c, t)
 		left.add_child(UI.label(L.t(Eroe.trait_label(c, t)), 17, UI.GREEN.lightened(0.3) if tv > 0 else (UI.RED.lightened(0.3) if tv < 0 else UI.MUTED)))
-	# selected skill: description and perks
-	var sk := sel_skill
-	left.add_child(UI.section(L.t(Eroe.SKILL_NAME[sk])))
-	left.add_child(UI.wrap(L.t(Eroe.SKILL_DESC[sk]), 16, UI.PARCH))
-	left.add_child(UI.label(L.t("Livello %d  ·  limite di apprendimento %d  ·  ritmo x%.1f") % [Eroe.sk(c, sk), Eroe.limit(c, sk), Eroe.rate(c, sk)], 15, UI.MUTED))
-	# attributes and skills
+	right.add_child(UI.section(L.t("Cosa ti danno talenti e compagni")))
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 1)
 	right.add_child(grid)
-	for at in Eroe.ATTR:
-		var a: String = at
-		var card := UI.card(10, Color(0, 0, 0, 0.25))
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(card)
-		var v := UI.vbox(6)
-		card.add_child(v)
-		var hh := UI.hbox(8)
-		hh.add_child(UI.label(L.t(Eroe.ATTR_NAME[a]), 21, UI.BRASS))
-		var sp := Control.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hh.add_child(sp)
-		hh.add_child(UI.label(str(Eroe.attr(c, a)), 24, UI.PARCH))
-		if int(h.get("ap", 0)) > 0 and Eroe.attr(c, a) < 10:
-			hh.add_child(UI.icon_button("plus", func():
-				Eroe.add_attr(c, a)
-				_refresh(), 40))
-		v.add_child(hh)
-		for s in Eroe.ATTR[a]:
-			var sn: String = s
-			var row := UI.hbox(6)
-			var nb := UI.button(L.t(Eroe.SKILL_NAME[s]), func():
-				sel_skill = sn
-				_refresh(), 150, 40)
-			nb.add_theme_font_size_override("font_size", 16)
-			if sn == sel_skill:
-				nb.add_theme_stylebox_override("normal", UI.sb(Color(UI.BRASS, 0.3), UI.BRASS, 1, 8))
-			row.add_child(nb)
-			var bv := UI.vbox(2)
-			bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			bv.add_child(UI.bar(Eroe.sk(c, s), 300, UI.BRASS, 8))
-			var fd := ""
-			for k in 5:
-				fd += "|" if k < Eroe.focus(c, s) else "."
-			bv.add_child(UI.label("%d   focus %s" % [Eroe.sk(c, s), fd], 14, UI.MUTED))
-			row.add_child(bv)
-			if int(h.get("fp", 0)) > 0 and Eroe.focus(c, s) < mini(5, Eroe.attr(c, a) + 1):
-				row.add_child(UI.icon_button("plus", func():
-					Eroe.add_focus(c, sn)
-					_refresh(), 38))
-			v.add_child(row)
+	for key in Capitano.FX_TEXT:
+		var d: Array = Capitano.FX_TEXT[key]
+		var v := Eroe.fx(c, key)
+		if absf(v) < 0.001:
+			continue
+		grid.add_child(UI.label(TalentSky.words(d[0], int(round(v * float(d[1])))), 13, UI.PARCH))
+	if grid.get_child_count() == 0:
+		right.add_child(UI.wrap(L.t("Nessun talento imparato ancora."), 16, UI.MUTED))
 
 # ================================================================ inventory
 func _inventario(body: Control) -> void:

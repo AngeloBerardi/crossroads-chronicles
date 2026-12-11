@@ -383,8 +383,7 @@ func smoke() -> void:
 	c.event = -1
 	print("smoke: panels")
 	c.gold += 5000
-	c.hero["pts"] = 2
-	c.raise_skill("forza")
+	Capitano.take(c, "lama")
 	Cronache.buy_equip(c, "arma", 2)
 	Cronache.trade(c, c.towns[0], "vino", 5)
 	print("smoke: duel")

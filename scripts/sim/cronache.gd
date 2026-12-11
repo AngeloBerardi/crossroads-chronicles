@@ -583,7 +583,7 @@ static func duel_self(c: Campaign) -> Dictionary:
 	var helms := ["", "cap", "kettle", "sallet", "armet", "armet"]
 	var helm: String = helms[clampi(int(Armeria.item(str(c.gear.get("testa", ""))).get("t", 0)), 0, 5)]
 	return {"name": str(c.hero["name"]), "weapon": weapon, "shield": not (lo["shield"] as Dictionary).is_empty(),
-		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.sk(c, "atletica") / 6.0, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
+		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.sk(c, "atletica") / 6.0 + Eroe.fx(c, "cap_hp") * 0.5, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
 		"skill": skill, "power": power, "helm": helm,
 		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate"), "look": c.hero["look"]}
 
