@@ -17,6 +17,7 @@ uniform vec3 rock : source_color = vec3(0.55, 0.52, 0.47);
 uniform vec3 sand : source_color = vec3(0.95, 0.85, 0.60);
 uniform float snow_line = 0.6;          // lower in winter
 uniform float season_dry = 0.0;         // 1 in late summer / autumn
+uniform vec2 climate = vec2(-1.0);       // when set (>= 0): one climate for the whole mesh, for scenes with no UV2 (the title page)
 varying vec3 wnrm;
 varying float vdist;
 
@@ -77,8 +78,9 @@ void fragment() {
 	// a little drier and paler on the low coastal hills
 	c = mix(c, dry * 0.95, clamp((0.12 - h) * 6.0, 0.0, 1.0) * 0.25);
 	// the climate paints over the green of home (the borders wander with the noise)
-	float t = UV2.x + (macro - 0.5) * 0.07;
-	float m = UV2.y + (d - 0.5) * 0.09;
+	vec2 clim = climate.x >= 0.0 ? climate : UV2;
+	float t = clim.x + (macro - 0.5) * 0.07;
+	float m = clim.y + (d - 0.5) * 0.09;
 	float shade = 0.85 + 0.3 * texture(noise_tex, p * 0.021 + 0.13).r;
 	float hot = smoothstep(0.64, 0.72, t);
 	float temperate = band(t, 0.40, 0.68);
@@ -99,7 +101,7 @@ void fragment() {
 	c = mix(c, mix(vec3(0.045, 0.15, 0.075), vec3(0.14, 0.24, 0.09), smoothstep(0.35, 0.65, macro)) * shade, bor * 0.85);
 	vec3 moor = mix(vec3(0.24, 0.23, 0.13), vec3(0.36, 0.31, 0.22), smoothstep(0.35, 0.65, d));
 	moor = mix(moor, vec3(0.30, 0.14, 0.09), smoothstep(0.58, 0.74, texture(noise_tex, p * 0.047 + 0.7).r) * 0.7);  // lichens
-	moor = mix(moor, vec3(0.80, 0.86, 0.93), smoothstep(0.52, 0.66, fbm3(p * 0.03 + 4.0) + (0.12 - UV2.x) * 1.8));   // old snow
+	moor = mix(moor, vec3(0.80, 0.86, 0.93), smoothstep(0.52, 0.66, fbm3(p * 0.03 + 4.0) + (0.12 - clim.x) * 1.8));   // old snow
 	c = mix(c, moor, tun * 0.93);
 	float barren = clamp(des + tun, 0.0, 1.0);
 	// farmland
@@ -140,7 +142,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(bn, 0.0)).xyz);
 	// snow on the peaks, held by the flats, cut by the steep faces
 	// (low in the cold lands, out of reach under the desert sun)
-	float line = snow_line + (UV2.x - 0.55) * 0.75;
+	float line = snow_line + (clim.x - 0.55) * 0.75;
 	float sn = smoothstep(line - 0.03, line + 0.03, h + (vnoise(p * 0.08) - 0.5) * 0.08);
 	sn *= smoothstep(0.62, 0.38, slope);
 	c = mix(c, vec3(0.82, 0.87, 0.95), sn);
