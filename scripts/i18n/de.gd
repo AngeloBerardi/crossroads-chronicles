@@ -2157,4 +2157,7 @@ const T := {
 	"Ridotta": "Verringert",
 	"A 30 il telefono scalda e consuma molto meno. Con la risoluzione ridotta il mondo si disegna con meno punti: menu e scritte restano nitidi.": "Bei 30 bleibt das Telefon viel kühler und spart Akku. Bei verringerter Auflösung wird die Welt mit weniger Pixeln gezeichnet: Menüs und Texte bleiben scharf.",
 	"Contatore dei fotogrammi": "Bildratenanzeige",
+	"Passo d'uomo": "Schritttempo",
+	"Il tempo rallenta": "Die Zeit verlangsamt sich",
+	"Guarda da vicino": "Aus der Nähe",
 }

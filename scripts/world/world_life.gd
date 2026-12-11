@@ -42,8 +42,8 @@ static func _birds(ws) -> MultiMeshInstance3D:
 	ws.world3d.add_child(mi)
 	return mi
 
-static func _smoke(ws) -> Array:
-	var out: Array = []
+## a column of drifting smoke: how big a puff, how many, how long they last, drift and opacity
+static func plume(size: float, amount: int, lasts: float, rise: Vector3, alpha: float) -> CPUParticles3D:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -51,35 +51,41 @@ static func _smoke(ws) -> Array:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.albedo_texture = _puff()
 	var q := QuadMesh.new()
-	q.size = Vector2(2.4, 2.4)
+	q.size = Vector2(size, size)
 	q.material = mat
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.2, 1.0])
-	ramp.colors = PackedColorArray([Color(0.8, 0.78, 0.74, 0.0), Color(0.75, 0.73, 0.7, 0.45), Color(0.85, 0.85, 0.85, 0.0)])
+	ramp.colors = PackedColorArray([Color(0.8, 0.78, 0.74, 0.0), Color(0.75, 0.73, 0.7, alpha), Color(0.85, 0.85, 0.85, 0.0)])
 	var grow := Curve.new()
 	grow.add_point(Vector2(0, 0.5))
 	grow.add_point(Vector2(1, 2.2))
+	var p := CPUParticles3D.new()
+	p.mesh = q
+	p.amount = amount
+	p.lifetime = lasts
+	p.preprocess = lasts
+	p.direction = Vector3(0.3, 1, 0)
+	p.spread = 12.0
+	p.gravity = Vector3(rise.x * 0.4, rise.y * 0.5, rise.z * 0.2)
+	p.initial_velocity_min = rise.y * 1.0
+	p.initial_velocity_max = rise.y * 1.9
+	p.scale_amount_curve = grow
+	p.color_ramp = ramp
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+static func _smoke(ws) -> Array:
+	var out: Array = []
 	for t in ws.c.towns:
 		var n: Node3D = ws.town_nodes.get(int(t["id"]))
 		if n == null:
 			continue
-		var p := CPUParticles3D.new()
-		p.mesh = q
-		p.amount = 10 if t.get("kind", "town") == "town" else 5
-		p.lifetime = 5.0
-		p.preprocess = 5.0
+		var town: bool = t.get("kind", "town") == "town"
+		var p := plume(1.4, 14 if town else 6, 5.0, Vector3(1.2, 0.7, 1.0), 0.4)
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		p.emission_box_extents = Vector3(7, 0.5, 7) if t.get("kind", "town") == "town" else Vector3(3, 0.5, 3)
-		p.direction = Vector3(0.3, 1, 0)
-		p.spread = 12.0
-		p.gravity = Vector3(0.5, 0.6, 0.2)
-		p.initial_velocity_min = 1.2
-		p.initial_velocity_max = 2.2
-		p.scale_amount_curve = grow
-		p.color_ramp = ramp
-		p.position = Vector3(0, 7.0, 0)
+		p.emission_box_extents = Vector3(7, 0.3, 7) if town else Vector3(3, 0.3, 3)
+		p.position = Vector3(0, 5.0, 0)
 		p.visibility_range_end = 360.0
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(p)
 		out.append(p)
 	return out
@@ -143,7 +149,8 @@ static func update(ws, delta: float) -> void:
 				for b in BIRDS:
 					var row := (b + 1) / 2
 					var side := 0.0 if b == 0 else (1.0 if b % 2 == 1 else -1.0)
-					var pos := fc - fwd * row * 1.6 + right * side * row * 1.3 + Vector3(0, sin(t * 1.3 + b) * 0.6, 0)
+					var pos := fc - fwd * row * 0.8 + right * side * row * 0.65 + Vector3(0, sin(t * 1.3 + b) * 0.3, 0)
 					var flap := sin(t * 11.0 + b * 0.9 + f) * 0.9
-					var bs := basis_f * Basis.from_scale(Vector3(1.0, flap, 1.0))
+					# a bird is a bird: its wings span less than a man is tall
+					var bs := basis_f * Basis.from_scale(Vector3(0.36, 0.36 * flap, 0.36))
 					mm.set_instance_transform(f * BIRDS + b, Transform3D(bs, pos))

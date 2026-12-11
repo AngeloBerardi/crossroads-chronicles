@@ -15,6 +15,8 @@ var farm := PackedFloat32Array()  # 0..1 farmland around towns and villages
 var road := PackedFloat32Array()  # 1 on a road, 0.3 beside it
 var town := PackedFloat32Array()  # 1 inside a town's walls (no trees, no farms)
 var owner := PackedInt32Array()   # nearest town per cell of the realm wash (-1: sea or wild)
+var flat := PackedFloat32Array()  # 0..1 how much the ground is levelled under a place
+var floor_h := PackedFloat32Array()  # the height it is levelled to
 const OWN_G := 181
 
 func build(p_c: Campaign) -> void:
@@ -27,8 +29,10 @@ func build(p_c: Campaign) -> void:
 	roll.frequency = 0.03
 	wood.seed = c.seed + 5
 	wood.frequency = 0.025
+	flat.clear()
 	_farm_grid()
 	_road_grid()
+	_flat_grid()
 
 # ---------------------------------------------------------------- heights
 
@@ -40,12 +44,18 @@ func h(x: float, y: float) -> float:
 		var m := clampf((s - 0.22) / 0.3, 0.0, 1.0)
 		var r := 1.0 - absf(ridge.get_noise_2d(x, y))
 		var r2 := 1.0 - absf(ridge.get_noise_2d(x * 2.7 + 50.0, y * 2.7))
+		# the mountains stand tall over men and towns: sharp crests, deep valleys
 		var detail := (r * r * 26.0 - 9.0) * m + (r2 * r2 * 7.0 - 2.5) * m * m
 		detail += roll.get_noise_2d(x, y) * 1.4 * clampf(s * 12.0, 0.0, 1.0) * (1.0 - m)
 		# roads keep to the valleys and the passes: the rough detail fades where they run
 		if not road.is_empty():
 			detail *= 1.0 - 0.85 * clampf(at(road, x, y) * 1.6, 0.0, 1.0)
 		v += detail
+		# towns and villages stand on level ground, even in the mountains
+		if not flat.is_empty():
+			var k := at(flat, x, y)
+			if k > 0.0:
+				v = lerpf(v, at(floor_h, x, y), k * clampf((s - 0.02) * 25.0, 0.0, 1.0))
 	return v
 
 ## the campaign height, smoothed (Catmull-Rom) between the grid points
@@ -79,7 +89,7 @@ static func lift(s: float) -> float:
 	if s <= 0.0:
 		return s * 0.6 * VSCALE
 	var m := maxf(0.0, s - 0.3)
-	return s * VSCALE + m * m * 70.0
+	return s * VSCALE + m * m * 85.0
 
 ## a mask grid read with bilinear filtering
 func at(g: PackedFloat32Array, x: float, y: float) -> float:
@@ -94,6 +104,48 @@ func at(g: PackedFloat32Array, x: float, y: float) -> float:
 func woods(x: float, y: float) -> float:
 	return wood.get_noise_2d(x, y)
 
+# ---------------------------------------------------------------- level ground
+
+func _flat_grid() -> void:
+	var spots: Array = []     # [point, level radius, radius where the slope is its own again, height]
+	for t in c.towns:
+		var town_k: bool = t.get("kind", "town") == "town"
+		var p := Vector2(t["x"], t["y"])
+		spots.append([p, 12.0 if town_k else 7.0, 30.0 if town_k else 18.0, h(p.x, p.y)])
+	for s in c.sites:
+		if s["kind"] in ["villaggio", "monastero", "locanda"]:
+			var p := Vector2(s["x"], s["y"])
+			spots.append([p, 7.0 if s["kind"] == "villaggio" else 5.0, 18.0 if s["kind"] == "villaggio" else 13.0, h(p.x, p.y)])
+	var k := PackedFloat32Array()
+	var sum := PackedFloat32Array()
+	var level := PackedFloat32Array()
+	k.resize(GRID * GRID)
+	sum.resize(GRID * GRID)
+	level.resize(GRID * GRID)
+	var cell := Campaign.SIZE / (GRID - 1)
+	for sp in spots:
+		var p: Vector2 = sp[0]
+		var r0: float = sp[1]
+		var r1: float = sp[2]
+		# one cell further than needed, so the height read between cells stays that of the place
+		var reach := r1 + cell * 1.5
+		for j in range(maxi(0, int((p.y - reach) / cell)), mini(GRID - 1, int((p.y + reach) / cell) + 1) + 1):
+			for i in range(maxi(0, int((p.x - reach) / cell)), mini(GRID - 1, int((p.x + reach) / cell) + 1) + 1):
+				var d := Vector2(i * cell, j * cell).distance_to(p)
+				if d > reach:
+					continue
+				var w := 1.0 - smoothstep(r0, r1, d)
+				var q := j * GRID + i
+				k[q] = maxf(k[q], w)
+				var pull := maxf(w * w, 0.0001)
+				sum[q] += pull
+				level[q] += float(sp[3]) * pull
+	for q in level.size():
+		if sum[q] > 0.0:
+			level[q] /= sum[q]
+	floor_h = level
+	flat = k
+
 # ---------------------------------------------------------------- masks, stamped place by place (quick)
 
 func _farm_grid() -> void:
@@ -105,7 +157,7 @@ func _farm_grid() -> void:
 	var cell := Campaign.SIZE / (GRID - 1)
 	var places: Array = []
 	for t in c.towns:
-		places.append([Vector2(t["x"], t["y"]), 36.0 if t.get("kind", "town") == "town" else 16.0, 11.0 if t.get("kind", "town") == "town" else 8.0])
+		places.append([Vector2(t["x"], t["y"]), 36.0 if t.get("kind", "town") == "town" else 16.0, 12.5 if t.get("kind", "town") == "town" else 9.0])
 	for s in c.sites:
 		if s["kind"] == "villaggio":
 			places.append([Vector2(s["x"], s["y"]), 24.0, 6.0])

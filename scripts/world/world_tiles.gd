@@ -13,7 +13,12 @@ const NEAR_R := 420.0           # full detail within this distance of the camera
 const NEAR_STEP := 2.5
 const FAR_STEP := 10.0
 const MAX_JOBS := 2
+const CHUNKS := 3               # the woods of a tile are cut in CHUNKS x CHUNKS lots, each culled on its own
+const REACH_MIN := 460.0        # how far the woods are drawn from close by (low and medium quality)
+const FARM_K := 0.72            # farmhouses are drawn at this scale (true to the men: about 3 m a unit)
 
+var _fars: Array = []           # the distant woods, whose reach follows the zoom
+var _reach := 0.0
 var c: Campaign
 var relief: Relief
 var land_mat: ShaderMaterial
@@ -31,6 +36,8 @@ var far_meshes := {}
 var vine_mesh: ArrayMesh
 var life_meshes := {}
 var dens := 1.0
+var decks: Array = []           # bridges as walked over: [centre, direction, half length, height]
+var _corner := {}               # heights at the corners of the near ground grid, kept for the walkers
 
 const SPECIES := ["oak", "chestnut", "birch", "fir", "pine", "olive", "cypress", "poplar", "willow", "fruit"]
 const FAR_OF := {"oak": "broad", "chestnut": "broad", "birch": "broad", "fruit": "broad", "olive": "broad", "willow": "broad",
@@ -50,12 +57,22 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 	near_meshes = {"oak": Flora.oak(c.seed, 1), "fir": Flora.fir(c.seed, 1), "pine": Flora.stone_pine(c.seed, 1), "olive": Flora.olive(c.seed, 1),
 		"cypress": Flora.cypress(c.seed, 1), "poplar": Flora.poplar(c.seed, 1), "birch": Flora.birch(c.seed, 1),
 		"chestnut": Flora.chestnut(c.seed, 1), "willow": Flora.willow(c.seed, 1), "fruit": Flora.fruit_tree(c.seed, 1)}
-	far_meshes = {"broad": Flora.far("broad"), "fir": Flora.far("fir"), "column": Flora.far("column"), "umbrella": Flora.far("umbrella")}
+	var low := Settings.quality < 2
+	far_meshes = {"broad": Flora.far("broad", low), "fir": Flora.far("fir", low), "column": Flora.far("column", low), "umbrella": Flora.far("umbrella", low)}
 	vine_mesh = Flora.vine_row(c.seed)
 	for k in near_meshes:
 		var a: AABB = (near_meshes[k] as Mesh).get_aabb()
 		tree_r[k] = maxf(a.size.x, a.size.z) * 0.5 * 1.05
-	life_meshes = {"men": MeshKit.tint(Figures.soldier("peasant"), Color(0.55, 0.45, 0.3)), "sheep": Figures.sheep(), "cow": Figures.cow()}
+	# the folk of the fields are many and small: the light models
+	Figures.level = 2
+	life_meshes = {"men": MeshKit.tint(Figures.soldier("peasant"), Color(0.55, 0.45, 0.3))}
+	Figures.level = 1
+	life_meshes["sheep"] = Figures.sheep()
+	life_meshes["cow"] = Figures.cow()
+	Figures.level = 0
+	for b in c.bridges:
+		var at: Vector2 = b["p"]
+		decks.append([at, (b["dir"] as Vector2).normalized(), float(b["w"]) + 1.5, maxf(relief.h(at.x, at.y), 0.0) + Places.DECK])
 	n_tiles = int(ceil(Campaign.SIZE / TILE))
 	for iy in n_tiles:
 		for ix in n_tiles:
@@ -63,6 +80,49 @@ func setup(p_c: Campaign, p_relief: Relief, p_land: ShaderMaterial) -> void:
 				"centre": Vector2((ix + 0.5) * TILE, (iy + 0.5) * TILE)}
 			tiles.append(t)
 			_far_ground(t)
+
+## the height of the near ground as it is drawn (the same triangles), for whoever stands on it
+func ground_y(x: float, y: float) -> float:
+	return grid_y(relief, _corner, x, y)
+
+## the same, with the decks of the bridges
+func walk_y(x: float, y: float) -> float:
+	var h := ground_y(x, y)
+	for d in decks:
+		var at: Vector2 = d[0]
+		if absf(x - at.x) > 9.0 or absf(y - at.y) > 9.0:
+			continue
+		var rel := Vector2(x, y) - at
+		var dir: Vector2 = d[1]
+		var half: float = d[2]
+		var along := absf(rel.dot(dir))
+		if absf(rel.dot(dir.orthogonal())) < 1.1 and along < half + 0.8:
+			h = maxf(h, lerpf(h, float(d[3]), clampf((half + 0.8 - along) / 0.8, 0.0, 1.0)))
+	return h
+
+## height on the grid of the near tiles (static: the workers call it with a cache of their own)
+static func grid_y(rel: Relief, cache: Dictionary, x: float, y: float) -> float:
+	var fx := x / NEAR_STEP
+	var fy := y / NEAR_STEP
+	var i := int(floor(fx))
+	var j := int(floor(fy))
+	var tx := fx - i
+	var ty := fy - j
+	var h00 := _corner_h(rel, cache, i, j)
+	var h11 := _corner_h(rel, cache, i + 1, j + 1)
+	if tx >= ty:
+		var h10 := _corner_h(rel, cache, i + 1, j)
+		return h00 + (h10 - h00) * tx + (h11 - h10) * ty
+	var h01 := _corner_h(rel, cache, i, j + 1)
+	return h00 + (h11 - h01) * tx + (h01 - h00) * ty
+
+static func _corner_h(rel: Relief, cache: Dictionary, i: int, j: int) -> float:
+	var key := Vector2i(i, j)
+	var v = cache.get(key)
+	if v == null:
+		v = rel.h(i * NEAR_STEP, j * NEAR_STEP)
+		cache[key] = v
+	return v
 
 ## the tiles around a point built right away (the first view must not be bare)
 func warm(at: Vector2) -> void:
@@ -388,25 +448,31 @@ func _tile_job(out: Dictionary, ix: int, iy: int) -> void:
 		if lists.has(k):
 			groups.append([lists[k], float(tree_r.get(k, 2.0))])
 	Flora.space_out(groups, 0.46)
-	# the buffers for the MultiMeshes: near (each species) and far (a sparse subset per group)
-	var near := {}
-	var far := {}
-	for k in SPECIES:
-		var l: Array = lists[k]
-		if l.is_empty():
-			continue
-		var small: bool = k in ["olive", "fruit"]
-		near[k] = _buffer(l, rng, 0.42 if small else 0.56, 0.58 if small else 0.92)
-		var fg: String = FAR_OF[k]
-		var sub: Array = far.get(fg, [])
-		for q in range(0, l.size(), 2):
-			sub.append(l[q])
-		far[fg] = sub
-	var far_b := {}
-	for g in far:
-		far_b[g] = _buffer(far[g], rng, 0.75, 1.12)
+	# the buffers for the MultiMeshes, lot by lot: near (each species) and far (a sparse subset)
+	var near: Array = []      # [species, buffer]
+	var far: Array = []       # [group, buffer]
+	var thin := 2 if Settings.quality >= 2 else 3
+	var lot := TILE / CHUNKS
+	for cy in CHUNKS:
+		for cx in CHUNKS:
+			var lots := {}
+			for k in SPECIES:
+				var l: Array = (lists[k] as Array).filter(func(q: Vector3):
+					return clampi(int((q.x - x0) / lot), 0, CHUNKS - 1) == cx and clampi(int((q.z - y0) / lot), 0, CHUNKS - 1) == cy)
+				if l.is_empty():
+					continue
+				var small: bool = k in ["olive", "fruit"]
+				near.append([k, _buffer(l, rng, 0.42 if small else 0.56, 0.58 if small else 0.92)])
+				var fg: String = FAR_OF[k]
+				var sub: Array = lots.get(fg, [])
+				# far off one clump stands for two or three trees
+				for q in range(0, l.size(), thin):
+					sub.append(l[q])
+				lots[fg] = sub
+			for g in lots:
+				far.append([g, _buffer(lots[g], rng, 0.75 if thin == 2 else 0.9, 1.12 if thin == 2 else 1.32)])
 	out["near"] = near
-	out["far"] = far_b
+	out["far"] = far
 	out["vines"] = _vine_buffer(vines, rng)
 	out["farms"] = _farms(x0, y0, rng)
 	out["life"] = _life(x0, y0, rng)
@@ -445,9 +511,9 @@ func _vine_buffer(rows: Array, rng: RandomNumberGenerator) -> PackedFloat32Array
 		b[o + 16] = rng.randf() * 0.3; b[o + 17] = rng.randf(); b[o + 18] = rng.randf(); b[o + 19] = 1.0
 	return b
 
-## farmhouses, barns and haystacks in the fields of this tile (built at 1/0.6 scale, drawn at 0.6)
+## farmhouses, barns and haystacks in the fields of this tile (built at 1/FARM_K scale)
 func _farms(x0: float, y0: float, rng: RandomNumberGenerator) -> Array:
-	var K := 1.0 / 0.6
+	var K := 1.0 / FARM_K
 	var st := Arch.begin()
 	var any := false
 	for k in 250:
@@ -485,8 +551,8 @@ func _life(x0: float, y0: float, rng: RandomNumberGenerator) -> Dictionary:
 	for hp in homes:
 		if hp.x < x0 or hp.y < y0 or hp.x >= x0 + TILE or hp.y >= y0 + TILE:
 			continue
-		for k in 4:
-			var p: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(12.0, 26.0)
+		for k in 12:
+			var p: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(12.0, 28.0)
 			var fa := Places.field_at(p)
 			if relief.at(relief.farm, p.x, p.y) > 0.5 and fa[0] in ["wheat", "plough", "young"] and relief.smooth(p.x, p.y) > 0.04:
 				men.append([p, rng.randf() * TAU])
@@ -494,16 +560,17 @@ func _life(x0: float, y0: float, rng: RandomNumberGenerator) -> Dictionary:
 			var fp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(26.0, 40.0)
 			var fh := relief.smooth(fp.x, fp.y)
 			if fh > 0.05 and fh < 0.4:
-				for k in rng.randi_range(7, 14):
-					sheep.append([fp + Vector2(rng.randf_range(-3.5, 3.5), rng.randf_range(-3.5, 3.5)), rng.randf() * TAU])
-				men.append([fp + Vector2(4.0, 0.0), rng.randf() * TAU])
+				for k in rng.randi_range(14, 26):
+					sheep.append([fp + Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0)), rng.randf() * TAU])
+				men.append([fp + Vector2(3.4, 0.0), rng.randf() * TAU])
 		if rng.randf() < 0.6:
 			var cp: Vector2 = hp + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(14.0, 22.0)
 			if relief.smooth(cp.x, cp.y) > 0.05:
-				for k in rng.randi_range(2, 4):
+				for k in rng.randi_range(3, 7):
 					cows.append([cp + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)), rng.randf() * TAU])
 	var out := {}
-	for pair in [["men", men, 1.1], ["sheep", sheep, 0.9], ["cow", cows, 1.0]]:
+	var heights := {}
+	for pair in [["men", men, 0.31], ["sheep", sheep, 0.3], ["cow", cows, 0.32]]:
 		var list: Array = pair[1]
 		if list.is_empty():
 			continue
@@ -515,7 +582,7 @@ func _life(x0: float, y0: float, rng: RandomNumberGenerator) -> Dictionary:
 			var a: float = list[k][1]
 			var o := k * 12
 			b[o] = cos(a) * s; b[o + 1] = 0.0; b[o + 2] = sin(a) * s; b[o + 3] = p.x
-			b[o + 4] = 0.0; b[o + 5] = s; b[o + 6] = 0.0; b[o + 7] = relief.h(p.x, p.y)
+			b[o + 4] = 0.0; b[o + 5] = s; b[o + 6] = 0.0; b[o + 7] = grid_y(relief, heights, p.x, p.y)
 			b[o + 8] = -sin(a) * s; b[o + 9] = 0.0; b[o + 10] = cos(a) * s; b[o + 11] = p.y
 		out[pair[0]] = b
 	return out
@@ -541,10 +608,16 @@ func _apply_tile(t: Dictionary) -> void:
 	var far: MeshInstance3D = t["far"]
 	far.visibility_range_begin = NEAR_R - 25.0
 	far.visibility_range_begin_margin = 20.0
-	for k in out["near"]:
-		_mm(node, near_meshes[k], out["near"][k], true, flora_mat, 0.0, 160.0)
-	for k in out["far"]:
-		_mm(node, far_meshes[k], out["far"][k], true, flora_mat, 145.0, 0.0)
+	# modelled trees only close by, on a phone closer still; beyond them one clump each
+	var crown := 150.0 if Settings.quality >= 2 else 92.0
+	for lot in out["near"]:
+		_mm(node, near_meshes[lot[0]], lot[1], true, flora_mat, 0.0, crown)
+	for lot in out["far"]:
+		var woods := _mm(node, far_meshes[lot[0]], lot[1], true, flora_mat, crown - 14.0, 0.0)
+		if woods and Settings.quality < 2:
+			woods.visibility_range_end = maxf(REACH_MIN, _reach)
+			woods.visibility_range_end_margin = 20.0
+			_fars.append(woods)
 	if (out["vines"] as PackedFloat32Array).size() > 0:
 		_mm(node, vine_mesh, out["vines"], true, flora_mat, 0.0, 170.0)
 	var fa: Array = out["farms"]
@@ -552,18 +625,27 @@ func _apply_tile(t: Dictionary) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Places.mesh(fa)
 		mi.material_override = arch_mat
-		mi.scale = Vector3.ONE * 0.6
+		mi.scale = Vector3.ONE * FARM_K
 		mi.visibility_range_end = 320.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	for k in out["life"]:
-		_mm(node, life_meshes[k], out["life"][k], false, vc_mat, 0.0, 160.0)
+		_mm(node, life_meshes[k], out["life"][k], false, vc_mat, 0.0, 110.0 if Settings.quality >= 2 else 80.0)
 	t["out"] = {}
 
-func _mm(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array, extra: bool, mat: Material, vis_begin: float, vis_end: float) -> void:
+## on a phone the distant woods stop in the haze; pulled back, the eye reaches further
+func zoomed(dist: float) -> void:
+	var want := maxf(REACH_MIN, dist * 5.0)
+	if absf(want - _reach) < _reach * 0.12:
+		return
+	_reach = want
+	for woods: MultiMeshInstance3D in _fars:
+		woods.visibility_range_end = want
+
+func _mm(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array, extra: bool, mat: Material, vis_begin: float, vis_end: float) -> MultiMeshInstance3D:
 	var stride := 20 if extra else 12
 	if buf.size() < stride:
-		return
+		return null
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.use_colors = extra
@@ -582,6 +664,7 @@ func _mm(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array, extra: bool, mat: 
 		mi.visibility_range_end = vis_end
 		mi.visibility_range_end_margin = 15.0
 	parent.add_child(mi)
+	return mi
 
 # ---------------------------------------------------------------- places (towns, castles, villages ...)
 

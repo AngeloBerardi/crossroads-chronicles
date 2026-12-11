@@ -5,6 +5,7 @@ render_mode cull_disabled, world_vertex_coords, ambient_light_disabled, specular
 #define AIR_SOFT 0.16
 #include "res://shaders/air.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
+#include "res://shaders/noise.gdshaderinc"
 // The living meadow (scripts/battle/meadow.gd): one patch of tufts that wraps around the point the
 // camera looks at, standing on a height texture of the field. Gusts of wind run across it, and the
 // blades are flattened where soldiers stand (presence texture).
@@ -17,6 +18,9 @@ uniform vec2 center = vec2(0.0);
 uniform float radius = 45.0;
 uniform float grow = 1.0;                 // zoomed out: wider patch, bigger tufts
 uniform float is_flower = 0.0;
+uniform float bend_k = 1.0;               // smaller blades bend less
+uniform float land = 0.0;                 // 1 on the campaign map: take the colours of its land
+uniform float season_dry = 0.0;
 varying vec3 col;
 
 void vertex() {
@@ -52,13 +56,21 @@ void vertex() {
 	float shiver = sin(TIME * 3.1 + wp.x * 0.9 + wp.y * 0.7) * 0.5 + sin(TIME * 5.3 + wp.x * 2.3) * 0.25;
 	vec2 bend = wind.xy * (0.1 + gust * 0.42 + shiver * 0.08) * wind.z;
 	float k = tip * tip;
-	local.xz += bend * k * (0.6 + local.y);
-	local.y -= dot(bend, bend) * k * 0.35;
+	bend *= bend_k;
+	local.xz += bend * k * (0.6 + local.y / max(bend_k, 0.05));
+	local.y -= dot(bend, bend) * k * 0.35 / max(bend_k, 0.05);
 	VERTEX = vec3(wp.x, ht.r, wp.y) + local;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	vec3 base = meadow_col(wp);
 	// the same strokes as on the ground
 	base *= 0.9 + 0.2 * textureLod(noise_tex, vec2(wp.x * 0.045 + wp.y * 0.012, wp.y * 0.11), 0.0).g;
+	if (land > 0.5) {
+		// the very recipe of land.gdshader, so blades and ground melt into one another
+		base = mix(grass_a, grass_b, smoothstep(0.34, 0.66, fbm3(wp * 0.018)));
+		base *= 0.9 + 0.2 * textureLod(noise_tex, vec2(wp.x * 0.012 + wp.y * 0.004, wp.y * 0.034), 0.0).g;
+		base = mix(base, grass_dry, smoothstep(0.55, 0.85, fbm3(wp * 0.05 + 11.0) + season_dry * 0.25) * 0.55);
+		base *= 0.93 + 0.12 * vnoise(wp * 0.9);
+	}
 	vec3 tipc = base * vec3(1.45, 1.32, 1.0) + vec3(0.025, 0.03, 0.0);
 	col = mix(base * 0.84, mix(base * 1.08, tipc, gust * 0.75 + 0.25), tip);
 	if (is_flower > 0.5 && UV.x > 0.5) {
