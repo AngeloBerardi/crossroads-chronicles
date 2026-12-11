@@ -15,10 +15,13 @@ const FAR_STEP := 10.0
 const MAX_JOBS := 2
 const CHUNKS := 3               # the woods of a tile are cut in CHUNKS x CHUNKS lots, each culled on its own
 const REACH_MIN := 460.0        # how far the woods are drawn from close by (low and medium quality)
+const MID_AT := 120.0            # pulled back past this: one tree in three, each wider, one lot a tile
+const WIDE_AT := 420.0           # the whole realm: one tree in nine, hamlets left to their names
 const FARM_K := 0.72            # farmhouses are drawn at this scale (true to the men: about 3 m a unit)
 
 var _fars: Array = []           # the distant woods, whose reach follows the zoom
 var _reach := 0.0
+var level := 0                   # how far the eye has drawn back: 0 among things, 1 high, 2 the realm
 var c: Campaign
 var relief: Relief
 var land_mat: ShaderMaterial
@@ -610,16 +613,20 @@ func _apply_tile(t: Dictionary) -> void:
 	far.visibility_range_begin_margin = 20.0
 	# modelled trees only close by, on a phone closer still; beyond them one clump each
 	var crown := 150.0 if Settings.quality >= 2 else 92.0
+	# everything small hangs from `fine`, put away when the eye draws back
+	var fine := Node3D.new()
+	node.add_child(fine)
+	t["fine"] = fine
 	for lot in out["near"]:
-		_mm(node, near_meshes[lot[0]], lot[1], true, flora_mat, 0.0, crown)
+		_mm(fine, near_meshes[lot[0]], lot[1], true, flora_mat, 0.0, crown)
 	for lot in out["far"]:
-		var woods := _mm(node, far_meshes[lot[0]], lot[1], true, flora_mat, crown - 14.0, 0.0)
+		var woods := _mm(fine, far_meshes[lot[0]], lot[1], true, flora_mat, crown - 14.0, 0.0)
 		if woods and Settings.quality < 2:
 			woods.visibility_range_end = maxf(REACH_MIN, _reach)
 			woods.visibility_range_end_margin = 20.0
 			_fars.append(woods)
 	if (out["vines"] as PackedFloat32Array).size() > 0:
-		_mm(node, vine_mesh, out["vines"], true, flora_mat, 0.0, 170.0)
+		_mm(fine, vine_mesh, out["vines"], true, flora_mat, 0.0, 170.0)
 	var fa: Array = out["farms"]
 	if not fa.is_empty():
 		var mi := MeshInstance3D.new()
@@ -630,11 +637,74 @@ func _apply_tile(t: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	for k in out["life"]:
-		_mm(node, life_meshes[k], out["life"][k], false, vc_mat, 0.0, 110.0 if Settings.quality >= 2 else 80.0)
+		_mm(fine, life_meshes[k], out["life"][k], false, vc_mat, 0.0, 110.0 if Settings.quality >= 2 else 80.0)
+	for step: Array in [["mid", 3, 1.7, 1.25], ["wide", 9, 2.9, 1.6]]:
+		var group := Node3D.new()
+		node.add_child(group)
+		t[step[0]] = group
+		var thin := _thin(out["far"], step[1], step[2], step[3])
+		for k in thin:
+			var clumps := _mm(group, far_meshes[k], thin[k], true, flora_mat, 0.0, 0.0)
+			if clumps and step[0] == "mid" and Settings.quality < 2:
+				clumps.visibility_range_end = maxf(REACH_MIN, _reach)
+				_fars.append(clumps)
+	_show_level(t)
 	t["out"] = {}
+
+## one far tree in `every`, wider and taller, gathered in a single lot per shape for the whole tile
+static func _thin(lots: Array, every: int, wide: float, tall: float) -> Dictionary:
+	var out := {}
+	var n := 0
+	for lot in lots:
+		var buf: PackedFloat32Array = lot[1]
+		var kept: PackedFloat32Array = out.get(lot[0], PackedFloat32Array())
+		for i in buf.size() / 20:
+			n += 1
+			if n % every != 0:
+				continue
+			var one := buf.slice(i * 20, i * 20 + 20)
+			for k: int in [0, 2, 4, 6, 8, 10]:
+				one[k] *= wide
+			for k: int in [1, 5, 9]:
+				one[k] *= tall
+			kept.append_array(one)
+		out[lot[0]] = kept
+	return out
+
+func _show_level(t: Dictionary) -> void:
+	if not t.has("fine"):
+		return
+	(t["fine"] as Node3D).visible = level == 0
+	(t["mid"] as Node3D).visible = level == 1
+	(t["wide"] as Node3D).visible = level == 2
+
+## a place from high up: the plain model only, and the smallest ones not at all from the realm's height
+func _place_level(p: Dictionary) -> void:
+	if not p.has("a") or not is_instance_valid(p["a"]) or not is_instance_valid(p["b"]):
+		return
+	(p["a"] as MeshInstance3D).visible = level == 0
+	var b: MeshInstance3D = p["b"]
+	b.visibility_range_begin = float(p["r"]) - 15.0 if level == 0 else 0.0
+	b.visible = not (level == 2 and p.get("small", false))
 
 ## on a phone the distant woods stop in the haze; pulled back, the eye reaches further
 func zoomed(dist: float) -> void:
+	var k := 1.6 if Settings.quality >= 2 else 1.0
+	var lv := level
+	if lv == 0 and dist > MID_AT * k * 1.05:
+		lv = 1
+	if lv == 1 and dist > WIDE_AT * k * 1.05:
+		lv = 2
+	if lv == 2 and dist < WIDE_AT * k * 0.95:
+		lv = 1
+	if lv == 1 and dist < MID_AT * k * 0.95:
+		lv = 0
+	if lv != level:
+		level = lv
+		for t in tiles:
+			_show_level(t)
+		for p in places:
+			_place_level(p)
 	var want := maxf(REACH_MIN, dist * 5.0)
 	if absf(want - _reach) < _reach * 0.12:
 		return
@@ -709,4 +779,8 @@ func _apply_place(p: Dictionary) -> void:
 	b.visibility_range_begin_margin = 15.0
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(b)
+	p["a"] = a
+	p["b"] = b
+	p["r"] = r
+	_place_level(p)
 	p["out"] = {}
