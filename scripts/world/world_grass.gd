@@ -6,6 +6,7 @@ extends Node3D
 
 const CLOSE := 44.0          # drawn only when the camera is nearer than this
 const STEP := 1.25           # one texel of the height picture
+const STRIDE := 4            # per cell of the height picture: height, grass allowed, warmth, wetness
 const BLADE := 0.36          # blades of the battlefield, at the map's scale (about 3 m a unit)
 
 var ws
@@ -15,8 +16,9 @@ var _mats: Array[ShaderMaterial] = []
 var _details: Node3D
 var _built := Vector2(-1e9, -1e9)
 var _flora: ShaderMaterial
-var _bush: ArrayMesh
+var _bushes := {}            # climate -> bush or scrub of its colour
 var _stone: ArrayMesh
+var _stone_bare: ArrayMesh
 
 func setup(p_ws) -> void:
 	ws = p_ws
@@ -26,8 +28,13 @@ func setup(p_ws) -> void:
 	_flora = Flora.material()
 	_flora.set_shader_parameter("sway_k", 0.4)
 	_flora.set_shader_parameter("clears", 1.0)
-	_bush = Flora.bush(8, 1)
+	var green := Flora.bush(8, 1)
+	_bushes = {Mappa.TEMPERATO: green, Mappa.GIUNGLA: Flora.scrub(8, 1, Color(0.08, 0.24, 0.07)),
+		Mappa.BOREALE: Flora.scrub(9, 1, Color(0.1, 0.2, 0.1)), Mappa.MEDITERRANEO: Flora.scrub(10, 1, Color(0.33, 0.36, 0.17)),
+		Mappa.STEPPA: Flora.scrub(11, 1, Color(0.5, 0.42, 0.18)), Mappa.SAVANA: Flora.scrub(12, 1, Color(0.55, 0.43, 0.15)),
+		Mappa.DESERTO: Flora.scrub(13, 1, Color(0.58, 0.47, 0.27)), Mappa.TUNDRA: Flora.scrub(14, 1, Color(0.38, 0.27, 0.14))}
 	_stone = Flora.stone(10)
+	_stone_bare = Flora.stone(10, false)
 	visible = false
 	if radius <= 0.0:
 		return
@@ -90,7 +97,7 @@ func _build(c: Vector2) -> void:
 	var cell := side / n
 	var corner := c - Vector2(_half, _half)
 	var data := PackedFloat32Array()
-	data.resize(n * n * 2)
+	data.resize(n * n * STRIDE)
 	# no blades where the season has laid snow
 	var line = (ws.land_mat as ShaderMaterial).get_shader_parameter("snow_line")
 	var top: float = minf(0.5, (line if line != null else 0.6) - 0.04)
@@ -98,8 +105,11 @@ func _build(c: Vector2) -> void:
 		var z := corner.y + (j + 0.5) * cell
 		for i in n:
 			var x := corner.x + (i + 0.5) * cell
-			var o := (j * n + i) * 2
+			var o := (j * n + i) * STRIDE
 			data[o] = ws.tiles.ground_y(x, z)
+			var cl := relief.climate(x, z)
+			data[o + 2] = cl.x
+			data[o + 3] = cl.y
 			var s := relief.smooth(x, z)
 			var keep := clampf((s - 0.025) * 60.0, 0.0, 1.0) * clampf((top - s) * 12.0, 0.0, 1.0)
 			var farm := relief.at(relief.farm, x, z)
@@ -115,8 +125,8 @@ func _build(c: Vector2) -> void:
 		_clear(data, n, corner, cell, rd["pts"], 0.7 if rd["kind"] != "strada" else 1.1, 1.0)
 	for rv in camp.rivers:
 		_clear(data, n, corner, cell, rv, 1.4, 4.2)
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGF, data.to_byte_array())
-	img.convert(Image.FORMAT_RGH)
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBAF, data.to_byte_array())
+	img.convert(Image.FORMAT_RGBAH)
 	var tex := ImageTexture.create_from_image(img)
 	var rect := Vector4(corner.x, corner.y, 1.0 / side, 1.0 / side)
 	for m in _mats:
@@ -142,7 +152,7 @@ func _clear(data: PackedFloat32Array, n: int, corner: Vector2, cell: float, pts:
 			for i in range(i0, i1 + 1):
 				var p := corner + Vector2(i + 0.5, j + 0.5) * cell
 				var d := Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p)
-				var o := (j * n + i) * 2 + 1
+				var o := (j * n + i) * STRIDE + 1
 				data[o] *= clampf((d - w) / 0.6, 0.0, 1.0)
 
 ## bushes and stones on a fixed lattice of the world, so they stay put as the patch moves
@@ -156,6 +166,11 @@ func _strew(c: Vector2, data: PackedFloat32Array, n: int, corner: Vector2, cell:
 	var stones: Array = []
 	var lattice := 1.7
 	var reach := radius + 4.0
+	var here := relief.climate(c.x, c.y)
+	var biome := Mappa.biome(here.x, here.y)
+	# the bushes thin out where the land is dry or frozen, the stones thicken
+	var bush_k: float = [1.0, 0.9, 1.0, 0.7, 0.9, 0.3, 0.6, 1.4][biome]
+	var stone_at: float = [0.975, 0.97, 0.975, 0.95, 0.975, 0.93, 0.975, 0.985][biome]
 	var i0 := int(floor((c.x - reach) / lattice))
 	var j0 := int(floor((c.y - reach) / lattice))
 	var m := int(reach * 2.0 / lattice) + 1
@@ -166,18 +181,18 @@ func _strew(c: Vector2, data: PackedFloat32Array, n: int, corner: Vector2, cell:
 			var p := Vector2((i + h) * lattice, (j + g) * lattice)
 			var gi := clampi(int((p.x - corner.x) / cell), 0, n - 1)
 			var gj := clampi(int((p.y - corner.y) / cell), 0, n - 1)
-			var open := data[(gj * n + gi) * 2 + 1]
+			var open := data[(gj * n + gi) * STRIDE + 1]
 			if open < 0.3:
 				continue
 			var s := relief.smooth(p.x, p.y)
 			var wood := relief.woods(p.x, p.y)
 			var pick := Places.hash12(Vector2(i - 53, j + 17))
 			var edge := wood > -0.1 and wood < 0.12
-			if pick < (0.2 if edge else 0.035):
+			if pick < (0.2 if edge else 0.035) * bush_k:
 				bushes.append(Vector3(p.x, ws.tiles.ground_y(p.x, p.y) - 0.04, p.y))
-			elif pick > (0.88 if s > 0.3 else 0.975):
+			elif pick > (0.88 if s > 0.3 else stone_at):
 				stones.append(Vector3(p.x, ws.tiles.ground_y(p.x, p.y) - 0.04, p.y))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(c.x) * 7 + int(c.y)
-	Flora.scatter(_details, _bush, bushes, rng, 0.2, 0.42, _flora, Settings.shadows)
-	Flora.scatter(_details, _stone, stones, rng, 0.1, 0.34, _flora, Settings.shadows)
+	Flora.scatter(_details, _bushes.get(biome, _bushes[Mappa.TEMPERATO]), bushes, rng, 0.2, 0.42, _flora, Settings.shadows)
+	Flora.scatter(_details, _stone_bare if biome in [Mappa.DESERTO, Mappa.TUNDRA, Mappa.SAVANA] else _stone, stones, rng, 0.1, 0.34, _flora, Settings.shadows)

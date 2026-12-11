@@ -13,6 +13,7 @@ var _t := 0.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED       # east meets west
 	tooltip_text = L.t("Atlante")
 	gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
@@ -31,7 +32,7 @@ func _draw() -> void:
 	var m := c.me()
 	var at := Vector2(m["x"], m["y"])
 	var k := (2.0 * R) / SPAN                         # pixels per map unit
-	var to_px := func(p: Vector2) -> Vector2: return cen + (p - at) * k
+	var to_px := func(p: Vector2) -> Vector2: return cen + Vector2(Mappa.dx(at.x, p.x), p.y - at.y) * k
 	# shadow and frame
 	draw_circle(cen + Vector2(0, 4), R + 10.0, Color(0, 0, 0, 0.4))
 	draw_circle(cen, R + 10.0, UI.BRASS.darkened(0.5))
@@ -40,18 +41,24 @@ func _draw() -> void:
 	# the land as a textured disc (UVs carry the map)
 	var pts := PackedVector2Array()
 	var uvs := PackedVector2Array()
+	var land_uv := PackedVector2Array()
 	for i in 48:
 		var a := TAU * i / 48.0
 		var off := Vector2(cos(a), sin(a)) * R
 		pts.append(cen + off)
-		uvs.append((at + off / k) / Campaign.SIZE)
-	draw_colored_polygon(pts, Color.WHITE, uvs, Atlas.land_texture(c))
-	draw_colored_polygon(pts, Color(1, 1, 1, 0.9), uvs, Atlas.realm_texture(c))
+		uvs.append((at + off / k) / Vector2(Mappa.W, Mappa.H))
+		land_uv.append((at + off / k + Atlas.TEX_OFF) / Atlas.TEX_SIZE)
+	if Atlas.land_ready(c):
+		draw_colored_polygon(pts, Color.WHITE, land_uv, Atlas.land_texture(c))
+		draw_colored_polygon(pts, Color(1, 1, 1, 0.9), uvs, Atlas.realm_texture(c))
+		draw_colored_polygon(pts, Color.WHITE, uvs, Atlas.fog_texture(c))
+	else:
+		draw_colored_polygon(pts, Color(0.3, 0.42, 0.48))
 	# roads close by
 	var rr2 := (R / k) * (R / k)
 	for rd in c.roads:
 		var path: PackedVector2Array = rd["pts"]
-		if path.is_empty() or (path[0].distance_squared_to(at) > rr2 * 9.0 and path[path.size() - 1].distance_squared_to(at) > rr2 * 9.0):
+		if path.is_empty() or absf(path[0].x - at.x) > SPAN * 3.0 or (path[0].distance_squared_to(at) > rr2 * 9.0 and path[path.size() - 1].distance_squared_to(at) > rr2 * 9.0):
 			continue
 		var prev := Vector2.INF
 		for p in path:
@@ -64,7 +71,21 @@ func _draw() -> void:
 		var q := Vector2(float(wpt[0]), float(wpt[1]))
 		route.append(_clamp_disc(to_px.call(q), cen, R))
 	var tgt := Vector2(m["tx"], m["ty"])
-	if at.distance_to(tgt) > 0.6:
+	if not c.voyage.is_empty():
+		var d := float(c.voyage["done"])
+		var all := float(c.voyage["len"])
+		var prev := at
+		var px := cen
+		while d < all and (px - cen).length() < R:
+			d = minf(all, d + 16.0)
+			var q: Vector2 = Mare.along(c.voyage, d)[0]
+			px += Vector2(Mappa.dx(prev.x, q.x), q.y - prev.y) * k
+			prev = q
+			route.append(_clamp_disc(px, cen, R))
+		if route.size() >= 2:
+			draw_polyline(route, Color(0, 0, 0, 0.5), 4.0, true)
+			draw_polyline(route, UI.BRASS.lightened(0.3), 2.0, true)
+	elif at.distance_to(tgt) > 0.6:
 		route.append(_clamp_disc(to_px.call(tgt), cen, R))
 		if route.size() >= 2:
 			draw_polyline(route, Color(0, 0, 0, 0.5), 4.0, true)
@@ -74,7 +95,7 @@ func _draw() -> void:
 	# the camera's view
 	var yaw: float = ws.yaw
 	var fwd := -Vector2(sin(yaw), cos(yaw))
-	var pv := Vector2(ws.pivot.x, ws.pivot.z)
+	var pv := Vector2(Mappa.wrap_x(ws.pivot.x), ws.pivot.z)
 	var vp: Vector2 = to_px.call(pv)
 	var reach := clampf(float(ws.dist) * 1.4 * k, 18.0, R * 0.9)
 	var wedge := PackedVector2Array([vp, vp + fwd.rotated(-0.55) * reach, vp + fwd.rotated(0.55) * reach])

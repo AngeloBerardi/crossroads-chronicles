@@ -22,6 +22,7 @@ static func init(c: Campaign) -> void:
 	# clan 0 is the player's
 	c.clans.append({"id": 0, "name": "Compagnia di " + str(c.hero["name"]), "f": "player", "renown": c.renown, "leader": -1, "gold": 0, "ruling": false})
 	var used := 0
+	var families := {}      # culture -> how many of its family names are taken
 	for f in DB.REALMS:
 		var lords := c.parties.filter(func(p): return p["kind"] == "lord" and p["f"] == f)
 		var kings := lords.filter(func(p): return p.get("king", false))
@@ -29,8 +30,17 @@ static func init(c: Campaign) -> void:
 		var nclans := clampi(2 + others.size() / 2, 3, 5)
 		var ids: Array = []
 		for k in nclans:
-			var cl := {"id": c.clans.size(), "name": CLAN_NAMES[used % CLAN_NAMES.size()], "f": f, "renown": 900 - k * 180 + c.rng.randi_range(0, 120), "leader": -1, "gold": 2000 + c.rng.randi_range(0, 3000), "ruling": k == 0}
-			used += 1
+			var cul: String = DB.FACTIONS[f]["culture"]
+			var house: String
+			if DB.NOBLE_NAMES.has(cul):
+				var list: Array = DB.NOBLE_NAMES[cul][2]
+				var taken := int(families.get(cul, 0))
+				house = str(list[taken % list.size()])
+				families[cul] = taken + 1
+			else:
+				house = CLAN_NAMES[used % CLAN_NAMES.size()]
+				used += 1
+			var cl := {"id": c.clans.size(), "name": house, "f": f, "renown": 900 - k * 180 + c.rng.randi_range(0, 120), "leader": -1, "gold": 2000 + c.rng.randi_range(0, 3000), "ruling": k == 0}
 			c.clans.append(cl)
 			ids.append(int(cl["id"]))
 		# the sovereign leads the ruling clan
@@ -78,10 +88,16 @@ static func init(c: Campaign) -> void:
 	refresh_index(c)
 
 static func new_hero(c: Campaign, female: bool, age: int, clan: int) -> Dictionary:
-	var names: Array = F_NAMES if female else M_NAMES
 	var cl: Dictionary = c.clans[clan]
+	var names: Array = F_NAMES if female else M_NAMES
+	var title := "Donna" if female else "Ser"
+	var cul: String = str(DB.FACTIONS.get(str(cl["f"]), {}).get("culture", ""))
+	if DB.NOBLE_NAMES.has(cul):
+		var book: Array = DB.NOBLE_NAMES[cul]
+		names = book[1 if female else 0]
+		title = book[4 if female else 3]
 	var first: String = names[c.rng.randi_range(0, names.size() - 1)]
-	var h := {"id": c.heroes.size(), "name": ("Donna " if female else "Ser ") + first + " " + str(cl["name"]), "female": female,
+	var h := {"id": c.heroes.size(), "name": title + " " + first + " " + str(cl["name"]), "female": female,
 		"born": c.day() - age * YEAR - c.rng.randi_range(0, YEAR - 1), "clan": clan, "trait": LTRAITS[c.rng.randi_range(0, LTRAITS.size() - 1)],
 		"rel": c.rng.randi_range(-5, 5), "met": false, "alive": true, "spouse": -1, "kids": [], "par": [], "party": -1, "pris": "",
 		"sk": {"comando": c.rng.randi_range(20, 160), "tattica": c.rng.randi_range(20, 160), "fascino": c.rng.randi_range(10, 150)}}

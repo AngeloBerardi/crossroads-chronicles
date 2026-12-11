@@ -258,7 +258,7 @@ static func sell_price(c: Campaign, id: String) -> int:
 	return maxi(1, int(float(item(id).get("p", 10)) * k))
 
 static func buy_price(c: Campaign, t: Dictionary, id: String) -> int:
-	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
+	var cul: String = DB.FORGE[DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]]
 	var it := item(id)
 	var k := 0.9 if str(it.get("c", "")) == cul else 1.08
 	k *= 1.0 - Eroe.fx(c, "price")
@@ -277,7 +277,7 @@ static func shop(c: Campaign, tid: int) -> Dictionary:
 			c.shops.erase(k)
 	var r := RandomNumberGenerator.new()
 	r.seed = c.seed * 31 + tid * 977 + week * 13
-	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
+	var cul: String = DB.FORGE[DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]]
 	var castle: bool = t.get("kind", "town") == "castle"
 	var max_t := 3 + (1 if int(t.get("garrison", 0)) > 120 else 0) + (1 if t.has("capital") else 0)
 	var stock := {}

@@ -16,7 +16,28 @@ const BRANCHES := {
 		"knights": [3, 0.0], "stradiots": [3, 1.0], "mcrossbow": [3, 2.0],
 		"gendarmi": [4, 0.0]},
 }
-const BRANCH_NAMES := [["fanti", "Fanteria"], ["tiro", "Tiratori"], ["cavalli", "Cavalleria"], ["glorie", "Glorie"]]
+## the far cultures, one page each: [grade 0..3, row] of every type but the glory (that one is on its own page)
+const CULTURE_TREE := {
+	"boreali": {"bor_levy": [0, 1.0], "bor_axes": [1, 0.0], "bor_hunters": [1, 2.0], "bor_shields": [2, 0.0], "bor_skiers": [2, 2.0],
+		"bor_hearth": [3, 0.0], "bor_riders": [3, 1.5]},
+	"steppa": {"ste_herder": [0, 1.0], "ste_fieldarch": [1, 0.0], "ste_lightlance": [1, 2.0], "ste_steppebow": [2, 0.0], "ste_horsearch": [2, 2.0],
+		"ste_falcons": [3, 1.0], "ste_cataphract": [3, 2.5]},
+	"monti": {"mon_levy": [0, 1.5], "mon_pikes": [1, 0.5], "mon_xbow": [1, 2.5], "mon_close": [2, 0.0], "mon_axes": [2, 1.0],
+		"mon_riders": [3, 0.5], "mon_heavyxbow": [3, 2.5]},
+	"deserto": {"des_levy": [0, 1.5], "des_dunes": [1, 0.5], "des_slings": [1, 2.5], "des_sabres": [2, 0.0], "des_camels": [2, 1.0],
+		"des_veiled": [3, 0.5], "des_fire": [3, 2.5]},
+	"savana": {"sav_levy": [0, 1.0], "sav_jav": [1, 0.0], "sav_runners": [1, 2.0], "sav_archers": [2, 0.0], "sav_shields": [2, 2.0],
+		"sav_lions": [3, 1.0], "sav_elephants": [3, 2.5]},
+	"foresta": {"for_levy": [0, 1.5], "for_blow": [1, 0.5], "for_bamboo": [1, 2.5], "for_vault": [2, 0.0], "for_ambush": [2, 1.5],
+		"for_panther": [3, 0.5], "for_buffalo": [3, 2.5]},
+	"isole": {"iso_levy": [0, 1.0], "iso_marines": [1, 0.0], "iso_harpoon": [1, 2.0], "iso_boarders": [2, 0.0], "iso_bowmen": [2, 2.0],
+		"iso_corsairs": [3, 0.5], "iso_guns": [3, 2.5]},
+}
+## the names of those pages, in the order of the tabs
+const CULTURE_NAMES := [["boreali", "Nord"], ["steppa", "Steppa"], ["monti", "Monti"], ["deserto", "Deserto"], ["savana", "Savana"], ["foresta", "Foresta"], ["isole", "Isole"]]
+const GLORY_PAGE := 9
+const BRANCH_NAMES := [["fanti", "Fanteria"], ["tiro", "Tiratori"], ["cavalli", "Cavalleria"], ["boreali", "Nord"], ["steppa", "Steppa"], ["monti", "Monti"],
+	["deserto", "Deserto"], ["savana", "Savana"], ["foresta", "Foresta"], ["isole", "Isole"], ["glorie", "Glorie"]]
 const GRADE := ["Reclute", "Milizia", "Veterani", "Specialisti", "Scelti"]
 const ABOUT := {
 	"recruit": "Contadini e garzoni appena arruolati. Un bastone, un giacco e tutto da imparare.",
@@ -75,11 +96,24 @@ class Lines extends Control:
 					draw_polyline(PackedVector2Array([p0, Vector2(mx, p0.y), Vector2(mx, p1.y), p1 - Vector2(6, 0)]), col, w, true)
 					draw_colored_polygon(PackedVector2Array([p1, p1 + Vector2(-8, -5), p1 + Vector2(-8, 5)]), col)
 
+## what a type is, in a sentence: the crossroads ones here, the far cultures in the data
+static func about(t: String) -> String:
+	return String(ABOUT.get(t, DB.UNIT_ABOUT.get(t, "")))
+
+static func known(t: String) -> bool:
+	return ABOUT.has(t) or DB.UNIT_ABOUT.has(t)
+
+## the places of the types on a page (a branch of the crossroads or a far culture)
+static func layout(key: String) -> Dictionary:
+	if BRANCHES.has(key):
+		return BRANCHES[key]
+	return CULTURE_TREE.get(key, BRANCHES["fanti"])
+
 static func default_choice(c: Campaign) -> String:
 	var first := ""
 	for r in c.me()["regs"]:
 		var t: String = r["type"]
-		if not ABOUT.has(t):
+		if not known(t):
 			continue
 		if first == "":
 			first = t
@@ -91,6 +125,11 @@ static func default_choice(c: Campaign) -> String:
 static func branch_of(t: String, current: String) -> String:
 	if DB.UNITS.get(t, {}).has("realm"):
 		return "glorie"
+	if CULTURE_TREE.has(current) and CULTURE_TREE[current].has(t):
+		return current
+	for cul in CULTURE_TREE:
+		if CULTURE_TREE[cul].has(t):
+			return cul
 	if BRANCHES.has(current) and BRANCHES[current].has(t):
 		return current
 	var order := ["fanti", "tiro", "cavalli"]
@@ -109,9 +148,18 @@ static func _stack(c: Campaign, t: String) -> Dictionary:
 			return r
 	return {}
 
+## a tab with less air at its sides, so that fourteen of them fit in a row
+static func tight(b: Button, pad := 5.0) -> Button:
+	for st in ["normal", "hover", "pressed"]:
+		var sb := b.get_theme_stylebox(st).duplicate() as StyleBox
+		sb.content_margin_left = pad
+		sb.content_margin_right = pad
+		b.add_theme_stylebox_override(st, sb)
+	return b
+
 static func build(book: Libro, body: Control) -> void:
 	var c: Campaign = book.c
-	if not ABOUT.has(book.sel_unit):
+	if not known(book.sel_unit):
 		book.sel_unit = default_choice(c)
 	if book.tree_branch == "":
 		book.tree_branch = branch_of(book.sel_unit, "")
@@ -119,29 +167,30 @@ static func build(book: Libro, body: Control) -> void:
 	var v := UI.vbox(8)
 	body.add_child(v)
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var tabs := UI.hbox(6)
+	var tabs := UI.hbox(4)
 	for bn in BRANCH_NAMES:
 		var key: String = bn[0]
-		tabs.add_child(UI.tab_button(L.t(bn[1]), func():
+		tabs.add_child(tight(UI.tab_button(L.t(bn[1]), func():
 			book.tree_branch = key
 			if key == "glorie":
 				book.sel_unit = DB.UNIQUE[DB.REALMS[0]]
-			elif not BRANCHES[key].has(book.sel_unit):
-				book.sel_unit = "recruit"
-			book._refresh(), key == branch, "", 0, 44, 14))
+				book.glory_page = 0
+			elif not layout(key).has(book.sel_unit):
+				book.sel_unit = "recruit" if BRANCHES.has(key) else String(layout(key).keys()[0])
+			book._refresh(), key == branch, "", 0, 44, 13)))
 	book.troop_tabs(v, "albero", "", tabs)
 	if branch == "glorie":
 		_glories(book, v)
 	else:
-		_tree(book, v, BRANCHES[branch])
+		_tree(book, v, layout(branch), 5 if BRANCHES.has(branch) else 4)
 	_sheet(book, v)
 
-static func _tree(book: Libro, v: VBoxContainer, at: Dictionary) -> void:
+static func _tree(book: Libro, v: VBoxContainer, at: Dictionary, cols: int) -> void:
 	var c: Campaign = book.c
 	# --- the five grades
 	var heads := UI.hbox(0)
 	v.add_child(heads)
-	for g in 5:
+	for g in cols:
 		var cell := UI.vbox(1)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		heads.add_child(cell)
@@ -186,7 +235,7 @@ static func _tree(book: Libro, v: VBoxContainer, at: Dictionary) -> void:
 		area.add_child(card)
 		area.cards[unit] = card
 	var place := func():
-		var cw := area.size.x / 5.0
+		var cw := area.size.x / float(cols)
 		var lines := maxf(rows, 3.0)
 		var ch := minf(76.0, (area.size.y - lines * 2.0) / (lines + 1.0))
 		var step := (area.size.y - ch) / lines
@@ -199,7 +248,7 @@ static func _tree(book: Libro, v: VBoxContainer, at: Dictionary) -> void:
 	area.resized.connect(place)
 	place.call_deferred()
 
-## the nine realms and the soldiers only they raise
+## the realms and the soldiers only they raise (in pages)
 static func _glories(book: Libro, v: VBoxContainer) -> void:
 	var c: Campaign = book.c
 	var grid := GridContainer.new()
@@ -208,7 +257,15 @@ static func _glories(book: Libro, v: VBoxContainer) -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(grid)
-	for f in DB.REALMS:
+	var pages := int(ceil(DB.REALMS.size() / float(GLORY_PAGE)))
+	book.glory_page = clampi(book.glory_page, 0, pages - 1)
+	# the page of the chosen one, when it was picked from elsewhere
+	for k in DB.REALMS.size():
+		if DB.UNIQUE[DB.REALMS[k]] == book.sel_unit and k / GLORY_PAGE != book.glory_page and not book.glory_turned:
+			book.glory_page = k / GLORY_PAGE
+	book.glory_turned = false
+	for k in range(book.glory_page * GLORY_PAGE, mini(DB.REALMS.size(), (book.glory_page + 1) * GLORY_PAGE)):
+		var f: String = DB.REALMS[k]
 		var unit: String = DB.UNIQUE[f]
 		var cap := _capital(c, f)
 		var open: bool = not cap.is_empty() and Schiere.glory_open(c, cap)
@@ -257,6 +314,22 @@ static func _glories(book: Libro, v: VBoxContainer) -> void:
 		var ol := UI.label((L.t("In compagnia: %d") % int(st["men"])) if not st.is_empty() else L.t("Vi seguirebbero" if open else "Serve un legame"), 12,
 			UI.GREEN.lightened(0.3) if open else UI.RED.lightened(0.35))
 		tv.add_child(ol)
+
+	if pages > 1:
+		var nav := UI.hbox(10)
+		nav.alignment = BoxContainer.ALIGNMENT_CENTER
+		nav.add_child(UI.icon_button("back", func():
+			book.glory_page = (book.glory_page + pages - 1) % pages
+			book.glory_turned = true
+			book._refresh(), 40, L.t("Pagina precedente")))
+		var pl := UI.label("%d / %d" % [book.glory_page + 1, pages], 15, UI.MUTED)
+		pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nav.add_child(pl)
+		nav.add_child(UI.icon_button("play", func():
+			book.glory_page = (book.glory_page + 1) % pages
+			book.glory_turned = true
+			book._refresh(), 40, L.t("Pagina seguente")))
+		v.add_child(nav)
 
 static func _capital(c: Campaign, f: String) -> Dictionary:
 	for t in c.towns:
@@ -350,7 +423,7 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 	kind.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(kind)
 	mid.add_child(head)
-	mid.add_child(UI.wrap(L.t(ABOUT.get(t, "")), 14, UI.PARCH))
+	mid.add_child(UI.wrap(L.t(about(t)), 14, UI.PARCH))
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 6)
 	chips.add_theme_constant_override("v_separation", 4)

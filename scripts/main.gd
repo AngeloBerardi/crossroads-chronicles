@@ -43,6 +43,10 @@ func _ready() -> void:
 			var le: Node = load("res://scripts/tools/look_lessons.gd").new()
 			le.out = a.substr(10)
 			add_child(le)
+		if a.begins_with("--world="):
+			var lw: Node = load("res://scripts/tools/look_world.gd").new()
+			lw.out = a.substr(8)
+			add_child(lw)
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)
@@ -102,6 +106,41 @@ func smoke() -> void:
 	b._show_end()
 	Game.battle_finished(b.sim.results())
 	await tree.create_timer(0.3).timeout
+	print("smoke: climates")
+	for clima in range(1, 8):
+		var mine2 := {"regs": [{"type": "swords", "men": 20, "xp": 1}, {"type": "archers", "men": 20, "xp": 1}], "captain": true, "faction": "player", "ai": -1}
+		var theirs2 := {"regs": [{"type": "spears", "men": 20, "xp": 1}], "captain": true, "faction": "valdor", "ai": 1}
+		Game.start_battle({"biome": "snow" if clima in [Mappa.BOREALE, Mappa.TUNDRA] else "green", "clima": clima, "seed": 20 + clima, "armies": [mine2, theirs2]}, "quick")
+		await tree.create_timer(0.3).timeout
+		var cb = Game.screen
+		cb._start()
+		await tree.create_timer(0.4).timeout
+		print("smoke: clima ", clima, " woods ", cb.sim.terrain.forest.count(1))
+	print("smoke: troop models")
+	var bad_models := 0
+	for k in TroopSpecs.SPECS.keys():
+		for pose in [false, true]:
+			for lvl in 3:
+				Figures.level = lvl
+				var mm: ArrayMesh = Figures.soldier(k, pose)
+				if mm.get_surface_count() == 0 or (mm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() < 50:
+					bad_models += 1
+					print("smoke: EMPTY model ", k, " ", pose, " ", lvl)
+	Figures.level = 0
+	print("smoke: models ", TroopSpecs.SPECS.size(), " bad ", bad_models)
+	print("smoke: cultures")
+	for cul in ["boreali", "steppa", "monti", "deserto", "savana", "foresta", "isole"]:
+		var regs: Array = []
+		for t in DB.CULTURES[cul]:
+			regs.append({"type": t, "men": 16, "xp": 1})
+		var mine3 := {"regs": regs, "captain": true, "faction": "player", "ai": -1}
+		var theirs3 := {"regs": [{"type": "spears", "men": 20, "xp": 1}, {"type": "archers", "men": 16, "xp": 1}], "captain": true, "faction": "valdor", "ai": 1}
+		Game.start_battle({"biome": "green", "clima": Mappa.BOREALE, "seed": 40, "armies": [mine3, theirs3]}, "quick")
+		await tree.create_timer(0.3).timeout
+		var kb = Game.screen
+		kb._start()
+		await tree.create_timer(0.5).timeout
+		print("smoke: culture ", cul, " regiments ", kb.sim.regs.size(), " tick ", kb.sim.tick)
 	print("smoke: sieges")
 	for def_side in [1, 0]:
 		var mine := {"regs": [{"type": "swords", "men": 30, "xp": 1}, {"type": "archers", "men": 30, "xp": 1}], "captain": true, "faction": "player", "ai": -1}
@@ -297,8 +336,64 @@ func smoke() -> void:
 	await tree.process_frame
 	for ch in w.get_children():
 		if ch is Atlas:
+			ch.set_globe(true)
+			await tree.process_frame
+			ch._tap(Vector2(640, 390))
+			ch._zoom_at(Vector2(400, 300), 0.01)
+			ch._zoom_at(Vector2(400, 300), 0.5)
+			await tree.process_frame
+			ch.set_globe(false)
 			ch._tap(Vector2(400, 300))
 			ch.queue_free()
+	print("smoke: sea")
+	if not port_t.is_empty():
+		var pid := int(port_t[0]["id"])
+		c.gold += 20000
+		c.news = c.news.filter(func(n): return n["kind"] != "tempesta")
+		for tab in ["nave", "carte", "passaggio"]:
+			TradeUI.port_tab = tab
+			w._open_town(pid, "porto")
+			await tree.process_frame
+		TradeUI.port_tab = "nave"
+		Mare.buy(c, "caracca")
+		w._open_town(pid, "porto")
+		Mare.buy_chart(c, 1)
+		TradeUI.port_tab = "passaggio"
+		w._open_town(pid, "porto")
+		w._close()
+		var far_ports := Strade.ports(c).filter(func(p): return int(p.get("land", 0)) != int(port_t[0].get("land", 0)))
+		if not far_ports.is_empty():
+			w._offer_passage(Vector2(far_ports[0]["x"], far_ports[0]["y"]), int(far_ports[0]["land"]))
+			w._close()
+			var why := Mare.sail_own(c, Vector2(far_ports[0]["x"], far_ports[0]["y"]))
+			print("smoke: sail '%s'" % why)
+			if why == "":
+				w.set_sail()
+				for k in 20:
+					await tree.process_frame
+				c.voyage["fight"] = {"strength": 1.0}
+				w._on_sea_event("pirati")
+				await tree.process_frame
+				w._close()
+				Mare.pay(c)
+				c.voyage.erase("fight")
+				w.open_atlas()
+				await tree.process_frame
+				for ch in w.get_children():
+					if ch is Atlas:
+						ch.queue_free()
+				var guard := 0
+				while not c.voyage.is_empty() and guard < 600:
+					c.advance(2.0)
+					c.voyage.erase("fight")
+					c.pending = -1
+					c.event = -1
+					guard += 1
+				print("smoke: landed on %s" % Mappa.LANDS[c.home_land()]["id"])
+				w.pivot = Vector3(c.me()["x"], 0, c.me()["y"])
+				w.follow = true
+				for k in 90:
+					await tree.process_frame
 	c.towns[3]["f"] = "player"
 	w._open_town(3, "feudo")
 	Borghi.queue(c, 3, "mercato")

@@ -14,6 +14,8 @@ var town := -1              # armourer / forge of this town when opened from a t
 var sel_item := ""
 var sel_unit := ""
 var tree_branch := ""
+var glory_page := 0          # the glories of the realms, nine to a page
+var glory_turned := false    # the page was turned by hand: do not jump back to the chosen one
 var sel_branch := ""
 var sel_talent := ""
 var sel_comp := ""
@@ -536,9 +538,10 @@ func troop_tabs(v: Control, cur: String, head: String, lead: Control = null) -> 
 		jail += int(c.prisoners[k])
 	for t in [["", "La compagnia"], ["albero", "Albero delle truppe"], ["prigionieri", "Prigionieri"]]:
 		var key: String = t[0]
-		h.add_child(UI.tab_button(L.t(t[1]), func():
+		var tb := UI.tab_button(L.t(t[1]), func():
 			sub = key
-			_refresh(), key == cur, str(jail) if key == "prigionieri" and jail > 0 else "", 0, 44, 13))
+			_refresh(), key == cur, str(jail) if key == "prigionieri" and jail > 0 else "", 0, 44, 13)
+		h.add_child(TroopTree.tight(tb, 7.0) if lead else tb)
 	v.add_child(h)
 
 # ================================================================ quests and diary

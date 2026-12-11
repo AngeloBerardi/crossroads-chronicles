@@ -34,6 +34,10 @@ window/handheld/orientation=4
 
 [shader_globals]
 
+curve={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 sight={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

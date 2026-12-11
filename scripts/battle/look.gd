@@ -21,11 +21,24 @@ const DAY := [
 ]
 
 ## grass colours per biome (green, autumn, snow): deep, bright, golden
-static func grass(biome: String) -> Array:
+static func grass(biome: String, clima := 0) -> Array:
 	match biome:
 		"snow": return [Color(0.56, 0.62, 0.48), Color(0.70, 0.73, 0.56), Color(0.80, 0.76, 0.56)]
+	if clima > 0 and clima < CLIMA_GRASS.size():
+		return CLIMA_GRASS[clima]
+	match biome:
 		"autumn": return [Color(0.46, 0.50, 0.18), Color(0.68, 0.60, 0.21), Color(0.76, 0.50, 0.22)]
 	return [Color(0.25, 0.47, 0.18), Color(0.48, 0.65, 0.19), Color(0.78, 0.67, 0.28)]
+
+## the same, for the lands of other climates (the index is Mappa.biome): temperate (not used: the
+## three above), mediterranean, boreal, tundra, steppe, desert, savannah, rainforest
+const CLIMA_GRASS := [[], [Color(0.34, 0.38, 0.14), Color(0.52, 0.50, 0.20), Color(0.82, 0.70, 0.32)],
+	[Color(0.12, 0.28, 0.14), Color(0.20, 0.38, 0.20), Color(0.45, 0.50, 0.28)],
+	[Color(0.34, 0.35, 0.22), Color(0.46, 0.45, 0.30), Color(0.60, 0.52, 0.36)],
+	[Color(0.56, 0.50, 0.20), Color(0.72, 0.62, 0.27), Color(0.86, 0.72, 0.36)],
+	[Color(0.82, 0.62, 0.30), Color(0.90, 0.72, 0.40), Color(0.95, 0.80, 0.50)],
+	[Color(0.60, 0.46, 0.15), Color(0.74, 0.58, 0.22), Color(0.86, 0.70, 0.30)],
+	[Color(0.05, 0.24, 0.07), Color(0.12, 0.38, 0.10), Color(0.30, 0.50, 0.15)]]
 
 static func _lin(c: Color) -> Vector3:
 	return Vector3(pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2))

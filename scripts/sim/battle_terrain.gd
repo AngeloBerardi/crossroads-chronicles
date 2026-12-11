@@ -9,6 +9,11 @@ var heights := PackedFloat32Array()
 var forest := PackedByteArray()  # 1 = woods at that grid point
 var seed := 0
 var biome := "green"
+var clima := 0            # Mappa.biome of the land the battle is fought on (0 = the temperate home)
+
+## per climate: how readily woods grow (the noise must pass this), how high the hills roll
+const WOOD_AT := [0.42, 0.5, 0.2, 0.8, 0.88, 0.97, 0.66, 0.08]
+const HILLS := [1.0, 1.1, 1.0, 0.8, 0.65, 0.6, 0.7, 0.9]
 
 ## no woods between these two lines (the approach to a town)
 func clear_band(y0: float, y1: float) -> void:
@@ -18,11 +23,12 @@ func clear_band(y0: float, y1: float) -> void:
 			for i in N:
 				forest[j * N + i] = 0
 
-func generate(p_seed: int, p_w: float, p_h: float, p_biome := "green") -> void:
+func generate(p_seed: int, p_w: float, p_h: float, p_biome := "green", p_clima := 0) -> void:
 	seed = p_seed
 	w = p_w
 	h = p_h
 	biome = p_biome
+	clima = clampi(p_clima, 0, WOOD_AT.size() - 1)
 	var n := FastNoiseLite.new()
 	n.seed = p_seed
 	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -38,14 +44,14 @@ func generate(p_seed: int, p_w: float, p_h: float, p_biome := "green") -> void:
 		for i in N:
 			var x := i * w / (N - 1)
 			var y := j * h / (N - 1)
-			var hv := n.get_noise_2d(x, y) * 9.0
+			var hv := n.get_noise_2d(x, y) * 9.0 * float(HILLS[clima])
 			# keep the two deployment zones fairly flat
 			var edge := absf(y - h * 0.5) / (h * 0.5)
 			hv *= 1.0 - 0.45 * clampf((edge - 0.55) * 3.0, 0.0, 1.0)
 			heights[j * N + i] = hv
 			var fv := f.get_noise_2d(x, y)
 			var mid := 1.0 - clampf((edge - 0.65) * 4.0, 0.0, 1.0)
-			forest[j * N + i] = 1 if (fv > 0.42 and mid > 0.5) else 0
+			forest[j * N + i] = 1 if (fv > float(WOOD_AT[clima]) and mid > 0.5) else 0
 
 func height(x: float, y: float) -> float:
 	var fx := clampf(x / w * (N - 1), 0.0, N - 1.001)

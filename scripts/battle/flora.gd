@@ -572,10 +572,263 @@ static func wildflowers(kind: String, seed := 17) -> ArrayMesh:
 				_tri(st, mid + side, tip, mid - side, Vector3.UP, Vector3.UP, Vector3.UP, g, g.lightened(0.1), g, 0.6, 1.0, 0.6)
 	return st.commit()
 
+# ---------------------------------------------------------------- the trees of the far climates
+
+## a long leaf of palm, fern or banana: a folded blade that rises and then droops
+static func frond(st: SurfaceTool, base: Vector3, ang: float, length: float, rise: float, droop: float, width: float,
+		col: Color, h_top: float, parts := 5) -> void:
+	var d := Vector3(cos(ang), 0, sin(ang))
+	var side := Vector3(-d.z, 0, d.x)
+	var prev := base
+	var pw := width * 0.25
+	for i in range(1, parts + 1):
+		var t := float(i) / parts
+		var at := base + d * length * t + Vector3(0, rise * sin(t * PI * 0.62) - droop * t * t, 0)
+		var w := width * sin(PI * clampf(t * 0.82 + 0.12, 0.0, 1.0)) if i < parts else 0.02
+		var fold := Vector3(0, w * 0.45, 0)
+		var l0 := prev + side * pw - Vector3(0, pw * 0.45, 0)
+		var r0 := prev - side * pw - Vector3(0, pw * 0.45, 0)
+		var l1 := at + side * w - fold
+		var r1 := at - side * w - fold
+		var nl := (Vector3.UP + side * 0.5).normalized()
+		var nr := (Vector3.UP - side * 0.5).normalized()
+		var c0 := col.darkened(0.22 - 0.22 * (t - 1.0 / parts))
+		var c1 := col.lightened(0.1 * t)
+		var s0 := clampf(prev.y / h_top, 0.0, 1.0)
+		var s1 := clampf(0.5 + t * 0.5, 0.0, 1.0)
+		_tri(st, prev, l0, l1, Vector3.UP, nl, nl, c0, c0, c1, s0, s0, s1)
+		_tri(st, prev, l1, at, Vector3.UP, nl, Vector3.UP, c0, c1, c1, s0, s1, s1)
+		_tri(st, prev, at, r1, Vector3.UP, Vector3.UP, nr, c0, c1, c1, s0, s1, s1)
+		_tri(st, prev, r1, r0, Vector3.UP, nr, nr, c0, c1, c0, s0, s1, s0)
+		prev = at
+		pw = w
+
+## the larch: a thin conifer of soft yellow-green, its tiers apart
+static func larch(seed := 21, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 9.2
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.05, 7.8, 0), 0.2, 0.05, Color(0.3, 0.19, 0.12), [6, 5, 4][lod], h)
+	var tiers: int = [7, 5, 3][lod]
+	var seg: int = [8, 6, 5][lod]
+	var col := Color(0.30, 0.40, 0.10)
+	for k in tiers:
+		var f := float(k) / tiers
+		tier(st, 1.8 + f * 6.0, lerpf(1.7, 0.45, f), lerpf(1.2, 1.1, f), col.lerp(col.lightened(0.18), f), rng, h, seg)
+	return st.commit()
+
+## a palm: a leaning ringed trunk and a head of long fronds, with its fruit
+static func palm(seed := 22, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 8.0
+	var seg: int = [6, 5, 4][lod]
+	var lean := Vector3(rng.randf_range(0.5, 1.0), 0, rng.randf_range(-0.3, 0.3))
+	var parts: int = [6, 3, 2][lod]
+	var prev := Vector3(0, -0.3, 0)
+	for k in range(1, parts + 1):
+		var t := float(k) / parts
+		var at := lean * t * t + Vector3(0, 6.2 * t, 0)
+		limb(st, prev, at, lerpf(0.3, 0.17, t - 1.0 / parts) * (1.12 if k % 2 == 0 else 1.0), lerpf(0.3, 0.17, t), Color(0.40, 0.28, 0.16).darkened(0.08 * (k % 2)), seg, h)
+		prev = at
+	var n: int = [9, 7, 5][lod]
+	var leaf := Color(0.20, 0.40, 0.07)
+	for k in n:
+		var a := TAU * float(k) / n + rng.randf_range(-0.2, 0.2)
+		var up := rng.randf_range(0.4, 1.4) if k % 2 == 0 else rng.randf_range(0.1, 0.6)
+		frond(st, prev, a, rng.randf_range(2.5, 3.2), up, rng.randf_range(1.2, 2.2), 0.55, leaf.lerp(Color(0.34, 0.44, 0.09), rng.randf()), h, [6, 4, 3][lod])
+	if lod < 2:
+		for k in 4:
+			var a2 := TAU * k / 4.0 + 0.4
+			ball(st, prev + Vector3(cos(a2) * 0.24, -0.25, sin(a2) * 0.24), Vector3(0.17, 0.2, 0.17), Color(0.45, 0.26, 0.08), rng, prev, h, 5, 3, 0.0, 0.0)
+	return st.commit()
+
+## the tall cactus of the dry lands: a fluted column with raised arms
+static func cactus(seed := 23, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 5.0
+	var seg: int = [8, 6, 4][lod]
+	var col := Color(0.24, 0.36, 0.17)
+	var top := Vector3(0, rng.randf_range(3.4, 4.4), 0)
+	limb(st, Vector3(0, -0.3, 0), top, 0.34, 0.3, col, seg, h)
+	ball(st, top, Vector3(0.3, 0.26, 0.3), col.lightened(0.1), rng, top, h, seg, 3, 0.0, 0.0)
+	for k in 1 + rng.randi() % 2 + (1 if seed % 2 == 0 else 0):
+		var a := TAU * k / 2.6 + rng.randf()
+		var d := Vector3(cos(a), 0, sin(a))
+		var y := rng.randf_range(1.4, 2.4)
+		var elbow := Vector3(0, y, 0) + d * rng.randf_range(0.75, 0.95)
+		var tip := elbow + Vector3(0, rng.randf_range(0.8, 1.5), 0)
+		limb(st, Vector3(0, y, 0), elbow, 0.2, 0.2, col, seg, h)
+		ball(st, elbow, Vector3(0.21, 0.21, 0.21), col, rng, elbow, h, seg, 3, 0.0, 0.0)
+		limb(st, elbow, tip, 0.21, 0.19, col.lightened(0.04), seg, h)
+		ball(st, tip, Vector3(0.19, 0.17, 0.19), col.lightened(0.12), rng, tip, h, seg, 3, 0.0, 0.0)
+		if lod == 0 and k == 0:
+			ball(st, tip + Vector3(0, 0.17, 0), Vector3(0.09, 0.07, 0.09), Color(0.85, 0.3, 0.35), rng, tip, h, 5, 3, 0.0, 0.0)
+	return st.commit()
+
+## the acacia of the savannah: forked trunk and a wide, flat, thin roof of small leaves
+static func acacia(seed := 24, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 6.6
+	var seg: int = [6, 5, 4][lod]
+	var bark := Color(0.26, 0.18, 0.11)
+	var fork := Vector3(0.2, 1.8, 0.0)
+	limb(st, Vector3(0, -0.3, 0), fork, 0.3, 0.2, bark, seg, h)
+	var tips := [Vector3(-2.0, 4.6, -0.4), Vector3(1.9, 5.0, 0.5), Vector3(0.1, 5.4, -1.3), Vector3(0.4, 4.7, 1.6)]
+	var n: int = [4, 3, 2][lod]
+	for k in n:
+		var tip: Vector3 = tips[k]
+		limb(st, fork, fork.lerp(tip, 0.5) + Vector3(0, 0.5, 0), 0.14, 0.09, bark, 4, h)
+		limb(st, fork.lerp(tip, 0.5) + Vector3(0, 0.5, 0), tip, 0.09, 0.05, bark, 4, h)
+		var ls: Array = [[8, 4], [6, 3], [5, 3]][lod]
+		lump(st, tip + Vector3(0, 0.25, 0), Vector3(2.0, 0.5, 2.0), Color(0.27, 0.38, 0.08).lerp(Color(0.38, 0.42, 0.1), rng.randf()), rng, tip - Vector3(0, 0.6, 0), h, ls[0], ls[1], 0.2)
+	return st.commit()
+
+## the baobab: an enormous bottle of a trunk and a few short crooked branches
+static func baobab(seed := 25, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 8.0
+	var seg: int = [10, 7, 5][lod]
+	var bark := Color(0.44, 0.33, 0.25)
+	limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.6, 0), 1.0, 1.18, bark, seg, h)
+	limb(st, Vector3(0, 1.6, 0), Vector3(0.05, 4.4, 0), 1.18, 0.68, bark, seg, h)
+	var n: int = [6, 5, 3][lod]
+	for k in n:
+		var a := TAU * float(k) / n + rng.randf()
+		var tip := Vector3(cos(a) * rng.randf_range(1.5, 2.3), rng.randf_range(5.2, 6.6), sin(a) * rng.randf_range(1.5, 2.3))
+		limb(st, Vector3(cos(a) * 0.35, 4.1, sin(a) * 0.35), tip, 0.3, 0.1, bark, [6, 4, 4][lod], h)
+		lump(st, tip + Vector3(0, 0.3, 0), Vector3(1.05, 0.55, 1.05), Color(0.30, 0.40, 0.09), rng, tip, h, 6, 3, 0.2)
+	return st.commit()
+
+## a clump of bamboo canes with their narrow leaves
+static func bamboo(seed := 26, lod := 0) -> ArrayMesh:
+	leaf_now = SMALL
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 7.5
+	var n: int = [11, 7, 4][lod]
+	for k in n:
+		var a := rng.randf() * TAU
+		var o := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.1, 0.9)
+		var top := o * 1.7 + Vector3(0, rng.randf_range(4.8, 7.0), 0)
+		var cane := Color(0.42, 0.50, 0.13).lerp(Color(0.56, 0.52, 0.2), rng.randf())
+		var mid := o.lerp(top, 0.5)
+		limb(st, o + Vector3(0, -0.2, 0), mid, 0.085, 0.072, cane, 4, h)
+		limb(st, mid, top, 0.08, 0.04, cane.lightened(0.1), 4, h)
+		for l in [3, 2, 1][lod]:
+			var p := o.lerp(top, 0.62 + l * 0.14)
+			lump(st, p, Vector3(0.5, 0.45, 0.5), Color(0.26, 0.46, 0.09), rng, top, h, 5, 3, 0.3)
+	return st.commit()
+
+## a giant of the rainforest: buttressed trunk, a heavy layered crown, hanging lianas
+static func jungle(seed := 27, lod := 0) -> ArrayMesh:
+	leaf_now = BROAD
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var h := 10.5
+	var seg: int = [7, 5, 4][lod]
+	var bark := Color(0.27, 0.2, 0.14)
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.1, 6.8, 0), 0.5, 0.26, bark, seg, h)
+	if lod < 2:
+		for k in 4:
+			var a := TAU * k / 4.0 + 0.5
+			limb(st, Vector3(cos(a) * 1.1, -0.3, sin(a) * 1.1), Vector3(cos(a) * 0.2, 1.9, sin(a) * 0.2), 0.14, 0.12, bark, 4, h)
+	var crown := Vector3(0.1, 7.6, 0)
+	var n: int = [9, 5, 3][lod]
+	var ls: Array = [[7, 4], [6, 4], [5, 3]][lod]
+	lump(st, crown + Vector3(0, 0.7, 0), Vector3(2.4, 1.5, 2.4), Color(0.10, 0.28, 0.07), rng, crown, h, ls[0], ls[1])
+	for k in n - 1:
+		var a2 := TAU * float(k) / (n - 1) + rng.randf()
+		var p := crown + Vector3(cos(a2) * 2.3, rng.randf_range(-0.9, 0.7), sin(a2) * 2.3)
+		lump(st, p, Vector3(1.35, 0.8, 1.35), Color(0.11, 0.30, 0.07).lerp(Color(0.24, 0.42, 0.09), rng.randf()), rng, crown, h, ls[0], ls[1])
+	if lod < 2:
+		leaf_now = HANGING
+		for k in [6, 3, 0][lod]:
+			var a3 := rng.randf() * TAU
+			var top := crown + Vector3(cos(a3) * 2.2, -0.6, sin(a3) * 2.2)
+			var low := top - Vector3(0, rng.randf_range(2.4, 4.6), 0)
+			limb(st, top, low, 0.035, 0.02, Color(0.2, 0.26, 0.08), 3, h)
+			lump(st, top.lerp(low, 0.4), Vector3(0.35, 0.9, 0.35), Color(0.18, 0.38, 0.08), rng, top, h, 5, 3, 0.25)
+	return st.commit()
+
+## a dry, wiry shrub of the steppe, the desert and the tundra
+static func scrub(seed := 28, lod := 0, col := Color(0.36, 0.38, 0.17)) -> ArrayMesh:
+	leaf_now = SMALL
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var crown := Vector3(0, 0.25, 0)
+	if lod < 2:
+		for k in [6, 3, 0][lod]:
+			var a := rng.randf() * TAU
+			limb(st, Vector3(0, -0.05, 0), Vector3(cos(a) * rng.randf_range(0.3, 0.75), rng.randf_range(0.45, 0.95), sin(a) * rng.randf_range(0.3, 0.75)), 0.04, 0.01, Color(0.32, 0.23, 0.13), 3, 1.2)
+	var n: int = [4, 3, 2][lod]
+	for k in n:
+		var a2 := TAU * float(k) / n + rng.randf()
+		var c := crown + Vector3(cos(a2) * 0.42, rng.randf_range(0.0, 0.35), sin(a2) * 0.42)
+		lump(st, c, Vector3(0.52, 0.4, 0.52), col.lerp(col.darkened(0.2), rng.randf()), rng, crown, 1.2, 5, 3, 0.3)
+	return st.commit()
+
+## a big-leaved plant of the forest floor (banana, tree fern)
+static func broadleaf(seed := 29, lod := 0) -> ArrayMesh:
+	var st := _st()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var top := Vector3(0, 1.1, 0)
+	limb(st, Vector3(0, -0.2, 0), top, 0.12, 0.08, Color(0.3, 0.36, 0.1), 4, 3.0)
+	var n: int = [8, 6, 4][lod]
+	for k in n:
+		var a := TAU * float(k) / n + rng.randf_range(-0.3, 0.3)
+		frond(st, top, a, rng.randf_range(1.3, 2.1), rng.randf_range(0.6, 1.4), rng.randf_range(0.5, 1.3), 0.5, Color(0.14, 0.40, 0.08).lerp(Color(0.3, 0.5, 0.1), rng.randf()), 3.0, [5, 3, 2][lod])
+	return st.commit()
+
+## the far clump that stands for each tree (see far()), by the tree's name
+const FAR_KIND := {"oak": "broad", "chestnut": "chestnut", "birch": "light", "fir": "fir", "cypress": "column", "pine": "umbrella",
+	"olive": "olive", "poplar": "column_light", "willow": "willow", "fruit": "fruit", "larch": "fir", "palm": "palm", "cactus": "cactus",
+	"acacia": "acacia", "baobab": "baobab", "bamboo": "column_light", "jungle": "jungle", "broadleaf": "scrub", "scrub": "scrub", "heath": "scrub"}
+
+## a tree by name (the names of WorldTiles.SPECIES and of the battle climates)
+static func make(name: String, seed := 4, lod := 0) -> ArrayMesh:
+	match name:
+		"oak": return oak(seed, lod)
+		"chestnut": return chestnut(seed, lod)
+		"birch": return birch(seed, lod)
+		"fir": return fir(seed, lod)
+		"cypress": return cypress(seed, lod)
+		"pine": return stone_pine(seed, lod)
+		"olive": return olive(seed, lod)
+		"poplar": return poplar(seed, lod)
+		"willow": return willow(seed, lod)
+		"fruit": return fruit_tree(seed, lod)
+		"larch": return larch(seed, lod)
+		"palm": return palm(seed, lod)
+		"cactus": return cactus(seed, lod)
+		"acacia": return acacia(seed, lod)
+		"baobab": return baobab(seed, lod)
+		"bamboo": return bamboo(seed, lod)
+		"jungle": return jungle(seed, lod)
+		"broadleaf": return broadleaf(seed, lod)
+		"heath": return scrub(seed + 3, lod, Color(0.38, 0.27, 0.14))
+	return scrub(seed, lod)
+
+
 ## very simple trees for the far campaign map (a few dozen triangles each)
 ## `low`: no trunk and fewer faces, for the phone (hundreds of these fill the distance)
 static func far(kind: String, low := false) -> ArrayMesh:
-	leaf_now = {"umbrella": NEEDLES, "column": NEEDLES, "olive": SMALL, "willow": HANGING, "fruit": SMALL, "column_light": SMALL}.get(kind, BROAD)
+	leaf_now = {"umbrella": NEEDLES, "column": NEEDLES, "olive": SMALL, "willow": HANGING, "fruit": SMALL, "column_light": SMALL,
+		"acacia": SMALL, "baobab": SMALL, "scrub": SMALL}.get(kind, BROAD)
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = kind.hash()
@@ -605,6 +858,28 @@ static func far(kind: String, low := false) -> ArrayMesh:
 			if not low:
 				limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.15, 0.12, BARK, 4, 4.0)
 			lump(st, Vector3(0, 2.5, 0), Vector3(1.3, 1.0, 1.3), Color(0.32, 0.47, 0.17), rng, Vector3(0, 2.2, 0), 4.0, 5 if low else 6, 2 if low else 3, 0.2)
+		"palm":
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0.7, 6.0, 0), 0.26, 0.16, Color(0.40, 0.28, 0.16), 4, 8.0)
+			for k in 4 if low else 6:
+				frond(st, Vector3(0.7, 6.0, 0), TAU * k / (4.0 if low else 6.0), 3.0, 0.8, 1.7, 0.75, Color(0.22, 0.40, 0.07), 8.0, 2)
+		"acacia":
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0.2, 4.6, 0), 0.3, 0.12, Color(0.26, 0.18, 0.11), 4, 6.0)
+			lump(st, Vector3(0.2, 5.0, 0), Vector3(3.2, 0.7, 3.2), Color(0.30, 0.39, 0.09), rng, Vector3(0.2, 4.2, 0), 6.0, 5 if low else 6, 2 if low else 3, 0.2)
+		"baobab":
+			limb(st, Vector3(0, -0.3, 0), Vector3(0, 4.4, 0), 1.15, 0.65, Color(0.44, 0.33, 0.25), 5 if low else 7, 8.0)
+			lump(st, Vector3(0, 5.7, 0), Vector3(2.2, 0.9, 2.2), Color(0.30, 0.40, 0.09), rng, Vector3(0, 4.9, 0), 8.0, 5, 2 if low else 3, 0.25)
+		"cactus":
+			limb(st, Vector3(0, -0.3, 0), Vector3(0, 3.8, 0), 0.4, 0.32, Color(0.24, 0.36, 0.17), 4 if low else 5, 5.0)
+			limb(st, Vector3(0, 1.8, 0), Vector3(0.95, 2.2, 0), 0.22, 0.22, Color(0.24, 0.36, 0.17), 4, 5.0)
+			limb(st, Vector3(0.95, 2.1, 0), Vector3(0.95, 3.3, 0), 0.22, 0.18, Color(0.26, 0.38, 0.18), 4, 5.0)
+		"jungle":
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 6.0, 0), 0.45, 0.26, BARK, 4, 10.0)
+			lump(st, Vector3(0, 7.2, 0), Vector3(3.3, 2.0, 3.3), Color(0.10, 0.29, 0.07), rng, Vector3(0, 6.4, 0), 10.0, 5 if low else 6, 3 if low else 4, 0.2)
+		"scrub":
+			lump(st, Vector3(0, 0.7, 0), Vector3(1.1, 0.75, 1.1), Color(0.38, 0.38, 0.17), rng, Vector3(0, 0.4, 0), 2.0, 5, 2 if low else 3, 0.25)
 		"column", "column_light":
 			var col := Color(0.1, 0.22, 0.12) if kind == "column" else Color(0.32, 0.47, 0.18)
 			if not low:
