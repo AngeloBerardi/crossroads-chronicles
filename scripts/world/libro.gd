@@ -197,15 +197,15 @@ func _personaggio(body: Control) -> void:
 	right.add_child(UI.section(L.t("Cosa ti danno talenti e compagni")))
 	var grid := GridContainer.new()
 	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 1)
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 2)
 	right.add_child(grid)
 	for key in Capitano.FX_TEXT:
 		var d: Array = Capitano.FX_TEXT[key]
 		var v := Eroe.fx(c, key)
 		if absf(v) < 0.001:
 			continue
-		grid.add_child(UI.label(TalentSky.words(d[0], int(round(v * float(d[1])))), 13, UI.PARCH))
+		grid.add_child(UI.label(TalentSky.words(d[0], int(round(v * float(d[1])))), 15, UI.PARCH))
 	if grid.get_child_count() == 0:
 		right.add_child(UI.wrap(L.t("Nessun talento imparato ancora."), 16, UI.MUTED))
 
