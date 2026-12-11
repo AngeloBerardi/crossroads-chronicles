@@ -219,6 +219,9 @@ static func _produce(c: Campaign, t: Dictionary) -> void:
 	Borghi._prices(c, t)
 
 static func duty(c: Campaign, t: Dictionary) -> float:
+	return _duty(c, t) * (1.0 - minf(0.8, Eroe.fx(c, "duty")))
+
+static func _duty(c: Campaign, t: Dictionary) -> float:
 	var f: String = t["f"]
 	if f == "player" or f == c.vassal_of or f == "bandits":
 		return 0.0
@@ -227,6 +230,13 @@ static func duty(c: Campaign, t: Dictionary) -> float:
 	if int(c.rep.get(f, 0)) < -10:
 		return 0.1
 	return 0.05
+
+## the guilds' esteem grows; a guild man makes more of every good deed
+static func credit(c: Campaign, n: int) -> void:
+	var f := float(c.bank.get("guild_f", 0.0)) + n * Eroe.fx(c, "guild")
+	var extra := int(f)
+	c.bank["guild_f"] = f - extra
+	c.guild += n + extra
 
 static func rank(c: Campaign) -> int:
 	var r := 0
@@ -256,7 +266,7 @@ static func record(c: Campaign, t: Dictionary) -> void:
 ## merchants met on the road bring news of the prices elsewhere
 static func _gossip(c: Campaign) -> void:
 	var m := c.me()
-	var chance := 0.25 + Eroe.sk(c, "commercio") / 400.0 + 0.08 * rank(c)
+	var chance := 0.25 + Eroe.fx(c, "gossip") + 0.08 * rank(c)
 	if c.rng.randf() > chance:
 		return
 	var near: Array = []
@@ -523,8 +533,8 @@ static func deliver(c: Campaign, oid: int, tid: int) -> String:
 			c.cargo.erase(o["good"])
 		c.gold += int(o["reward"])
 		Ambizioni.count(c, "trade", maxi(0, int(o["reward"]) - int(round(float(c.paid.get(o["good"], 0.0)) * int(o["qty"])))))
-		c.guild += 3
-		Eroe.practice(c, "commercio", 6.0)
+		credit(c, 3)
+		Eroe.learn(c, 6.0)
 		c._note("Commessa consegnata a %s: %d fiorini dalla gilda.", [c.towns[tid]["name"], int(o["reward"])])
 		c.orders.erase(o)
 		return ""
@@ -583,7 +593,7 @@ static func repay(c: Campaign, amount: int) -> String:
 	c.bank["loan"] = int(c.bank["loan"]) - amount
 	if int(c.bank["loan"]) <= 0:
 		c.bank["due"] = 0
-		c.guild += 1
+		credit(c, 1)
 	return ""
 
 static func _bank_day(c: Campaign, day: int) -> void:
@@ -591,10 +601,10 @@ static func _bank_day(c: Campaign, day: int) -> void:
 		return
 	var dep := int(c.bank.get("dep", 0))
 	if dep > 0:
-		c.bank["dep"] = dep + int(minf(dep * 0.01, 200.0))
+		c.bank["dep"] = dep + int(minf(dep * 0.01, 200.0) * (1.0 + Eroe.fx(c, "bank")))
 	var loan := int(c.bank.get("loan", 0))
 	if loan > 0:
-		c.bank["loan"] = loan + maxi(1, int(loan * 0.03))
+		c.bank["loan"] = loan + maxi(1, int(loan * 0.03 * (1.0 - minf(0.7, Eroe.fx(c, "bank")))))
 		if day > int(c.bank.get("due", 0)):
 			var f := str(c.bank.get("from", ""))
 			if f != "":
@@ -646,7 +656,7 @@ static func sail(c: Campaign, b: Dictionary) -> String:
 		c._note("Una burrasca allunga la traversata e guasta parte del carico.")
 	if c.rng.randf() < 0.07:
 		if c.men(c.me()) >= 80:
-			c.renown += 2
+			c.gain_renown(2)
 			c._note("I pirati abbordano la nave, ma la compagnia li ricaccia in mare.")
 		else:
 			_lose_cargo(c, 0.3)
@@ -755,7 +765,7 @@ static func buy_work(c: Campaign, s: Dictionary) -> String:
 	c.gold -= cost
 	s["owner"] = "player"
 	c.holdings.append(int(s["id"]))
-	c.renown += 1
+	c.gain_renown(1)
 	c._note("Avete comprato %s.", [s["name"]])
 	return ""
 
@@ -800,7 +810,7 @@ static func _works_day(c: Campaign) -> void:
 			var box: Dictionary = c.stored.get_or_add(str(t["id"]), {})
 			box[s["prod"]] = int(box.get(s["prod"], 0)) + n
 		else:
-			income += int(Borghi.price(t, s["prod"]) * 0.7 * n)
+			income += int(Borghi.price(t, s["prod"]) * 0.7 * n * (1.0 + Eroe.fx(c, "holdings")))
 			t["stock"][s["prod"]] = float(t["stock"].get(s["prod"], 0.0)) + n
 	if income > 0:
 		c.gold += income
@@ -812,7 +822,7 @@ static func holdings_income(c: Campaign) -> int:
 		if is_work(s) and s.get("owner", "") == "player":
 			var t := nearest_town(c, s["x"], s["y"])
 			Borghi.ensure_town(c, t)
-			tot += int(Borghi.price(t, s["prod"]) * 0.7 * float(WORK[s["kind"]]["rate"]) * 0.8)
+			tot += int(Borghi.price(t, s["prod"]) * 0.7 * float(WORK[s["kind"]]["rate"]) * 0.8 * (1.0 + Eroe.fx(c, "holdings")))
 	return tot
 
 # ---------------------------------------------------------------- your caravans
@@ -821,7 +831,7 @@ const CARAVAN_REACH := 700.0
 
 ## room on the caravan's mules
 static func caravan_room(c: Campaign) -> int:
-	return 60 + 20 * Regno.tier(c)
+	return 60 + 20 * Regno.tier(c) + int(Eroe.fx(c, "caravan"))
 
 ## the next leg of one of your caravans. With a fixed route it goes back and forth carrying that
 ## good (and whatever pays on the way home); without one it buys where it stands what sells best
@@ -945,7 +955,7 @@ static func buy_fondaco(c: Campaign, t: Dictionary) -> String:
 		return "Un fondaco costa %d fiorini." % FONDACO_COST
 	c.gold -= FONDACO_COST
 	t["fondaco"] = true
-	c.guild += 1
+	credit(c, 1)
 	c._note("La compagnia apre un fondaco a %s.", [t["name"]])
 	return ""
 
@@ -955,7 +965,7 @@ static func smuggle(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 	var have := mini(qty, int(c.cargo.get(g, 0)))
 	if have <= 0:
 		return "Non ne avete."
-	var risk := 0.12 + 0.05 * float(have) / 10.0 - Eroe.sk(c, "commercio") / 1000.0
+	var risk := 0.12 + 0.05 * float(have) / 10.0 - Eroe.fx(c, "duty") * 0.12 - Eroe.fx(c, "gossip") * 0.1
 	if Politica.has(c, t["f"], "dogane"):
 		risk += 0.1
 	c.cargo[g] = int(c.cargo[g]) - have
@@ -973,7 +983,7 @@ static func smuggle(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 		c.gold += int(Borghi.price_at(t, g, stock + k + 1.0) * minf(1.05, f.y * 1.15))
 	t["stock"][g] = stock + have
 	t["prices"][g] = Borghi.price(t, g)
-	Eroe.practice(c, "commercio", have * 0.3)
+	Eroe.learn(c, have * 0.3)
 	return ""
 
 ## the merchants in the tavern talk: prices of a few towns within reach

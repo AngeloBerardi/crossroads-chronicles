@@ -12,9 +12,6 @@ const WEAPONS := ["spada", "ascia", "mazza", "spadone", "lancia", "alabarda", "a
 const CAT := {"armi": ["spada", "ascia", "mazza", "spadone", "lancia", "alabarda", "scudo"], "tiro": ["arco", "balestra", "giavellotto", "frecce", "dardi"],
 	"armature": ["elmo", "mantello", "corazza", "guanti", "gambali"], "cavalli": ["cavallo", "bardatura"]}
 ## which skill a weapon trains
-const SKILL_OF := {"spada": "una_mano", "ascia": "una_mano", "mazza": "una_mano", "scudo": "una_mano", "spadone": "due_mani", "lancia": "aste",
-	"alabarda": "aste", "arco": "arco", "frecce": "arco", "balestra": "balestra", "dardi": "balestra", "giavellotto": "lancio"}
-
 ## k kind, t tier 1..5, p price, w weight (kg), c cultures that make it ("" = everywhere)
 ## weapons: dmg, atk, reach; ranged: mdmg, rng, reload; ammo: ammo; shield: def, shp; armour: arm; horse: spd, charge, hp
 const ITEMS := {
@@ -224,27 +221,23 @@ static func captain_mods(c: Campaign) -> Dictionary:
 		m["dmg"] = float(mel.get("dmg", 6)) - 8.0
 		m["atk"] = float(mel.get("atk", 0))
 		m["charge"] = float(mel.get("charge", 0))
-		var sk: String = SKILL_OF.get(mel["k"], "una_mano")
-		m["atk"] += Eroe.sk(c, sk) / 40.0
-		m["dmg"] += Eroe.sk(c, sk) / 60.0
 	else:
 		m["dmg"] = -6.0
 	var sh: Dictionary = lo["shield"]
 	if not sh.is_empty():
-		m["def"] = float(sh.get("def", 0)) + Eroe.sk(c, "una_mano") / 80.0
+		m["def"] = float(sh.get("def", 0))
 	var horse := item(str(c.gear.get("cavallo", "")))
 	var barding := item(str(c.gear.get("bardatura", "")))
 	if horse.is_empty():
 		m["spd"] = -2.6
 		m["charge"] = -50.0
 	else:
-		m["spd"] = float(horse.get("spd", 0.0)) + float(barding.get("spd", 0.0)) + Eroe.sk(c, "cavalcare") / 150.0
-		m["charge"] += float(horse.get("charge", 0)) + Eroe.sk(c, "cavalcare") / 10.0
+		m["spd"] = float(horse.get("spd", 0.0)) + float(barding.get("spd", 0.0))
+		m["charge"] += float(horse.get("charge", 0))
 		m["hp"] += float(horse.get("hp", 0)) + float(barding.get("hp", 0))
 	m["spd"] -= maxf(0.0, gear_weight(c) - 18.0) * 0.03
 	var rg: Dictionary = lo["ranged"]
 	if not rg.is_empty() and int(lo["ammo"]) > 0:
-		var rsk: String = SKILL_OF.get(rg["k"], "arco")
 		var am := item("frecce_guerra")
 		var bonus := 0.0
 		for s in ["arma1", "arma2", "arma3", "arma4"]:
@@ -252,8 +245,8 @@ static func captain_mods(c: Campaign) -> Dictionary:
 				bonus = float(am.get("mdmg", 0))
 		m["rng"] = float(rg["rng"]) + Eroe.fx(c, "cap_rng")
 		m["ammo"] = float(lo["ammo"])
-		m["reload"] = maxf(12.0, float(rg["reload"]) + Eroe.fx(c, "cap_reload") - Eroe.sk(c, rsk) / 12.0)
-		m["mdmg"] = float(rg["mdmg"]) + bonus + Eroe.sk(c, rsk) / 30.0 + Eroe.fx(c, "cap_mdmg")
+		m["reload"] = maxf(12.0, float(rg["reload"]) + Eroe.fx(c, "cap_reload"))
+		m["mdmg"] = float(rg["mdmg"]) + bonus + Eroe.fx(c, "cap_mdmg")
 		m["pierce"] = float(rg.get("pierce", 0))
 	# perks
 	for k in ["hp", "atk", "def", "dmg", "armor", "spd", "charge"]:
@@ -261,14 +254,14 @@ static func captain_mods(c: Campaign) -> Dictionary:
 	return m
 
 static func sell_price(c: Campaign, id: String) -> int:
-	var k := 0.42 * (1.0 + Eroe.fx(c, "price") + Eroe.sk(c, "commercio") / 600.0)
+	var k := 0.42 * (1.0 + Eroe.fx(c, "price") * 1.5)
 	return maxi(1, int(float(item(id).get("p", 10)) * k))
 
 static func buy_price(c: Campaign, t: Dictionary, id: String) -> int:
 	var cul: String = DB.FACTIONS.get(t["f"], DB.FACTIONS["valdor"])["culture"]
 	var it := item(id)
 	var k := 0.9 if str(it.get("c", "")) == cul else 1.08
-	k *= 1.0 - Eroe.fx(c, "price") - Eroe.sk(c, "commercio") / 800.0
+	k *= 1.0 - Eroe.fx(c, "price")
 	return maxi(1, int(float(it.get("p", 10)) * k))
 
 ## the armourer's stock: changes every week, better in rich and big towns
@@ -313,7 +306,7 @@ static func buy(c: Campaign, tid: int, id: String) -> String:
 	if int(st[id]) <= 0:
 		st.erase(id)
 	add(c, id)
-	Eroe.practice(c, "commercio", 1.0 + p / 400.0)
+	Eroe.learn(c, 1.0 + p / 400.0)
 	return ""
 
 static func sell(c: Campaign, tid: int, id: String) -> String:
@@ -323,7 +316,7 @@ static func sell(c: Campaign, tid: int, id: String) -> String:
 	c.gold += p
 	var st := shop(c, tid)
 	st[id] = int(st.get(id, 0)) + 1
-	Eroe.practice(c, "commercio", 1.0 + p / 300.0)
+	Eroe.learn(c, 1.0 + p / 300.0)
 	return ""
 
 ## what the enemy leaves on the field: a few pieces by the quality of the troops beaten
@@ -345,17 +338,21 @@ static func loot(c: Campaign, regs: Array, men_beaten: int) -> Array:
 				break
 	return out
 
-## the forge: turn iron (goods) and coin into a weapon; skill lowers the cost
+## the best rank of weapon the captain's own forge can turn out
+static func forge_best(c: Campaign) -> int:
+	return 2 + int(Eroe.fx(c, "forge_tier")) * 2 + (1 if Eroe.fx(c, "forge") > 0.0 else 0)
+
+## the forge: turn iron (goods) and coin into a weapon; the smith's talents lower the cost
 static func forge_cost(c: Campaign, id: String) -> Dictionary:
 	var it := item(id)
-	var k := 1.0 - Eroe.fx(c, "forge") - Eroe.sk(c, "forgiare") / 900.0
-	return {"gold": int(float(it.get("p", 100)) * 0.35 * k), "ferro": maxi(1, int(it.get("t", 1)) * 2 - int(Eroe.sk(c, "forgiare") / 120))}
+	var k := 1.0 - minf(0.6, Eroe.fx(c, "forge"))
+	return {"gold": int(float(it.get("p", 100)) * 0.35 * k), "ferro": maxi(1, int(it.get("t", 1)) * 2 - int(Eroe.fx(c, "forge_tier")))}
 
 static func forgeable(c: Campaign) -> Array:
 	var a: Array = []
 	for id in ITEMS:
 		var it: Dictionary = ITEMS[id]
-		if it["k"] in ["spada", "ascia", "mazza", "spadone", "lancia", "alabarda"] and int(it["t"]) <= 2 + Eroe.sk(c, "forgiare") / 60:
+		if it["k"] in ["spada", "ascia", "mazza", "spadone", "lancia", "alabarda"] and int(it["t"]) <= forge_best(c):
 			a.append(id)
 	return a
 
@@ -370,7 +367,7 @@ static func forge(c: Campaign, id: String) -> String:
 	if int(c.cargo["ferro"]) <= 0:
 		c.cargo.erase("ferro")
 	add(c, id)
-	Eroe.practice(c, "forgiare", 6.0 + int(item(id)["t"]) * 4.0)
+	Eroe.learn(c, 6.0 + int(item(id)["t"]) * 4.0)
 	return ""
 
 ## melt a piece back into iron
@@ -378,7 +375,7 @@ static func smelt(c: Campaign, id: String) -> String:
 	if not is_weapon(id) or not take(c, id):
 		return "Non si può fondere."
 	c.cargo["ferro"] = int(c.cargo.get("ferro", 0)) + maxi(1, int(item(id)["t"]))
-	Eroe.practice(c, "forgiare", 3.0)
+	Eroe.learn(c, 3.0)
 	return ""
 
 static func stat_line(id: String) -> String:

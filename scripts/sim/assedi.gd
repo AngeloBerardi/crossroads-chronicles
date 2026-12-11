@@ -55,7 +55,7 @@ static func check_camp(c: Campaign) -> void:
 ## work points a day: more hands and a captain who knows engines build faster
 static func hands(c: Campaign) -> int:
 	var base := clampi(int(c.men(c.me()) / 5.0), 8, 50)
-	return int(round(base * (1.0 + Eroe.sk(c, "ingegneria") / 200.0 + Eroe.fx(c, "engines"))))
+	return int(round(base * (1.0 + Eroe.fx(c, "engines") + Eroe.fx(c, "siege") * 0.5)))
 
 static func built(c: Campaign, k: String) -> int:
 	return int(c.siege_camp.get("eng", {}).get(k, 0))
@@ -159,7 +159,7 @@ static func _build(c: Campaign, out: Dictionary) -> void:
 			s["queue"].pop_front()
 			var k := str(q["k"])
 			s["eng"][k] = int(s["eng"].get(k, 0)) + 1
-			Eroe.practice(c, "ingegneria", 12.0)
+			Eroe.learn(c, 12.0)
 			out["lines"].append(["Gli ingegneri finiscono: %s.", [ENGINES[k]["name"]]])
 
 static func _bombard(c: Campaign, t: Dictionary, out: Dictionary) -> void:
@@ -171,7 +171,7 @@ static func _bombard(c: Campaign, t: Dictionary, out: Dictionary) -> void:
 		shots.append(0.11)
 	if shots.is_empty():
 		return
-	var skill := (1.0 + Eroe.sk(c, "ingegneria") / 250.0 + Eroe.fx(c, "siege") * 0.5) / (1.0 + 0.3 * (walls_of(t) - 1))
+	var skill := (1.0 + Eroe.fx(c, "siege")) / (1.0 + 0.3 * (walls_of(t) - 1))
 	var list: Array = AIM_SEGS[str(s["aim"])]
 	for power in shots:
 		var seg := -1
@@ -237,7 +237,7 @@ static func terms_chance(c: Campaign, tid: int) -> float:
 	var ratio := c.power(c.me()) / maxf(1.0, float(t["garrison"]) * 14.0)
 	if ratio < 0.8:
 		return 0.0
-	var k := 0.14 * (ratio - 1.0) + 0.13 * int(s["hunger"]) + 0.22 * mini(breaches(c), 3) + 0.015 * int(s["days"]) + Eroe.sk(c, "fascino") / 1200.0
+	var k := 0.14 * (ratio - 1.0) + 0.13 * int(s["hunger"]) + 0.22 * mini(breaches(c), 3) + 0.015 * int(s["days"]) + Eroe.fx(c, "charm") * 0.4
 	return clampf(k, 0.0, 0.95)
 
 static func offer_terms(c: Campaign, tid: int) -> String:
@@ -255,7 +255,7 @@ static func offer_terms(c: Campaign, tid: int) -> String:
 	# a town that opens its gates is remembered less bitterly than a stormed one
 	c.rep[old] = int(c.rep.get(old, 0)) + 20
 	t["fresh"] = c.day()
-	Eroe.practice(c, "fascino", 20.0)
+	Eroe.learn(c, 20.0)
 	lift(c)
 	return "La città apre le porte: la guarnigione se ne va con le sue armi."
 
@@ -276,7 +276,7 @@ static func sack(c: Campaign, tid: int) -> String:
 	for f in c._realms():
 		c.rep[f] = int(c.rep.get(f, 0)) - 6
 	t.erase("fresh")
-	Eroe.practice(c, "furfanteria", 20.0)
+	Eroe.learn(c, 20.0)
 	c._note("%s è saccheggiata: %d fiorini, e un nome che farà paura.", [t["name"], coin])
 	return ""
 

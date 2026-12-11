@@ -300,7 +300,14 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 				r.u[k] = float(md["cap"][k])
 		# a captain still nursing a wound does not take the field whole
 		r.u["hp"] = float(r.u["hp"]) * float(md.get("cap_hurt", 1.0))
-	elif r.u["kind"] == "cav" and float(md.get("charge", 1.0)) != 1.0:
+	if r.u["kind"] == "cav" and type != "captain" and (float(md.get("cav_def", 0.0)) > 0.0 or float(md.get("cav_speed", 0.0)) > 0.0):
+		r.u = r.u.duplicate()
+		r.u["def"] = float(r.u["def"]) + float(md.get("cav_def", 0.0))
+		r.u["armor"] = float(r.u["armor"]) + float(md.get("cav_def", 0.0))
+		r.u["spd"] = float(r.u["spd"]) * (1.0 + float(md.get("cav_speed", 0.0)))
+	if r.u["kind"] == "cav" and type != "captain":
+		xp += int(md.get("cav_xp", 0))
+	if r.u["kind"] == "cav" and type != "captain" and float(md.get("charge", 1.0)) != 1.0:
 		r.u = r.u.duplicate()
 		r.u["charge"] = float(r.u["charge"]) * float(md["charge"])
 	xp += int(md.get("xp", 0)) if type != "captain" else 0

@@ -1839,7 +1839,7 @@ func _open_town(tid: int, tab := "menu") -> void:
 					c.gold -= mc
 					Truppe.add(c, mt, mn, 2)
 					Truppe.normalize(c)
-					Eroe.practice(c, "comando", 3.0)
+					Eroe.learn(c, 3.0)
 					_toast(L.t("I mercenari si uniscono alla compagnia."))
 				else:
 					_toast(L.t("Non è possibile adesso."))
@@ -2523,7 +2523,7 @@ func _persuade(hid: int, goal: String, back: Callable, st: Dictionary = {}) -> v
 		var a: Array = Nobili.ARGS[i]
 		var ch := Nobili.arg_chance(c, h, i)
 		var risk: String = [L.t("prudente"), L.t("audace"), L.t("azzardo")][int(a[4])]
-		var b := UI.button("«%s»\n%s  ·  %s  ·  %d%%" % [L.t(a[1]), L.t(Eroe.SKILL_NAME[a[2]]), risk, int(ch * 100)], func():
+		var b := UI.button("«%s»\n%s  ·  %s  ·  %d%%" % [L.t(a[1]), L.t(a[2]), risk, int(ch * 100)], func():
 			Nobili.persuade_turn(c, st, ii)
 			_persuade(hid, goal, back, st), 0, 76)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -95,7 +95,7 @@ static func check(c: Campaign) -> void:
 			i += 1
 			c.ambitions[path] = i
 			c.gold += int(s.get("gold", 0))
-			c.renown += int(s.get("renown", 0))
+			c.gain_renown(int(s.get("renown", 0)))
 			c._note("Ambizione compiuta: %s. Premio: %d fiorini.", [s["title"], int(s.get("gold", 0))])
 		if i >= steps.size() and path != "passi" and not c.deeds.has("end_" + path):
 			c.deeds["end_" + path] = c.day()

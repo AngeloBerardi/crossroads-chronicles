@@ -256,28 +256,28 @@ static func greeting(c: Campaign, p: Dictionary) -> String:
 
 ## result: {"say": reply, "battle": bool, "end": bool, "trade": bool}
 static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
-	Eroe.practice(c, "fascino", 1.5)
+	Eroe.learn(c, 1.5)
 	var ratio := c.power(c.me()) / maxf(1.0, c.power(p))
 	match key:
 		"congedo":
 			return {"say": "Andate con Dio.", "end": true}
 		"arrenditi":
 			var L := meet(c, p)
-			var need := (1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)) - 0.12 * Eroe.old_level(c, "carisma")
+			var need := (1.6 if L["trait"] == "prudente" else (2.6 if L["trait"] == "onorevole" else 2.0)) - 2.0 * Eroe.fx(c, "charm")
 			if ratio >= need:
 				# he yields: his men scatter, you take prisoners and a ransom
 				var n := int(c.men(p) * 0.4)
 				add_prisoners(c, p["regs"], 0.4)
 				c.gold += 200
 				L["rel"] = int(L["rel"]) - 10
-				c.renown += 6
+				c.gain_renown(6)
 				p["gone"] = true
 				c._note("%s si arrende senza combattere: %d prigionieri e un riscatto.", [p["name"], n])
 				return {"say": "Maledetti... Va bene. Teniamo la pelle, voi tenete l'oro.", "end": true}
 			return {"say": "Arrendermi? A una banda di prezzolati? Alle armi!", "battle": true}
 		"tregua":
 			var L := meet(c, p)
-			var price := int((80 + int(c.power(c.me()) / 60.0)) * (1.0 - 0.07 * Eroe.old_level(c, "carisma")))
+			var price := int((80 + int(c.power(c.me()) / 60.0)) * (1.0 - minf(0.5, Eroe.fx(c, "charm"))))
 			if L["trait"] == "avido" and c.gold >= price:
 				c.gold -= price
 				return {"say": "L'oro parla meglio di voi. Passate, e in fretta.", "end": true, "flee": true}
@@ -313,14 +313,14 @@ static func talk(c: Campaign, p: Dictionary, key: String) -> Dictionary:
 			var L := meet(c, p)
 			L["rel"] = int(L["rel"]) - 15
 			if L["trait"] == "prudente":
-				c.renown += 2
+				c.gain_renown(2)
 				return {"say": "Le provocazioni non mi smuovono. Ma me ne ricorderò.", "end": true}
 			return {"say": "Lo avete voluto. Preparate i vostri uomini!", "battle": true, "war": true}
 		"minaccia":
 			if ratio >= 2.5:
 				add_prisoners(c, p["regs"], 0.6)
 				p["gone"] = true
-				c.renown += 2
+				c.gain_renown(2)
 				return {"say": "Pietà! Ci arrendiamo, ci arrendiamo!", "end": true}
 			return {"say": "Siete in troppo pochi per fare la voce grossa!", "battle": true}
 		"arruola":
@@ -390,12 +390,12 @@ static func ransom_value(c: Campaign) -> int:
 	var v := 0
 	for k in c.prisoners:
 		v += int(float(DB.unit(k)["cost"]) * 0.06 * int(c.prisoners[k])) + 2 * int(c.prisoners[k])
-	return int(v * (1.0 + 0.05 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "ransom")))
+	return int(v * (1.0 + Eroe.fx(c, "ransom")))
 
 static func sell_prisoners(c: Campaign) -> int:
 	var v := ransom_value(c)
 	c.gold += v
-	Eroe.practice(c, "furfanteria", 4.0 + v / 60.0)
+	Eroe.learn(c, 4.0 + v / 60.0)
 	c.prisoners = {}
 	return v
 
@@ -409,7 +409,7 @@ static func recruit_prisoners(c: Campaign) -> String:
 	for k in c.prisoners:
 		if best == "" or int(c.prisoners[k]) > int(c.prisoners[best]):
 			best = k
-	var n := int(int(c.prisoners[best]) * minf(1.0, 0.5 + 0.08 * Eroe.old_level(c, "carisma") + Eroe.fx(c, "turn")))
+	var n := int(int(c.prisoners[best]) * minf(1.0, 0.5 + Eroe.fx(c, "turn")))
 	c.prisoners.erase(best)
 	if n < 1:
 		return "Nessuno di loro vuole servirvi."
@@ -525,8 +525,8 @@ static func progress(c: Campaign, event: String, arg: int) -> void:
 			c.gold += int(q["reward"])
 			c.gain_xp(60)
 			Eroe.deed(c, "onore", 1)
-			Eroe.practice(c, "fascino", 10.0)
-			c.renown += 3
+			Eroe.learn(c, 10.0)
+			c.gain_renown(3)
 			var t: Dictionary = c.towns[int(q["town"])]
 			c.rep[t["f"]] = c.rep.get(t["f"], 0) + 6
 			if q.has("lord"):

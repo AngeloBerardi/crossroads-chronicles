@@ -3,7 +3,6 @@ extends Node
 ## L.t("Battaglia rapida") -> "Quick battle" when Settings.lang == "en".
 
 const IT := {
-	"ramo_condotta": "Condotta",
 	"unit_recruit": "Reclute", "unit_rotellieri": "Rotellieri", "unit_pavesari": "Pavesari", "unit_gendarmi": "Gendarmi",
 	"unit_militia": "Milizia", "unit_swords": "Spadaccini", "unit_spears": "Lancieri", "unit_pikes": "Picchieri",
 	"unit_halberds": "Alabardieri", "unit_archers": "Arcieri", "unit_xbows": "Balestrieri", "unit_lightcav": "Cavalleggeri",
@@ -372,7 +371,6 @@ const EN := {
 	"in miseria": "destitute",
 	"fiorente": "thriving",
 	"ricchissima": "very rich",
-	"ramo_condotta": "Leadership",
 }
 
 ## Lingue del gioco: sigla -> nome scritto nella propria lingua.

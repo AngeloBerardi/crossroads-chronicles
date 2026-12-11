@@ -3,10 +3,10 @@ extends Control
 ## from and how hard the world is.
 
 const ORIGINS := [
-	["mercenario", "Mercenario", "Nato sotto le bandiere. Nessun vantaggio, nessun debito."],
-	["veterano", "Veterano", "Un reparto di lancieri in più e un punto in Tattica."],
-	["mercante", "Figlio di mercanti", "Più oro e viveri, tre muli carichi, un punto in Commercio."],
-	["nobile", "Cadetto nobile", "Cavallo e cotta di maglia, i regni ti guardano con favore."],
+	["mercenario", "Mercenario", "Nato sotto le bandiere. Parti con Polso fermo e Compagnia."],
+	["veterano", "Veterano", "Un reparto di lancieri in più, Occhio per il terreno e Muro serrato."],
+	["mercante", "Figlio di mercanti", "Più oro e viveri, tre muli carichi, Naso per gli affari e Muli buoni."],
+	["nobile", "Cadetto nobile", "Cavallo e cotta di maglia, il favore dei regni, Parola data e Maniere di corte."],
 ]
 const DIFFS := [
 	["Recluta", "Nemici meno accorti, bottini più ricchi, paghe leggere."],
