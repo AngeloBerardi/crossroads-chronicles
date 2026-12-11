@@ -48,7 +48,7 @@ func _ready() -> void:
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
 	if Game.old_save:
 		col.add_child(UI.wrap(L.t("Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
-	col.add_child(UI.label("v0.3  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(UI.label("v0.4  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# --- the small things, top right
 	var top := UI.hbox(8)
 	add_child(top)
