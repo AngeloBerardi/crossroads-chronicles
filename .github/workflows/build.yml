@@ -74,7 +74,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android
-          name: Crossroads Chronicles (Android)
+          name: Pikes & Banners (Android)
           body: "APK built from ${{ github.sha }}. Install on the phone; updates install over it."
           files: build/crossroads-chronicles.apk
           prerelease: false
