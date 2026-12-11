@@ -574,7 +574,8 @@ func _way(p: Dictionary) -> Vector2:
 	var pos := Vector2(p["x"], p["y"])
 	var d := pos.distance_to(tgt)
 	var by_road: bool = p["kind"] != "player" or p.get("road", false)
-	if d < 1.0 or (Mappa.clear_line(self, pos, tgt) and (not by_road or d < 60.0)):
+	# a long march by road never needs the straight line looked at
+	if d < 1.0 or ((not by_road or d < 60.0) and Mappa.clear_line(self, pos, tgt)):
 		p.erase("way")
 		p.erase("way_to")
 		return tgt
@@ -645,9 +646,9 @@ func _think(p: Dictionary) -> void:
 		return
 	if p["kind"] == "caravan" or p["kind"] == "villagers":
 		for o in parties:
-			if o["id"] != p["id"] and not o.get("gone", false) and at_war(p["f"], o["f"]) and o["kind"] != "caravan" and o["kind"] != "villagers":
-				var d := pos.distance_to(Vector2(o["x"], o["y"]))
-				if d < 25.0:
+			# the distance first: it is far cheaper than asking who is at war with whom
+			var d := pos.distance_to(Vector2(o["x"], o["y"]))
+			if d < 25.0 and o["id"] != p["id"] and not o.get("gone", false) and o["kind"] != "caravan" and o["kind"] != "villagers" and at_war(p["f"], o["f"]):
 					var away := (pos - Vector2(o["x"], o["y"])).normalized() * 12.0
 					var tt: Dictionary = towns[int(p["goal_id"])]
 					var home := (Vector2(tt["x"], tt["y"]) - pos).normalized() * 8.0
@@ -674,9 +675,9 @@ func _think(p: Dictionary) -> void:
 	var best: Dictionary = {}
 	var bd := 45.0
 	for o in parties:
-		if o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
-			continue
 		var d := pos.distance_to(Vector2(o["x"], o["y"]))
+		if d >= bd or o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
+			continue
 		if d < bd:
 			bd = d
 			best = o
@@ -725,15 +726,20 @@ func _think(p: Dictionary) -> void:
 
 ## AI armies that meet fight it out with a quick resolution (no field battle needed)
 func _ai_clashes() -> void:
-	for a in parties:
+	var at := PackedVector2Array()
+	for p in parties:
+		at.append(Vector2(p["x"], p["y"]))
+	var n := at.size()
+	for i in n:
+		var a: Dictionary = parties[i]
 		if a["kind"] == "player" or a.get("gone", false):
 			continue
-		for b in parties:
-			if b["id"] <= a["id"] or b["kind"] == "player" or b.get("gone", false):
+		for j in n:
+			# only the few that are near are looked at more closely
+			if at[i].distance_squared_to(at[j]) > 16.0:
 				continue
-			if not at_war(a["f"], b["f"]):
-				continue
-			if Vector2(a["x"], a["y"]).distance_to(Vector2(b["x"], b["y"])) > 4.0:
+			var b: Dictionary = parties[j]
+			if b["id"] <= a["id"] or b["kind"] == "player" or b.get("gone", false) or not at_war(a["f"], b["f"]):
 				continue
 			var pa := power(a) * rng.randf_range(0.8, 1.2)
 			var pb := power(b) * rng.randf_range(0.8, 1.2)
