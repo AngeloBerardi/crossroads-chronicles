@@ -40,6 +40,12 @@ func save_summary() -> Dictionary:
 func goto(name: String) -> void:
 	if not name in ["battle", "duel"] and Settings.in_battle:
 		Settings.mark_battle(false)
+	var page: Loading = null
+	if name in Loading.PHRASES and Loading.wanted():
+		page = Loading.over(main, name)
+		# let the waiting page be drawn before the long work begins
+		await get_tree().process_frame
+		await get_tree().process_frame
 	if screen:
 		screen.queue_free()
 		screen = null
@@ -48,6 +54,8 @@ func goto(name: String) -> void:
 	screen = c
 	main.add_child(c)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if page:
+		page.opened = true
 
 func start_battle(cfg: Dictionary, from: String) -> void:
 	# in the campaign the battle is fought under the light of the hour it begins

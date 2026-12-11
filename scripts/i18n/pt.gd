@@ -2160,4 +2160,8 @@ const T := {
 	"Passo d'uomo": "A passo de homem",
 	"Il tempo rallenta": "O tempo desacelera",
 	"Guarda da vicino": "Ver de perto",
+	"Si spiegano le mappe…": "Os mapas se desenrolam…",
+	"Si schierano le compagnie…": "As companhias entram em formação…",
+	"Si affilano le lame…": "Afiando as lâminas…",
+	"Si torna al crocevia…": "De volta à encruzilhada…",
 }

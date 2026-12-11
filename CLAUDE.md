@@ -68,6 +68,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Alberi che non si compenetrano; segnaposto d'ottone sulla compagnia in mappa | `Flora.space_out` (battaglia e `world_tiles.gd`); `world_screen.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano; le altre lingue in `scripts/i18n/{en,es,fr,de,pt}.gd` (qualche voce inglese è ancora in `EN`). Ogni testo visibile passa da `L.t()`, che riconosce anche le frasi già composte dai motori (schema con `%s`/`%d`, pezzi uniti da `  ·  ` o virgole). **Un testo nuovo va aggiunto a tutte le tabelle**: il test `_tongues` lo pretende; stessi segnaposto, nello stesso ordine |
 | Guida in gioco: lezioni di battaglia e di duello, giro della mappa | `scripts/ui/guide.gd` (`Guide`), `scripts/battle/lessons.gd` (`Lessons`) |
+| Schermata di attesa (bussola e tappe) e immagine d'avvio; il passaggio di schermata la mostra da sé (`Game.goto`), non negli strumenti | `scripts/ui/loading.gd` (`Loading`), `tools/make_boot.gd` → `assets/art/boot.png` |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
 
 ## Regole (vincolanti)
@@ -76,7 +77,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 - Niente emoji: le icone sono `Glyph`. Un solo bottone d'ottone (`UI.primary`) per schermata. Bersagli di almeno 44 px.
 - Costo zero: nessun servizio a pagamento.
 - `Settings.max_per_side` decide quante figure per lato: oltre, ogni figura vale più uomini (`Regiment.ratio`). Mai un tetto fisso nel codice.
-- Il piano a fasi è in `docs/PIANO.md`; il perché delle scelte in `docs/DESIGN.md`; le funzioni prese a modello e il loro stato in `docs/FUNZIONI.md`.
+- Il piano a fasi è in `docs/PIANO.md` (la 0.5 in `docs/PIANO_0.5.md`); il perché delle scelte in `docs/DESIGN.md`; le funzioni prese a modello e il loro stato in `docs/FUNZIONI.md`.
 
 ## Git
 Rami `feat/…`, `fix/…`, `art/…`; commit brevi in italiano all'imperativo; PR verso `main` (l'unione la fa l'utente). Un push alla volta.
