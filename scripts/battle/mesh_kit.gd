@@ -138,6 +138,11 @@ static func tint(src: ArrayMesh, team: Color, accent := Color(0.92, 0.86, 0.7)) 
 		var c := cols[k]
 		if c.a < 0.75:
 			continue
+		if c.a < 0.9:
+			# a horse's hide left to the shader: here a plain bay
+			var coat := Color(0.36, 0.2, 0.11) if c.g < 0.25 else Color(0.1, 0.07, 0.05) if c.g < 0.75 else Color(0.36, 0.2, 0.11)
+			cols[k] = Color(coat.r * c.r, coat.g * c.r, coat.b * c.r)
+			continue
 		if c.r > 0.5 and c.g < 0.1 and c.b > 0.5:
 			cols[k] = Color(team.r * c.r, team.g * c.r, team.b * c.r)
 		elif c.r < 0.1 and c.g > 0.5 and c.b > 0.5:

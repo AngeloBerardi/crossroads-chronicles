@@ -392,8 +392,7 @@ static func bridges(list: Array, ground: Callable) -> Array:
 
 ## a company on the march: a leader on horseback with his banner and men on foot behind him
 static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st := Sculpt.new()
 	var layout: Array = []
 	match kind:
 		"player", "clan":
@@ -410,10 +409,10 @@ static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
 		var mesh: ArrayMesh = MeshKit.cart() if f[0] == "cart" else MeshKit.soldier(f[0])
 		if f[0] == "captain" and not look.is_empty():
 			mesh = HeroFigure.rider(look, false)
-		st.append_from(mesh, 0, Transform3D(Basis.IDENTITY, f[1]))
+		st.append_mesh(mesh, Transform3D(Basis.IDENTITY, f[1]))
 	if kind != "caravan":
 		var banner: ArrayMesh = MeshKit.flag() if look.is_empty() else HeroFigure.flag(look)
-		st.append_from(banner, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
+		st.append_mesh(banner, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
 	return MeshKit.tint(st.commit(), col)
 
 # ---------------------------------------------------------------- fields (same layout as land.gdshader)

@@ -7,7 +7,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 // Soldiers drawn with MultiMesh (instance colour must be white). Vertex colour magenta = team colour,
 // cyan = team accent, both already shaded per face (the shade is kept). Skin, cloth and height vary
 // from man to man (from the instance phase), so a platoon is not a row of clones.
-// UV.x = 1 on the weapon arm (thrust), UV.y = 1 on legs (walk swing). Animation in soldier_anim.gdshaderinc.
+// The rig is in UV2. Animation in soldier_anim.gdshaderinc.
 #include "res://shaders/soldier_anim.gdshaderinc"
 #include "res://shaders/soldier_colors.gdshaderinc"
 uniform vec3 team0 : source_color = vec3(0.16, 0.30, 0.80);
@@ -24,13 +24,13 @@ void vertex() {
 	vec3 vert = VERTEX;
 	vec3 base = COLOR.rgb;
 	if (COLOR.a > 0.75) {
-		base = man_color(COLOR.rgb, id, mix(team0, team1, team), mix(accent0, accent1, team), vert);
+		base = model_color(COLOR, id, mix(team0, team1, team), mix(accent0, accent1, team), vert);
 	}
-	VERTEX = vert;
 	col = mix(base, vec3(1.0, 0.95, 0.75), sel * 0.3);
-	float s = 0.94 + 0.12 * h1(id + 3.0);
-	VERTEX *= vec3(s, s, s);
-	VERTEX = soldier_anim(VERTEX, UV, c, TIME);
+	vec3 nor = NORMAL;
+	soldier_anim(vert, nor, UV, UV2, c, TIME);
+	NORMAL = nor;
+	VERTEX = vert * (0.94 + 0.12 * h1(id + 3.0));
 	// a deeper, richer palette than the model's, so figures stand out from the bright meadow
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = max(mix(vec3(lum), col, 1.18), vec3(0.0)) * 0.98;

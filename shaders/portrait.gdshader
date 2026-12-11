@@ -14,7 +14,7 @@ void vertex() {
 	// alpha below one: the colour is final (the captain, as the player chose him)
 	col = COLOR.rgb;
 	if (COLOR.a > 0.75) {
-		col = man_color(COLOR.rgb, man_id, team, accent, vert);
+		col = model_color(COLOR, man_id, team, accent, vert);
 	}
 	VERTEX = vert;
 	height = VERTEX.y;

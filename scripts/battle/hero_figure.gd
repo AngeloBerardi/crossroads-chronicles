@@ -12,7 +12,6 @@ const DARK := Figures.DARK
 const BOOT := Figures.BOOT
 const HOSE := Color(0.34, 0.27, 0.21)
 const ARM := Figures.ARM
-const LEG := Figures.LEG
 
 ## swap the team markers for the company's colours and mark every colour as final
 static func _finish(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
@@ -49,7 +48,7 @@ static func dress(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
 	return _finish(m, look)
 
 ## the charge of the arms laid flat on a plane: `u` to the right and `v` up, as seen from outside
-static func emblem(st: SurfaceTool, look: Dictionary, at: Vector3, u: Vector3, v: Vector3, w: float, h: float, col: Color, uv := Vector2.ZERO) -> void:
+static func emblem(st: Sculpt, look: Dictionary, at: Vector3, u: Vector3, v: Vector3, w: float, h: float, col: Color, uv := Vector2.ZERO) -> void:
 	var n := u.cross(v).normalized()
 	for poly: PackedVector2Array in Aspetto.emblem_shapes(int(look.get("emblem", 0))):
 		var idx := Geometry2D.triangulate_polygon(poly)
@@ -63,13 +62,17 @@ static func emblem(st: SurfaceTool, look: Dictionary, at: Vector3, u: Vector3, v
 # ---------------------------------------------------------------- the head
 
 ## face, hair, beard and headgear; `c` is the middle of the skull
-static func head(st: SurfaceTool, c: Vector3, look: Dictionary) -> void:
+static func head(st: Sculpt, c: Vector3, look: Dictionary) -> void:
 	var female := int(look["f"]) == 1
 	var skin: Color = Aspetto.SKINS[look["skin"]]
 	var tint: Color = Aspetto.TINTS[look["tint"]]
 	var hat := int(look["hat"])
 	var closed := hat == 9
-	Figures.ellipsoid(st, c, Vector3(0.099 if female else 0.106, 0.128 if female else 0.132, 0.115), skin, Vector2.ZERO, 12, 8)
+	var w := 0.93 if female else 1.0
+	Figures.loft(st, [[c + Vector3(0, -0.126, -0.028), 0.026 * w, 0.030], [c + Vector3(0, -0.108, -0.022), 0.058 * w, 0.070],
+		[c + Vector3(0, -0.068, -0.012), (0.080 if female else 0.090), 0.100], [c + Vector3(0, -0.018, -0.002), 0.103 * w, 0.112],
+		[c + Vector3(0, 0.040, 0.002), 0.106 * w, 0.116], [c + Vector3(0, 0.092, 0.006), 0.088 * w, 0.100],
+		[c + Vector3(0, 0.126, 0.010), 0.046, 0.056]], 14, skin)
 	# nose, eyes, brows, mouth, ears
 	Figures.prism(st, c + Vector3(0, 0.022, -0.108), c + Vector3(0, -0.026, -0.126), Vector2(0.012, 0.012), Vector2(0.022 if not female else 0.017, 0.016), 6, skin.darkened(0.07))
 	var patched := int(look["mark"]) == 2
@@ -99,7 +102,7 @@ static func head(st: SurfaceTool, c: Vector3, look: Dictionary) -> void:
 	else:
 		_hat(st, c + Vector3(0, 0.06, 0), hat, look)
 
-static func _hair(st: SurfaceTool, c: Vector3, style: int, tint: Color, skin: Color, hat: int) -> void:
+static func _hair(st: Sculpt, c: Vector3, style: int, tint: Color, skin: Color, hat: int) -> void:
 	if style == 7:
 		return
 	if style == 1:
@@ -138,7 +141,7 @@ static func _hair(st: SurfaceTool, c: Vector3, style: int, tint: Color, skin: Co
 					continue
 				Figures.ellipsoid(st, c + p, Vector3(0.033, 0.031, 0.033), tint if k % 3 != 0 else tint.lightened(0.09), Vector2.ZERO, 6, 3)
 
-static func _beard(st: SurfaceTool, c: Vector3, kind: int, tint: Color) -> void:
+static func _beard(st: Sculpt, c: Vector3, kind: int, tint: Color) -> void:
 	if kind == 0:
 		return
 	for sx: float in [-1.0, 1.0]:
@@ -155,7 +158,7 @@ static func _beard(st: SurfaceTool, c: Vector3, kind: int, tint: Color) -> void:
 			Figures.prism(st, c + Vector3(0, -0.11, -0.07), c + Vector3(0, -0.27, -0.115), Vector2(0.078, 0.042), Vector2(0.018, 0.012), 8, tint.darkened(0.05))
 
 ## headgear; `c` is the crown of the head
-static func _hat(st: SurfaceTool, c: Vector3, hat: int, look: Dictionary) -> void:
+static func _hat(st: Sculpt, c: Vector3, hat: int, look: Dictionary) -> void:
 	var cloth := Aspetto.colour(look).darkened(0.18)
 	var trim := Aspetto.accent(look)
 	match hat:
@@ -189,7 +192,7 @@ static func _hat(st: SurfaceTool, c: Vector3, hat: int, look: Dictionary) -> voi
 			Figures.plume(st, c + Vector3(0, 0.15, 0.02), trim)
 
 ## the closed bascinet of the footmen, open in a T so the eyes and mouth show
-static func _barbute(st: SurfaceTool, c: Vector3) -> void:
+static func _barbute(st: Sculpt, c: Vector3) -> void:
 	Figures.ellipsoid(st, c + Vector3(0, 0.018, 0.008), Vector3(0.136, 0.108, 0.14), STEEL, Vector2.ZERO, 14, 8)
 	Figures.ellipsoid(st, c + Vector3(0, -0.075, 0.045), Vector3(0.132, 0.13, 0.105), STEEL.darkened(0.06), Vector2.ZERO, 12, 8)
 	for sx: float in [-1.0, 1.0]:
@@ -202,90 +205,101 @@ static func _sleeve(look: Dictionary) -> Color:
 	return [Aspetto.colour(look).darkened(0.1), MAIL, Aspetto.colour(look).darkened(0.25), STEEL][look["armour"]]
 
 ## the trunk between `y0` (hips) and `y1` (shoulders), with the arms painted where they belong
-static func _chest(st: SurfaceTool, look: Dictionary, y0: float, y1: float, z: float) -> void:
+static func _chest(st: Sculpt, look: Dictionary, y0: float, y1: float, z: float) -> void:
 	var armour := int(look["armour"])
 	var coat := Aspetto.colour(look)
 	var trim := Aspetto.accent(look)
 	var mid := (y0 + y1) * 0.5
 	var h := y1 - y0
 	var under: Color = [LEATHER.darkened(0.1), MAIL, coat.darkened(0.2), MAIL][armour]
-	Figures.prism(st, Vector3(0, y0 - h * 0.14, z), Vector3(0, y0 + h * 0.3, z), Vector2(0.25, 0.175), Vector2(0.22, 0.15), 12, under)
-	Figures.prism(st, Vector3(0, y0, z), Vector3(0, y1, z), Vector2(0.226, 0.158), Vector2(0.238, 0.162), 12, coat)
+	var at := func(t: float, dz := 0.0) -> Vector3: return Vector3(0, y0 + h * t, z + dz)
+	Figures.loft(st, [[at.call(-0.16), 0.224, 0.168], [at.call(0.06), 0.208, 0.150], [at.call(0.30), 0.184, 0.132]], 16, under, Vector2.ZERO, false)
+	var trunk := [[at.call(0.0), 0.188, 0.134], [at.call(0.28), 0.176, 0.126], [at.call(0.54, -0.004), 0.208, 0.150],
+		[at.call(0.78, -0.004), 0.238, 0.160], [at.call(0.93, 0.004), 0.232, 0.142], [at.call(1.02, 0.008), 0.150, 0.104], [at.call(1.065, 0.008), 0.070, 0.070]]
+	Figures.loft(st, trunk, 16, coat)
 	match armour:
 		0:
 			# a padded jerkin laced down the front, a leather yoke over the shoulders
 			for k in 4:
 				for sx: float in [-1.0, 1.0]:
-					Figures.box(st, Vector3(0, y0 + h * (0.3 + 0.15 * k), z - 0.166), Vector3(0.08, 0.012, 0.008), trim, Vector2.ZERO, Basis(Vector3.BACK, sx * 0.5))
-			Figures.prism(st, Vector3(0, y1 - h * 0.14, z), Vector3(0, y1 + 0.02, z), Vector2(0.248, 0.17), Vector2(0.17, 0.13), 12, LEATHER)
+					Figures.box(st, Vector3(0, y0 + h * (0.4 + 0.13 * k), z - 0.158), Vector3(0.08, 0.012, 0.008), trim, Vector2.ZERO, Basis(Vector3.BACK, sx * 0.5))
+			Figures.loft(st, [[at.call(0.84, -0.002), 0.246, 0.168], [at.call(0.96, 0.004), 0.222, 0.146], [at.call(1.04, 0.008), 0.120, 0.098]], 16, LEATHER, Vector2.ZERO, false)
 		1:
-			Figures.prism(st, Vector3(0, y1 - h * 0.08, z), Vector3(0, y1 + 0.03, z), Vector2(0.246, 0.17), Vector2(0.13, 0.11), 12, MAIL)
+			Figures.loft(st, [[at.call(0.88, -0.002), 0.244, 0.166], [at.call(0.99, 0.006), 0.190, 0.130], [at.call(1.08, 0.008), 0.080, 0.080]], 16, MAIL, Vector2.ZERO, false)
 		2:
 			for row in 5:
 				for col in range(-3, 4):
 					var x := col * 0.06 + (0.03 if row % 2 == 1 else 0.0)
 					if absf(x) > 0.19:
 						continue
-					var depth := 0.162 * sqrt(maxf(0.0, 1.0 - pow(x / 0.235, 2.0)))
-					Figures.ellipsoid(st, Vector3(x, y0 + h * (0.28 + 0.14 * row), z - depth), Vector3(0.012, 0.012, 0.008), GOLD, Vector2.ZERO, 5, 3)
+					var depth := 0.158 * sqrt(maxf(0.0, 1.0 - pow(x / 0.235, 2.0)))
+					Figures.ellipsoid(st, Vector3(x, y0 + h * (0.34 + 0.12 * row), z - depth), Vector3(0.012, 0.012, 0.008), GOLD, Vector2.ZERO, 5, 3)
 		3:
-			Figures.prism(st, Vector3(0, y0 + h * 0.34, z - 0.012), Vector3(0, y1 - h * 0.06, z - 0.012), Vector2(0.222, 0.168), Vector2(0.246, 0.182), 14, STEEL)
-			Figures.prism(st, Vector3(0, y1 - h * 0.08, z), Vector3(0, y1 + 0.035, z), Vector2(0.245, 0.178), Vector2(0.11, 0.11), 12, STEEL.lightened(0.08))
-			Figures.prism(st, Vector3(0, y0 + h * 0.33, z - 0.012), Vector3(0, y0 + h * 0.37, z - 0.012), Vector2(0.232, 0.178), Vector2(0.232, 0.178), 14, GOLD)
+			Figures.loft(st, [[at.call(0.30, -0.008), 0.188, 0.142], [at.call(0.52, -0.014), 0.222, 0.168], [at.call(0.76, -0.014), 0.252, 0.178],
+				[at.call(0.92, -0.002), 0.240, 0.158], [at.call(1.0, 0.006), 0.180, 0.120]], 18, STEEL, Vector2.ZERO, false)
+			Figures.lathe(st, at.call(0.97, 0.006), [Vector2(0.122, 0.0), Vector2(0.078, 0.07)], 14, STEEL.lightened(0.08))
+			Figures.loft(st, [[at.call(0.31, -0.01), 0.196, 0.150], [at.call(0.35, -0.01), 0.200, 0.152]], 18, GOLD, Vector2.ZERO, false)
+			Figures.prism(st, at.call(0.9, -0.17), at.call(0.38, -0.162), Vector2(0.01, 0.01), Vector2(0.008, 0.008), 4, STEEL.lightened(0.18))
 	# belt and buckle
-	Figures.prism(st, Vector3(0, y0 + h * 0.24, z), Vector3(0, y0 + h * 0.32, z), Vector2(0.246, 0.174), Vector2(0.246, 0.174), 12, LEATHER)
-	Figures.box(st, Vector3(0.09, y0 + h * 0.28, z - 0.176), Vector3(0.07, 0.065, 0.02), GOLD)
+	Figures.loft(st, [[at.call(0.21), 0.196, 0.146], [at.call(0.30), 0.190, 0.142]], 16, LEATHER, Vector2.ZERO, false)
+	Figures.box(st, Vector3(0.08, y0 + h * 0.255, z - 0.142), Vector3(0.068, 0.062, 0.02), GOLD)
 	# the arms on the breast: a shield of cloth on plate, straight on the cloth otherwise
 	if int(look["emblem"]) > 0:
 		if armour == 3:
-			Figures.box(st, Vector3(0, mid + h * 0.15, z - 0.188), Vector3(0.19, h * 0.37, 0.01), coat)
-			emblem(st, look, Vector3(0, mid + h * 0.15, z - 0.196), Vector3.LEFT, Vector3.UP, 0.15, h * 0.3, trim)
+			Figures.box(st, Vector3(0, mid + h * 0.15, z - 0.19), Vector3(0.19, h * 0.37, 0.01), coat)
+			emblem(st, look, Vector3(0, mid + h * 0.15, z - 0.198), Vector3.LEFT, Vector3.UP, 0.15, h * 0.3, trim)
 		else:
-			emblem(st, look, Vector3(0, mid + h * 0.14, z - 0.176), Vector3.LEFT, Vector3.UP, 0.21, h * 0.38, trim)
-	for sx: float in [-0.255, 0.255]:
+			emblem(st, look, Vector3(0, mid + h * 0.14, z - 0.174), Vector3.LEFT, Vector3.UP, 0.21, h * 0.38, trim)
+	for sx: float in [-0.25, 0.25]:
 		var big := armour == 3
-		Figures.ellipsoid(st, Vector3(sx, y1 - h * 0.06, z), Vector3(0.105 if big else 0.088, 0.085 if big else 0.07, 0.115 if big else 0.1),
-			[LEATHER, MAIL, coat.darkened(0.15), STEEL.lightened(0.05)][armour], Vector2.ZERO, 10, 6)
+		var sh := Vector3(sx, y1 - h * 0.07, z)
+		Figures.ellipsoid(st, sh, Vector3(0.106 if big else 0.092, 0.084 if big else 0.072, 0.114 if big else 0.1),
+			[LEATHER, MAIL, coat.darkened(0.15), STEEL.lightened(0.05)][armour], Vector2.ZERO, 12, 7)
 		if big:
-			Figures.ellipsoid(st, Vector3(sx * 1.05, y1 + h * 0.01, z), Vector3(0.04, 0.02, 0.048), GOLD, Vector2.ZERO, 8, 4)
-	Figures.prism(st, Vector3(0, y1 - 0.01, z), Vector3(0, y1 + 0.1, z), Vector2(0.056, 0.056), Vector2(0.05, 0.05), 10, Aspetto.SKINS[look["skin"]], Vector2.ZERO, false)
+			Figures.lathe(st, sh + Vector3(signf(sx) * 0.012, -0.068, 0), [Vector2(0.098, 0.0), Vector2(0.092, 0.058)], 12, STEEL.darkened(0.08))
+			Figures.ellipsoid(st, Vector3(sx * 1.05, y1 + h * 0.0, z), Vector3(0.04, 0.02, 0.048), GOLD, Vector2.ZERO, 8, 4)
+	Figures.prism(st, Vector3(0, y1 - 0.0, z), Vector3(0, y1 + 0.1, z), Vector2(0.056, 0.056), Vector2(0.05, 0.05), 10, Aspetto.SKINS[look["skin"]], Vector2.ZERO, false)
 
-static func _cloak(st: SurfaceTool, look: Dictionary, top: float, bottom: float, z: float) -> void:
+static func _cloak(st: Sculpt, look: Dictionary, top: float, bottom: float, z: float) -> void:
 	var k := int(look["cloak"])
 	if k == 0:
 		return
 	var col: Color = Aspetto.COLOURS[k - 1].darkened(0.12)
-	Figures.prism(st, Vector3(0, top, z + 0.15), Vector3(0, bottom, z + 0.3), Vector2(0.29, 0.03), Vector2(0.37, 0.035), 10, col)
+	Figures.cloak(st, col, top, bottom, z, 0.4)
 	for sx: float in [-0.2, 0.2]:
-		Figures.prism(st, Vector3(sx, top + 0.02, z + 0.14), Vector3(sx * 0.85, top - 0.06, z - 0.12), Vector2(0.05, 0.03), Vector2(0.032, 0.022), 6, col)
-		Figures.ellipsoid(st, Vector3(sx * 0.85, top - 0.07, z - 0.135), Vector3(0.03, 0.03, 0.018), GOLD, Vector2.ZERO, 6, 3)
+		Figures.prism(st, Vector3(sx, top + 0.02, z + 0.12), Vector3(sx * 0.85, top - 0.06, z - 0.12), Vector2(0.05, 0.03), Vector2(0.032, 0.022), 6, col)
+		Figures.ellipsoid(st, Vector3(sx * 0.85, top - 0.07, z - 0.14), Vector3(0.03, 0.03, 0.018), GOLD, Vector2.ZERO, 6, 3)
 
-static func _arm(st: SurfaceTool, look: Dictionary, shoulder: Vector3, elbow: Vector3, hand: Vector3, uv := Vector2.ZERO) -> void:
+static func _arm(st: Sculpt, look: Dictionary, shoulder: Vector3, elbow: Vector3, hand: Vector3, uv := Vector2.ZERO) -> void:
 	var sleeve := _sleeve(look)
-	Figures.prism(st, shoulder, elbow, Vector2(0.065, 0.065), Vector2(0.056, 0.056), 8, sleeve, uv)
-	Figures.prism(st, elbow, hand + (elbow - hand).normalized() * 0.03, Vector2(0.054, 0.054), Vector2(0.046, 0.046), 8, sleeve, uv)
-	if int(look["armour"]) == 3:
-		Figures.ellipsoid(st, elbow, Vector3(0.062, 0.062, 0.062), STEEL.lightened(0.1), uv, 8, 4)
-	Figures.ellipsoid(st, hand, Vector3(0.046, 0.052, 0.052), Aspetto.SKINS[look["skin"]] if int(look["armour"]) < 3 else STEEL, uv, 8, 4)
+	var plate := int(look["armour"]) == 3
+	Figures.arm(st, shoulder, elbow, hand, sleeve, sleeve, STEEL if plate else Aspetto.SKINS[look["skin"]], uv)
+	if plate:
+		Figures.ellipsoid(st, elbow, Vector3(0.062, 0.062, 0.062), STEEL.lightened(0.1), uv, 10, 5)
 
 ## a heater shield on the left side bearing the arms
-static func _shield(st: SurfaceTool, look: Dictionary, c: Vector3, h: float, w: float) -> void:
+static func _shield(st: Sculpt, look: Dictionary, c: Vector3, h: float, w: float) -> void:
 	var pts := [Vector2(-w * 0.5, h * 0.5), Vector2(w * 0.5, h * 0.5), Vector2(w * 0.5, -h * 0.05), Vector2(w * 0.32, -h * 0.36), Vector2(0, -h * 0.5), Vector2(-w * 0.32, -h * 0.36), Vector2(-w * 0.5, -h * 0.05)]
 	var th := 0.045
-	var out := Vector3(-1, 0, 0)
+	var turn := Basis(Vector3.UP, -0.95)
+	var out := turn * Vector3(-1, 0, 0)
 	var coat := Aspetto.colour(look)
+	var keep := st.limb
+	if not st.mounted:
+		st.limb = 10
 	for k in pts.size():
 		var a: Vector2 = pts[k]
 		var b: Vector2 = pts[(k + 1) % pts.size()]
-		var A := c + Vector3(-th, a.y, a.x)
-		var B := c + Vector3(-th, b.y, b.x)
-		Figures._tri(st, c + Vector3(-th, 0, 0), A, B, out, out, out, coat, Vector2.ZERO)
-		Figures._tri(st, c + Vector3(th, 0, 0), c + Vector3(th, b.y, b.x), c + Vector3(th, a.y, a.x), -out, -out, -out, LEATHER, Vector2.ZERO)
-		Figures.prism(st, A, B, Vector2(0.022, 0.022), Vector2(0.022, 0.022), 4, STEEL.darkened(0.12))
+		var A := c + turn * Vector3(-th, a.y, a.x)
+		var B := c + turn * Vector3(-th, b.y, b.x)
+		Figures._tri(st, c + turn * Vector3(-th - 0.02, 0, 0), A, B, out, out, out, coat, Vector2.ZERO)
+		Figures._tri(st, c + turn * Vector3(th, 0, 0), c + turn * Vector3(th, b.y, b.x), c + turn * Vector3(th, a.y, a.x), -out, -out, -out, LEATHER, Vector2.ZERO)
+		Figures.prism(st, A, B, Vector2(0.022, 0.022), Vector2(0.022, 0.022), 5, STEEL.darkened(0.12))
 	if int(look["emblem"]) > 0:
-		emblem(st, look, c + Vector3(-th - 0.008, h * 0.05, 0), Vector3.BACK, Vector3.UP, w * 0.78, h * 0.68, Aspetto.accent(look))
+		emblem(st, look, c + turn * Vector3(-th - 0.028, h * 0.05, 0), turn * Vector3.BACK, Vector3.UP, w * 0.74, h * 0.66, Aspetto.accent(look))
 	else:
-		Figures.ellipsoid(st, c + Vector3(-th - 0.015, h * 0.08, 0), Vector3(0.035, 0.07, 0.07), STEEL, Vector2.ZERO, 8, 4)
+		Figures.ellipsoid(st, c + turn * Vector3(-th - 0.015, h * 0.08, 0), Vector3(0.05, 0.07, 0.05), STEEL, Vector2.ZERO, 8, 4)
+	st.limb = keep
 
 ## head and shoulders
 static func bust(look: Dictionary) -> ArrayMesh:
@@ -293,27 +307,25 @@ static func bust(look: Dictionary) -> ArrayMesh:
 	_torso_standing(st, look)
 	return _finish(st.commit(), look)
 
-static func _torso_standing(st: SurfaceTool, look: Dictionary) -> void:
+static func _torso_standing(st: Sculpt, look: Dictionary) -> void:
+	st.limb = 12
 	_chest(st, look, 0.8, 1.43, 0.0)
 	_cloak(st, look, 1.43, 0.55, 0.0)
-	_arm(st, look, Vector3(-0.29, 1.38, 0.0), Vector3(-0.32, 1.12, 0.02), Vector3(-0.3, 1.0, -0.19))
-	Figures.swell = 1.26
-	Figures.swell_at = Vector3(0, 1.5, 0)
-	head(st, Vector3(0, 1.63, 0), look)
-	Figures.swell = 1.0
+	st.limb = 10
+	_arm(st, look, Vector3(-0.262, 1.385, 0.0), Vector3(-0.315, 1.13, 0.02), Vector3(-0.3, 1.0, -0.19))
+	st.limb = 12
+	st.swell = 1.19
+	st.swell_at = Vector3(0, 1.5, 0)
+	head(st, Vector3(0, 1.64, 0), look)
+	st.swell = 1.0
 
 ## standing, sword in hand and shield on the arm (`pose`: the blade held upright)
 static func foot(look: Dictionary, pose := true) -> ArrayMesh:
 	var st := Figures._st()
 	var plate := int(look["armour"]) == 3
-	for sx: float in [-0.1, 0.1]:
-		var hose: Color = STEEL.darkened(0.08) if plate else HOSE
-		Figures.prism(st, Vector3(sx, 0.08, 0.0), Vector3(sx, 0.5, 0.0), Vector2(0.065, 0.07), Vector2(0.075, 0.08), 8, hose, LEG, false)
-		Figures.prism(st, Vector3(sx, 0.5, 0.0), Vector3(sx * 1.05, 0.86, 0.0), Vector2(0.075, 0.08), Vector2(0.095, 0.1), 8, hose.lightened(0.05), LEG, false)
-		Figures.box(st, Vector3(sx, 0.06, -0.035), Vector3(0.12, 0.13, 0.26), BOOT, LEG)
-		Figures.prism(st, Vector3(sx, 0.1, 0.0), Vector3(sx, 0.36, 0.0), Vector2(0.08, 0.085), Vector2(0.078, 0.082), 8, BOOT.lightened(0.05), LEG, false)
+	Figures.legs(st, STEEL.darkened(0.08) if plate else HOSE)
 	_torso_standing(st, look)
-	_arm(st, look, Vector3(0.29, 1.38, 0.0), Vector3(0.33, 1.13, 0.02), Vector3(0.31, 1.0, -0.2), ARM)
+	_arm(st, look, Vector3(0.262, 1.385, 0.0), Vector3(0.33, 1.13, 0.02), Vector3(0.31, 1.0, -0.2), ARM)
 	Figures.blade(st, pose, 0.92, 0.032, Vector3(0.31, 1.0, -0.22), GOLD)
 	_shield(st, look, Vector3(-0.42, 1.08, -0.18), 0.66, 0.48)
 	return _finish(st.commit(), look)
@@ -323,39 +335,29 @@ static func rider(look: Dictionary, pose := true) -> ArrayMesh:
 	var st := Figures._st()
 	var hc: Color = Aspetto.COATS[look["horse"]]
 	var bard := int(look["bard"])
-	Figures.horse(st, hc, bard == 2)
+	var o := {"plate": bard == 2}
 	if int(look["horse"]) == 5:
-		var patch := Color(0.42, 0.24, 0.13)
-		for p: Array in [[Vector3(0.2, 1.3, 0.45), Vector3(0.1, 0.19, 0.25)], [Vector3(-0.21, 1.12, -0.35), Vector3(0.08, 0.17, 0.2)], [Vector3(0.18, 1.1, -0.55), Vector3(0.1, 0.15, 0.14)],
-				[Vector3(-0.19, 1.32, 0.6), Vector3(0.1, 0.14, 0.18)], [Vector3(0.02, 1.62, -0.9), Vector3(0.12, 0.14, 0.1)]]:
-			Figures.ellipsoid(st, p[0], p[1], patch, Vector2.ZERO, 8, 5)
-	var coat := Aspetto.colour(look)
+		o["pinto"] = Color(0.42, 0.24, 0.13)
 	var trim := Aspetto.accent(look)
-	if bard == 1:
-		Figures.prism(st, Vector3(0, 1.08, 0.82), Vector3(0, 1.08, -0.78), Vector2(0.318, 0.34), Vector2(0.318, 0.35), 12, coat, Vector2.ZERO, false)
-		Figures.prism(st, Vector3(0, 0.8, 0.82), Vector3(0, 0.8, -0.78), Vector2(0.328, 0.055), Vector2(0.328, 0.055), 10, trim, Vector2.ZERO, false)
-		Figures.prism(st, Vector3(0, 1.36, -0.82), Vector3(0, 1.82, -1.08), Vector2(0.17, 0.24), Vector2(0.125, 0.165), 10, coat)
-	if bard > 0 and int(look["emblem"]) > 0:
-		emblem(st, look, Vector3(0.345, 1.12, 0.42), Vector3.FORWARD, Vector3.UP, 0.34, 0.36, trim)
-		emblem(st, look, Vector3(-0.345, 1.12, 0.42), Vector3.BACK, Vector3.UP, 0.34, 0.36, trim)
+	Figures.horse(st, hc, bard == 1, o)
+	st.mounted = true
+	st.limb = 7
+	if bard == 1 and int(look["emblem"]) > 0:
+		emblem(st, look, Vector3(0.408, 0.96, 0.48), Vector3.FORWARD, Vector3.UP, 0.32, 0.34, trim)
+		emblem(st, look, Vector3(-0.408, 0.96, 0.48), Vector3.BACK, Vector3.UP, 0.32, 0.34, trim)
 	var plate := int(look["armour"]) == 3
-	for sx: float in [-0.24, 0.24]:
-		var hose: Color = STEEL.darkened(0.08) if plate else HOSE
-		Figures.prism(st, Vector3(sx * 0.6, 1.62, 0.02), Vector3(sx, 1.5, -0.3), Vector2(0.085, 0.095), Vector2(0.078, 0.084), 8, hose)
-		Figures.prism(st, Vector3(sx, 1.5, -0.3), Vector3(sx * 1.05, 1.12, -0.2), Vector2(0.072, 0.078), Vector2(0.072, 0.078), 8, BOOT)
-		Figures.box(st, Vector3(sx * 1.05, 1.08, -0.26), Vector3(0.11, 0.1, 0.24), BOOT)
+	Figures.riding_legs(st, STEEL.darkened(0.08) if plate else HOSE)
 	_chest(st, look, 1.64, 2.18, 0.02)
 	_cloak(st, look, 2.18, 1.42, 0.02)
-	Figures.swell = 1.24
-	Figures.swell_at = Vector3(0, 2.25, 0.02)
-	head(st, Vector3(0, 2.38, 0.02), look)
-	Figures.swell = 1.0
-	_arm(st, look, Vector3(-0.29, 2.13, 0.02), Vector3(-0.33, 1.9, 0.04), Vector3(-0.29, 1.78, -0.2))
-	_shield(st, look, Vector3(-0.4, 1.9, -0.08), 0.52, 0.4)
-	_arm(st, look, Vector3(0.29, 2.13, 0.02), Vector3(0.34, 1.9, 0.04), Vector3(0.33, 1.92, -0.22), ARM)
-	Figures.box(st, Vector3(0.33, 1.92, -0.3), Vector3(0.2, 0.035, 0.035), GOLD, ARM)
+	st.swell = 1.19
+	st.swell_at = Vector3(0, 2.25, 0.02)
+	head(st, Vector3(0, 2.39, 0.02), look)
+	st.swell = 1.0
+	_arm(st, look, Vector3(-0.262, 2.13, 0.02), Vector3(-0.33, 1.9, 0.04), Vector3(-0.2, 1.8, -0.22))
+	_shield(st, look, Vector3(-0.42, 1.9, -0.08), 0.52, 0.4)
+	_arm(st, look, Vector3(0.262, 2.13, 0.02), Vector3(0.34, 1.9, 0.04), Vector3(0.33, 1.92, -0.22), ARM)
 	var tip := Vector3(0.4, 2.85, -0.5) if pose else Vector3(0.33, 1.96, -1.2)
-	Figures.prism(st, Vector3(0.33, 1.93, -0.3), tip, Vector2(0.032, 0.008), Vector2(0.008, 0.004), 4, STEEL.lightened(0.18), ARM)
+	Figures.blade(st, pose, (tip - Vector3(0.33, 1.93, -0.36)).length(), 0.032, Vector3(0.33, 1.9, -0.22), GOLD)
 	return _finish(st.commit(), look)
 
 ## the company's banner: its colour, its arms on both faces
