@@ -1705,4 +1705,8 @@ const T := {
 	"Passo d'uomo": "Walking pace",
 	"Il tempo rallenta": "Time slows down",
 	"Guarda da vicino": "Look up close",
+	"Si spiegano le mappe…": "Unrolling the maps…",
+	"Si schierano le compagnie…": "Drawing up the companies…",
+	"Si affilano le lame…": "Whetting the blades…",
+	"Si torna al crocevia…": "Back to the crossroads…",
 }

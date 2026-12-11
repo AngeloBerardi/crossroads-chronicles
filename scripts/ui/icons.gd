@@ -24,8 +24,32 @@ static func _defs(col: Color) -> String:
 		+ g.call("y", "#fff7c8", "#f0b43a") + g.call("v", "#b48ad8", "#4e2a78") \
 		+ g.call("f", "#f6d2ac", "#c48a60") + g.call("h", "#7a5232", "#3a2414") + "</defs>"
 
+const PAINTED := "res://assets/icons/%s.png"
+static var _art := {}
+
+## the painted picture of an icon (assets/icons), or null where there is only the drawing below
+static func art(kind: String) -> Image:
+	if not _art.has(kind):
+		var path := PAINTED % kind
+		_art[kind] = (load(path) as Texture2D).get_image() if ResourceLoader.exists(path) else null
+	return _art[kind]
+
+static func _painted(kind: String, px: float) -> Texture2D:
+	var n := clampi(int(ceil(px * 2.0 / 16.0)) * 16, 32, 128)
+	var key := "art|%s|%d" % [kind, n]
+	if not _cache.has(key):
+		var img: Image = art(kind).duplicate()
+		if img.is_compressed():
+			img.decompress()
+		img.resize(n, n, Image.INTERPOLATE_LANCZOS)
+		img.generate_mipmaps()
+		_cache[key] = ImageTexture.create_from_image(img)
+	return _cache[key]
+
 ## a texture of the icon, about `px` pixels wide (rendered at twice the size for sharp edges)
 static func tex(kind: String, px: float, col: Color) -> Texture2D:
+	if art(kind):
+		return _painted(kind, px)
 	if not ICONS.has(kind) and not DOTS.has(kind):
 		return null
 	var n := clampi(int(ceil(px * 2.0 / 16.0)) * 16, 32, 256)
@@ -43,6 +67,9 @@ static func tex(kind: String, px: float, col: Color) -> Texture2D:
 
 ## the same drawing engraved in one metal: every colour becomes a shade of `col`, the ink stays dark
 static func mono(kind: String, px: float, col: Color) -> Texture2D:
+	# painted pictures keep their colours; only a white emblem is still cut from the drawing
+	if art(kind) and col != Color(1, 1, 1):
+		return _painted(kind, px)
 	if not ICONS.has(kind) and not DOTS.has(kind):
 		return null
 	var n := clampi(int(ceil(px * 2.0 / 16.0)) * 16, 32, 192)

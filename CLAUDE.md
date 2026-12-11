@@ -57,7 +57,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Pagine del libro: albero delle truppe, talenti a costellazione, clan | `scripts/world/troop_tree.gd` (`TroopTree`), `talent_sky.gd` (`TalentSky`), `clan_page.gd` (`ClanPage`); barra in alto `scripts/ui/top_bar.gd` |
 | Vista 3D di un luogo dietro i menu (città, rocca, villaggio, abbazia, locanda, rovine, covo, miniera; menu principale e preparativi) | `scripts/world/vista.gd` (`Vista`; mentre è aperta la mappa non tocca la luce, `Vista.holding`) |
 | Ritratti 3D dei nostri modelli (soldati, busti di capitano, compagni e signori; tondi con `Portraits.round_of`) | `scripts/ui/portraits.gd` (`Portraits`), `shaders/portrait.gdshader`, colori degli uomini in comune `shaders/soldier_colors.gdshaderinc` |
-| Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` icone vettoriali SVG scritte nel codice, `Glyph` le disegna; `Medal` medaglione; `Ornate` cornici in ottone, pergamene, barre; `Pager` pagine al posto dello scorrimento: nei menu non si usa `ScrollContainer`), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
+| Schermate e stile | `scripts/ui/` (`UI` legno e ottone, animazioni `juice`/`pop_in`/`slide_in`/`pulse`; `Icons` le icone dipinte di `assets/icons/` (128 px, ritagliate da un foglio con `tools/slice_icons.py`, nomi in `tools/icon_names.txt`), con il disegno SVG scritto nel codice dove manca il file, `Glyph` le disegna; `Medal` medaglione; `Ornate` cornici in ottone, pergamene, barre; `Pager` pagine al posto dello scorrimento: nei menu non si usa `ScrollContainer`), font in `assets/fonts/` (OFL), flusso in `scripts/core/game.gd` |
 | HUD della mappa | `scripts/world/hud.gd` (`Hud`: stemma e risorse, tempo, minimappa, barra, avvisi, destinazione), `day_dial.gd`, `minimap.gd`, `world_life.gd` (uccelli, fumo, marcia, nuvole); targhe dei nomi in `world_screen.gd` (`_plate`) |
 | **Grafica del gioco: mondo dipinto all'aria aperta.** Una sola luce per tutto il 3D (due toni morbidi, sole caldo e ombra celeste, bordo acceso in controluce, ombre delle nuvole, foschia di distanza scritta in `FOG`) | `shaders/air.gdshaderinc` (macro `AIR_VERTEX`/`AIR_FRAGMENT`; chi la include usa `ambient_light_disabled` e non capovolge le normali dei retro) |
 | Ora del giorno e meteo (sole, ombra, cielo, nuvole, foschia, vento): tutto passa dai parametri globali dello shader | `scripts/battle/look.gd` (`Look.apply/environment/sun/finish`), `shaders/sky.gdshader` (nuvole, tre catene di monti, stelle), `[shader_globals]` in `project.godot`, ritocco finale `shaders/grade.gdshader` |
@@ -68,6 +68,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Alberi che non si compenetrano; segnaposto d'ottone sulla compagnia in mappa | `Flora.space_out` (battaglia e `world_tiles.gd`); `world_screen.gd` |
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano; le altre lingue in `scripts/i18n/{en,es,fr,de,pt}.gd` (qualche voce inglese è ancora in `EN`). Ogni testo visibile passa da `L.t()`, che riconosce anche le frasi già composte dai motori (schema con `%s`/`%d`, pezzi uniti da `  ·  ` o virgole). **Un testo nuovo va aggiunto a tutte le tabelle**: il test `_tongues` lo pretende; stessi segnaposto, nello stesso ordine |
 | Guida in gioco: lezioni di battaglia e di duello, giro della mappa | `scripts/ui/guide.gd` (`Guide`), `scripts/battle/lessons.gd` (`Lessons`) |
+| Schermata di attesa (bussola e tappe) e immagine d'avvio; il passaggio di schermata la mostra da sé (`Game.goto`), non negli strumenti | `scripts/ui/loading.gd` (`Loading`), `tools/make_boot.gd` → `assets/art/boot.png` |
 | Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
 
 ## Regole (vincolanti)
@@ -76,7 +77,7 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 - Niente emoji: le icone sono `Glyph`. Un solo bottone d'ottone (`UI.primary`) per schermata. Bersagli di almeno 44 px.
 - Costo zero: nessun servizio a pagamento.
 - `Settings.max_per_side` decide quante figure per lato: oltre, ogni figura vale più uomini (`Regiment.ratio`). Mai un tetto fisso nel codice.
-- Il piano a fasi è in `docs/PIANO.md`; il perché delle scelte in `docs/DESIGN.md`; le funzioni prese a modello e il loro stato in `docs/FUNZIONI.md`.
+- Il piano a fasi è in `docs/PIANO.md` (la 0.5 in `docs/PIANO_0.5.md`); il perché delle scelte in `docs/DESIGN.md`; le funzioni prese a modello e il loro stato in `docs/FUNZIONI.md`.
 
 ## Git
 Rami `feat/…`, `fix/…`, `art/…`; commit brevi in italiano all'imperativo; PR verso `main` (l'unione la fa l'utente). Un push alla volta.

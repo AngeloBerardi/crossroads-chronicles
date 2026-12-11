@@ -10,6 +10,9 @@ var pivot := Vector3.ZERO
 var dist := 82.0
 var sun: DirectionalLight3D
 var pitch := 0.0
+var _rest := NAN               # the height of the land under the eye, eased
+var _climb := 0.0              # how much steeper it looks to see over a mountain
+var _lift := 0.0               # how much higher it flies to stay out of the ground
 var yaw := 0.0
 var follow := true
 var running := false
@@ -543,7 +546,7 @@ func _site_meshes(n: Node3D, st: Dictionary) -> void:
 			build = func(): return [Places.ruin(seed, g, lair, 0), Places.ruin(seed, g, lair, 1)]
 		_:
 			build = func(): return [Places.work(kind, seed, g, 0), Places.work(kind, seed, g, 1)]
-	tiles.add_place(n, build)
+	tiles.add_place(n, build)["small"] = true
 
 ## a ship at the pier of every port, on the side where the sea is
 func _ports() -> void:
@@ -660,7 +663,8 @@ func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 ## the clock runs in small even steps, however fast or slow it is seen to run
 func _simulate(delta: float) -> void:
 	var rate := pace()
-	var step := clampf(rate / 40.0, 0.016, 0.1)
+	# a step costs the same however long: at full speed, fewer and longer ones
+	var step := clampf(rate / 18.0, 0.016, 0.125)
 	_acc = minf(_acc + delta * rate, step * 6.0)
 	while _acc >= step:
 		_acc -= step
@@ -734,7 +738,8 @@ func _process(delta: float) -> void:
 		n.position = n.position.lerp(target, 0.3) if n.position != Vector3.ZERO else target
 		var real: bool = columns.shown.has(int(p["id"]))
 		# from close by, a figurine on the horizon is a speck that costs as much as one next door
-		var out_of_sight: bool = p["kind"] != "player" and dist < 160.0 and at.distance_to(Vector2(pivot.x, pivot.z)) > maxf(150.0, dist * 5.0)
+		var out_of_sight: bool = p["kind"] != "player" and ((dist < 160.0 and at.distance_to(Vector2(pivot.x, pivot.z)) > maxf(150.0, dist * 5.0))
+			or (dist > 260.0 and p["kind"] != "lord"))
 		n.visible = not real and not out_of_sight
 		var fig := n.get_child(0) as Node3D
 		fig.scale = Vector3.ONE * (3.0 if p["kind"] == "player" else 2.3) * token
@@ -791,7 +796,12 @@ func _process(delta: float) -> void:
 			me += columns.cols[int(m["id"])]["off"] as Vector2
 		var goal := Vector3(me.x, 0, me.y)
 		pivot = pivot.lerp(goal, 1.0 - exp(-(5.0 if dist < 30.0 else 4.0) * delta))
-	pivot.y = tiles.walk_y(pivot.x, pivot.z) if dist < 60.0 else _h(pivot.x, pivot.z)
+	# the eye rides the land softly: over crags and crests it glides, it never jumps
+	var under: float = tiles.walk_y(pivot.x, pivot.z) if dist < 60.0 else _h(pivot.x, pivot.z)
+	if is_nan(_rest) or absf(under - _rest) > 40.0:
+		_rest = under
+	_rest = lerpf(_rest, under, 1.0 - exp(-(7.0 if dist < 20.0 else 3.0) * delta))
+	pivot.y = _rest
 	# the light of the hour and the weather of the day (unless a place's view has the stage)
 	var free := Vista.holding == 0
 	svc.visible = free
@@ -802,7 +812,9 @@ func _process(delta: float) -> void:
 		RenderingServer.global_shader_parameter_set("fog_par", Vector4(maxf(150.0, dist * 1.25), 0.0011 * clampf(180.0 / dist, 0.2, 1.0), 0.8, 0.004))
 	if sun:
 		# close in the shadows are drawn sharp, far out they reach across the valleys
-		sun.directional_shadow_max_distance = clampf(dist * 2.6 + 12.0, 28.0, 520.0)
+		sun.directional_shadow_max_distance = clampf(dist * 2.6 + 12.0, 28.0, 420.0)
+		# from high up the shadows cannot be told apart, and they draw everything twice
+		sun.shadow_enabled = Settings.shadows and dist < 170.0
 	# close in the eye comes down and the horizon opens; far out it looks down on the realm
 	var want := deg_to_rad(lerpf(19.0, 60.0, pow(clampf((dist - 34.0) / 280.0, 0, 1), 0.6)))
 	if dist < 34.0:
@@ -813,15 +825,25 @@ func _process(delta: float) -> void:
 	cam.near = clampf(dist * 0.03, 0.16, 4.0)
 	cam.far = clampf(dist * 45.0, 900.0, 5000.0)
 	# a mountain in the way: climb until the company is in sight again
-	while want < deg_to_rad(66.0) and _hidden(want):
-		want += deg_to_rad(3.0)
+	var clear := want
+	while clear < deg_to_rad(66.0) and _hidden(clear):
+		clear += deg_to_rad(3.0)
+	# quick to rise, slow to come down: crest after crest does not make it bob
+	_climb = lerpf(_climb, clear - want, 1.0 - exp(-(2.2 if clear - want > _climb else 0.6) * delta))
+	want += _climb
 	pitch = want if pitch <= 0.0 else lerpf(pitch, want, 1.0 - exp(-5.0 * delta))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
-	var lift := minf(7.0, 0.25 + dist * 0.09) if dist < 70.0 else 7.0 * (1.0 - clampf((dist - 34.0) / 80.0, 0.0, 1.0))
+	var lift := minf(7.0, 0.25 + dist * 0.09) * (1.0 - smoothstep(45.0, 115.0, dist))
 	var aim := pivot + Vector3(0, lift, 0)
 	# never under the ground
-	var floor_y := tiles.ground_y(cam.position.x, cam.position.z) + 0.5 if dist < 120.0 else -1e9
-	cam.position.y = maxf(cam.position.y, floor_y)
+	var short_by := 0.0
+	var ground := -1e9
+	if dist < 120.0:
+		ground = tiles.ground_y(cam.position.x, cam.position.z)
+		var ahead := cam.position.lerp(pivot, 0.18)
+		short_by = maxf(0.0, maxf(ground + 0.5 - cam.position.y, tiles.ground_y(ahead.x, ahead.z) + 0.4 - ahead.y))
+	_lift = lerpf(_lift, short_by, 1.0 - exp(-(6.0 if short_by > _lift else 1.2) * delta))
+	cam.position.y = maxf(cam.position.y + _lift, ground + 0.15)
 	cam.look_at(aim, Vector3.UP)
 	grass.follow(pivot, dist, yaw)
 	PixelArt.snap(cam, svc, dist)

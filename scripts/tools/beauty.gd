@@ -271,6 +271,21 @@ func _prims() -> int:
 	RenderingServer.force_draw()
 	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 
+## the map from higher and higher up: what each height costs
+func _far() -> void:
+	seed(5)
+	Game.new_campaign()
+	lazy = true
+	RenderingServer.render_loop_enabled = false
+	await _wait(0.5)
+	var ws: Control = Game.screen
+	ws.paused = true
+	await _warm(ws)
+	for d in [40.0, 160.0, 300.0, 600.0, 1300.0]:
+		ws.dist = d
+		await _wait(2.5)
+		await _snap("far_%04d" % int(d))
+
 ## the campaign map from the men's height to the realm: marching, camping, a town and a village
 func _zoom() -> void:
 	seed(5)
@@ -477,6 +492,8 @@ func _run() -> void:
 		await _snap("battle_autumn")
 	if "pace" in only:
 		await _pace()
+	if "far" in only:
+		await _far()
 	if "costs" in only:
 		await _map_cost()
 	if "zoom" in only:

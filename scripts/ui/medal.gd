@@ -62,7 +62,7 @@ func _draw() -> void:
 		if not tex.changed.is_connected(queue_redraw):
 			tex.changed.connect(queue_redraw)
 	else:
-		var isz := s * icon_scale
+		var isz := (s * icon_scale) * (1.22 if Icons.art(kind) else 1.0)
 		Glyph.paint(self, kind, c - Vector2(isz, isz) * 0.5, isz, UI.BRASS if mono else icon_col, mono)
 	if badge != "":
 		var f := UI.BOLD if UI.BOLD else get_theme_default_font()
