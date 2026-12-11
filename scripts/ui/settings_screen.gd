@@ -59,21 +59,22 @@ func _ready() -> void:
 	_toggle(L.t("Contatore dei fotogrammi"), Settings.show_fps, func(x):
 		Settings.show_fps = x
 		Settings.apply_frame())
-	var rh := UI.hbox(8)
-	rh.add_child(UI.label(L.t("Motore grafico"), 22))
-	var rs := Control.new()
-	rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rh.add_child(rs)
-	for r in [["opengl", "OpenGL"], ["vulkan", "Vulkan"]]:
-		var rk: String = r[0]
-		rh.add_child(UI.pill(r[1], func():
-			Settings.set_renderer(rk)
-			Game.goto("settings"), Settings.renderer_wanted() == rk, 130, 48))
-	v.add_child(rh)
-	var note := L.t("In uso: %s.") % ("Vulkan" if Settings.renderer_now() == "vulkan" else "OpenGL")
-	if Settings.renderer_wanted() != Settings.renderer_now():
-		note += "  " + L.t("Chiudi del tutto l'app e riaprila per cambiare. Se con Vulkan non si avvia, dopo due tentativi torna da sola a OpenGL.")
-	v.add_child(UI.wrap(note, 16, UI.BRASS if Settings.renderer_wanted() != Settings.renderer_now() else UI.MUTED))
+	if not OS.has_feature("web"):   # a browser has one renderer only
+		var rh := UI.hbox(8)
+		rh.add_child(UI.label(L.t("Motore grafico"), 22))
+		var rs := Control.new()
+		rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(rs)
+		for r in [["opengl", "OpenGL"], ["vulkan", "Vulkan"]]:
+			var rk: String = r[0]
+			rh.add_child(UI.pill(r[1], func():
+				Settings.set_renderer(rk)
+				Game.goto("settings"), Settings.renderer_wanted() == rk, 130, 48))
+		v.add_child(rh)
+		var note := L.t("In uso: %s.") % ("Vulkan" if Settings.renderer_now() == "vulkan" else "OpenGL")
+		if Settings.renderer_wanted() != Settings.renderer_now():
+			note += "  " + L.t("Chiudi del tutto l'app e riaprila per cambiare. Se con Vulkan non si avvia, dopo due tentativi torna da sola a OpenGL.")
+		v.add_child(UI.wrap(note, 16, UI.BRASS if Settings.renderer_wanted() != Settings.renderer_now() else UI.MUTED))
 	_slider(L.t("Soldati per schieramento"), 100, 1500, 50, Settings.max_per_side, func(x): Settings.max_per_side = int(x), L.t("Oltre questo numero ogni figura vale più uomini. Più basso = più fluido."))
 	_slider(L.t("Dimensione dei pixel"), 1, 5, 1, Settings.pixel_scale, func(x): Settings.pixel_scale = int(x), L.t("Solo con lo stile pixel art. 1 = fini, 5 = grandi."))
 	_toggle(L.t("Contorni"), Settings.outline, func(x): Settings.outline = x)

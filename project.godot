@@ -1,13 +1,13 @@
-; Crossroads Chronicles — Godot 4.5
+; Pikes & Banners — Godot 4.5
 config_version=5
 
 [application]
 
-config/name="Crossroads Chronicles"
-config/description="Mercenary companies, platoon battles, a living crossroads of kingdoms."
+config/name="Pikes & Banners"
+config/description="Mercenary companies and platoon battles in a living world of kingdoms."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://assets/art/brand/icon.png"
 boot_splash/bg_color=Color(0.11, 0.08, 0.06, 1)
 boot_splash/image="res://assets/art/boot.png"
 config/quit_on_go_back=false

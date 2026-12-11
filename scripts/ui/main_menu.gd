@@ -15,20 +15,15 @@ func _ready() -> void:
 	var col := UI.vbox(8)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	side.add_child(col)
-	for word in ["CROSSROADS", "CHRONICLES"]:
-		var tl := UI.title(word, 40, UI.PARCH)
-		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(tl)
-	var st := UI.title(L.t("Compagnia di ventura").to_upper(), 16, UI.BRASS)
+	var tight := get_viewport_rect().size.y < 760.0
+	var can_quit := not OS.has_feature("mobile") and not OS.has_feature("web")
+	col.add_child(Brand.pic(Brand.title_tex(), 142.0 if tight else 170.0))
+	var st := UI.title(Brand.subtitle(), 11, UI.BRASS)
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(st)
-	var banner := TextureRect.new()
-	banner.texture = Ornate.banner_tex(180.0)
-	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	banner.custom_minimum_size = Vector2(0, 104 if OS.has_feature("mobile") else 70)
-	col.add_child(banner)
-	col.add_child(UI.label(L.t("Strategia e battaglie a plotoni"), 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(Brand.pic(Brand.emblem_tex(), (118.0 if can_quit else 158.0) if tight else 150.0))
+	col.add_child(UI.label(Brand.tagline(), 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	col.add_child(gap)
@@ -44,11 +39,11 @@ func _ready() -> void:
 	col.add_child(_big(UI.button(L.t("Battaglia rapida"), func(): Game.goto("quick"), 0, 52), "swords"))
 	col.add_child(_big(UI.button(L.t("Addestramento"), _lessons, 0, 52), "book"))
 	col.add_child(_big(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 0, 52), "gear"))
-	if not OS.has_feature("mobile"):
+	if can_quit:
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
 	if Game.old_save:
 		col.add_child(UI.wrap(L.t("Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
-	col.add_child(UI.label("v0.4  ·  Godot 4", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(UI.label(Brand.version_line(), 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# --- the small things, top right
 	var top := UI.hbox(8)
 	add_child(top)
@@ -171,6 +166,7 @@ func _credits() -> void:
 	var p := UI.panel(Vector2(640, 0))
 	var v := UI.vbox(12)
 	p.add_child(v)
+	v.add_child(Brand.pic(Brand.wide_tex(), 150.0))
 	v.add_child(UI.title(L.t("Crediti"), 28, UI.BRASS))
 	for line in ["Motore di gioco: Godot Engine (licenza MIT).", "Caratteri: Cinzel e Alegreya Sans (licenza OFL).", "Modelli, paesaggi, icone, suoni e musica sono generati dal codice del gioco."]:
 		v.add_child(UI.wrap(L.t(line), 18, UI.PARCH))
