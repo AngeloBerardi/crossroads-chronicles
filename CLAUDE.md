@@ -43,8 +43,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Cronache (tutto il resto del mondo) | `scripts/sim/cronache.gd` (`Cronache`, statico: stagioni e meteo, viveri, merci, bottega del capitano, compagni, villaggi/monasteri/locande/rovine, tornei, feudi, diplomazia, eventi di strada) |
 | Mondo vivo | `scripts/sim/mondo.gd` (`Mondo`, statico: signori con carattere e dialoghi, carovane e contadini, prigionieri, promozioni, incarichi, botteghe, marescialli, regni che cadono) |
 | Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
-| Eroe (attributi, abilità, tratti, ruoli) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
-| Talenti del capitano (quattro rami, un punto a livello; `Eroe.fx` li somma) | `scripts/sim/capitano.gd` (`Capitano`, statico) |
+| Eroe (mestieri derivati, tratti, ruoli; `practice` dà esperienza; `Eroe.fx` e `Eroe.sk` sono l'unico punto da cui le regole leggono il capitano) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
+| Albero unico dei talenti (sei rami, sei righe, bivi che si escludono; ogni effetto ha la sua frase in `FX_TEXT`) | `scripts/sim/capitano.gd` (`Capitano`, statico) |
 | Uomini della compagnia: pile per tipo, tetto di uomini, albero a cinque gradi, promozioni | `scripts/sim/truppe.gd` (`Truppe`, statico); in battaglia i blocchi per tipo li fa `BattleSim.setup` |
 | Armi, armature, cavalli, armaiolo, bottino, fucina | `scripts/sim/armeria.gd` (`Armeria`, statico) |
 | Influenza, leggi, decisioni del consiglio, eserciti, rango del clan, conti | `scripts/sim/politica.gd` (`Politica`, statico) |

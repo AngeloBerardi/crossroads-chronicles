@@ -60,8 +60,7 @@ var sites: Array = []
 var event := -1               # road encounter waiting for a choice
 signal road_event(ev: int)
 # the condottiero
-var hero := {"name": "Il Capitano", "lvl": 1, "xp": 0, "pts": 0, "origin": "mercenario",
-	"sk": {"comando": 0, "tattica": 0, "commercio": 0, "carisma": 0, "forza": 0, "cavalcare": 0}}
+var hero := {"name": "Il Capitano", "lvl": 1, "xp": 0, "origin": "mercenario", "sk": {}}
 # the living world (Mondo)
 var lords := {}               # "name|realm" -> {trait, rel, met}
 var prisoners := {}           # unit type -> men
@@ -1023,7 +1022,9 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	# the captain grows with his level: a small company feels it
 	cap["hp"] = float(cap["hp"]) + 4.0 * int(hero.get("lvl", 1))
 	cap["atk"] = float(cap.get("atk", 0.0)) + 0.15 * int(hero.get("lvl", 1))
-	cap["hp"] = float(cap["hp"]) + Eroe.sk(self, "atletica") / 5.0
+	cap["hp"] = float(cap["hp"]) + Eroe.sk(self, "atletica") / 5.0 + Eroe.fx(self, "cap_hp")
+	cap["dmg"] = float(cap["dmg"]) + Eroe.fx(self, "cap_dmg")
+	cap["spd"] = float(cap["spd"]) + Eroe.fx(self, "cap_spd")
 	if wound > 0:
 		mods["cap_hurt"] = Sorte.HURT_HP
 	# lords close by join in: friends at your side, the enemy's friends at his
@@ -1140,15 +1141,6 @@ func gain_xp(n: int) -> bool:
 
 func xp_next() -> int:
 	return 80 + 60 * int(hero["lvl"])
-
-func raise_skill(k: String) -> bool:
-	if hero.has("attr"):
-		return Eroe.add_focus(self, Eroe.OLD.get(k, k))
-	if int(hero["pts"]) <= 0 or int(hero["sk"][k]) >= 6:
-		return false
-	hero["pts"] = int(hero["pts"]) - 1
-	hero["sk"][k] = int(hero["sk"][k]) + 1
-	return true
 
 func party_by_id(pid: int) -> Dictionary:
 	for p in parties:
@@ -1406,12 +1398,12 @@ func from_dict(d: Dictionary) -> void:
 	if d.has("hero"):
 		hero = d["hero"]
 		hero["look"] = Aspetto.fix(hero.get("look", {}))
-		for k in ["lvl", "xp", "pts", "fp", "ap"]:
+		for k in ["lvl", "xp", "bonus"]:
 			if hero.has(k):
 				hero[k] = int(hero[k])
-		for k in hero["sk"]:
+		for k in hero.get("sk", {}):
 			hero["sk"][k] = int(hero["sk"][k])
-		for k in ["attr", "focus", "traits"]:
+		for k in ["traits"]:
 			if hero.has(k):
 				for q in hero[k]:
 					hero[k][q] = int(hero[k][q])

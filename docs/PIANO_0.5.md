@@ -4,7 +4,7 @@ Richiesta dell'11 dicembre 2026. Questo file serve a ripartire senza rifare lo s
 
 ## Stato
 - [x] Caricamento (schermata iniziale e di passaggio): vedi `scripts/ui/loading.gd`
-- [ ] Albero unico dei talenti
+- [x] Albero unico dei talenti
 - [ ] Mondo grande: continenti, climi, mare
 - [ ] Flora e fauna per bioma
 - [ ] Truppe per cultura
