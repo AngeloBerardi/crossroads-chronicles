@@ -100,6 +100,13 @@ Pagamenti, server, servizi a pagamento, iOS.
 - Soldati più leggibili, stendardi che sventolano, mura di pietra calda, carrellata d'apertura.
 - Da provare sul telefono: fluidità con qualità Media e Alta.
 
+## Patch «Un mondo in scala» (v0.4)
+- Cavalli, soldati e capitano rifatti: forme morbide, passo, trotto e galoppo veri.
+- La mappa è in scala (un'unità circa tre metri): città grandi con porte sulle strade, ponti, campi, monti alti.
+- Zoom continuo dal regno agli uomini: da vicino compagnie in colonna con bandiere, carri e accampamenti; il tempo rallenta fino al passo d'uomo; erba, cespugli e sassi.
+- Più leggera sul telefono: tre livelli di dettaglio in battaglia, figurine lontane semplificate, tetto ai fotogrammi, risoluzione 3D ridotta a scelta, contatore.
+- Da provare sul telefono vero: fluidità da vicino nel bosco e durata della batteria.
+
 ## Patch «Legno e ottone» (menu e bottoni)
 - Cornici, bottoni, schede e icone incise ridisegnati; barra a capitoli in alto.
 - Dietro menu principale, città e luoghi c'è il posto vero in 3D (`Vista`).

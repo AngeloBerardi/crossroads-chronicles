@@ -172,6 +172,7 @@ static func sun(max_dist: float, weather := "Sereno", hour := 10.0, map := false
 static func finish(svc: SubViewportContainer, vp: SubViewport) -> void:
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if (Settings.quality > 0 and not Settings.pixel_art) else Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 1.0 if Settings.pixel_art else Settings.render_scale
 
 ## rain or snow falling around a point (battle and map). CPU particles: steadier on phones.
 static func precipitation(weather: String, extent: float) -> CPUParticles3D:

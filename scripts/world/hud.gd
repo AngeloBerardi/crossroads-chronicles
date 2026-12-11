@@ -20,6 +20,8 @@ var res := {}                 # key -> {"lbl": Label, "shown": float, "bar": Pro
 var dial: DayDial
 var time_btns: Array = []
 var camp_btn: Button
+var eye_btn: Button
+var pace_lbl: Label           # says when the clock runs slow because the eye is close
 var minimap: MiniMap
 var dock: HBoxContainer
 var dock_medals := {}
@@ -179,6 +181,11 @@ func _time() -> void:
 			ws.paused = false
 		marks(), 50, L.t("Aspetta qui"))
 	th.add_child(camp_btn)
+	pace_lbl = UI.label("", 15, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+	pace_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	pace_lbl.add_theme_constant_override("outline_size", 5)
+	pace_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(pace_lbl)
 	UI.slide_in(box, Vector2(0, -50), 0.1)
 	blockers.append(box)
 
@@ -209,6 +216,8 @@ func _map() -> void:
 		ws.follow = true
 		var m := c.me()
 		ws.pivot = Vector3(m["x"], 0, m["y"]), 52, L.t("Centra")))
+	eye_btn = UI.icon_button("eye", func(): ws.look_close(), 52, L.t("Guarda da vicino"))
+	col.add_child(eye_btn)
 	UI.slide_in(minimap, Vector2(60, 0), 0.12)
 	blockers.append(minimap)
 	blockers.append(col)
@@ -521,6 +530,11 @@ func refresh(delta: float, instant := false) -> void:
 		role_lbl.text = L.t("Compagnia libera")
 	else:
 		role_lbl.text = L.t("Condotta: %s, fino al giorno %d") % [L.faction_name(c.contract["f"]), int(c.contract["until"])]
+	var k: float = ws.pace_k()
+	var slow := "" if (k > 0.97 or ws.paused) else (L.t("Passo d'uomo") if k < 0.08 else L.t("Il tempo rallenta"))
+	if pace_lbl.text != slow:
+		pace_lbl.text = slow
+	eye_btn.modulate = Color(1.25, 1.1, 0.8) if ws.dist < 16.0 else Color(1, 1, 1, 1)
 	dial.queue_redraw()
 	minimap.queue_redraw()
 	_dest_update()

@@ -153,11 +153,11 @@ func _head() -> ArrayMesh:
 	var st := Figures._st()
 	var helm := str(spec.get("helm", "kettle"))
 	var female := bool(spec.get("female", false))
-	Figures.swell = 1.18
-	Figures.swell_at = Vector3(0, -0.02, 0)
+	st.swell = 1.18
+	st.swell_at = Vector3(0, -0.02, 0)
 	if spec.has("look"):
 		HeroFigure.head(st, Vector3(0, 0.1, 0), spec["look"])
-		Figures.swell = 1.0
+		st.swell = 1.0
 		return st.commit()
 	Figures.beardless = female
 	Figures.head(st, Vector3(0, 0.1, 0), helm == "")
@@ -169,7 +169,7 @@ func _head() -> ArrayMesh:
 		Figures.ellipsoid(st, top + Vector3(0, -0.1, 0.11), Vector3(0.13, 0.22, 0.08), Figures.HAIR)
 		Figures.ellipsoid(st, top + Vector3(0, 0.07, 0.01), Vector3(0.135, 0.085, 0.14), Figures.HAIR)
 	Figures.beardless = false
-	Figures.swell = 1.0
+	st.swell = 1.0
 	return st.commit()
 
 func _upper() -> ArrayMesh:

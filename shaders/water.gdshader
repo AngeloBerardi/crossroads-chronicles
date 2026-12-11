@@ -18,6 +18,12 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (river < 0.5) {
 		VERTEX.y += sin(wp.x * 0.15 + TIME * 0.8) * 0.08 + cos(wp.z * 0.12 + TIME * 0.6) * 0.08;
+	} else {
+		// the river lies on the ground: drawn a hair toward the eye so the banks do not cut through
+		vec3 to_eye = CAMERA_POSITION_WORLD - wp;
+		float far_off = length(to_eye);
+		wp += to_eye / max(far_off, 0.001) * clamp(0.06 + far_off * 0.002, 0.06, 0.9);
+		VERTEX = wp;
 	}
 	AIR_VERTEX(wp);
 }
@@ -49,6 +55,8 @@ void fragment() {
 		float ring = fract(off_shore * 34.0 - TIME * 0.22);
 		foam = max(foam, step(0.84, ring) * (1.0 - smoothstep(0.012, 0.055, off_shore)) * step(0.45, wob));
 		foam *= step(-0.06, h);
+		// flat ground that dips under the sea behind the coast line is clear shallows, not one sheet of foam
+		foam *= smoothstep(-0.016, -0.007, off_shore);
 	}
 	// wave crests drawn as short pale strokes
 	float w1 = texture(noise_tex, p * vec2(0.021, 0.055) + vec2(TIME * 0.011, TIME * 0.004)).g;

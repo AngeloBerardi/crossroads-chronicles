@@ -33,6 +33,32 @@ func _ready() -> void:
 			Game.goto("settings"), Settings.quality == k, 130, 48))
 	v.add_child(qh)
 	v.add_child(UI.label(L.t("Leggera: niente ombre, meno figure e alberi. Se il telefono si chiude in battaglia, la qualità scende da sola."), 16, UI.MUTED))
+	var fh := UI.hbox(8)
+	fh.add_child(UI.label(L.t("Fotogrammi al secondo"), 22))
+	var fs := Control.new()
+	fs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fh.add_child(fs)
+	for cap: int in Settings.FPS_CAPS:
+		var kc := cap
+		fh.add_child(UI.pill(str(cap) if cap > 0 else L.t("Senza limite"), func():
+			Settings.fps_cap = kc
+			_apply(), Settings.fps_cap == cap, 130, 48))
+	v.add_child(fh)
+	var sh := UI.hbox(8)
+	sh.add_child(UI.label(L.t("Risoluzione della scena 3D"), 22))
+	var ss := Control.new()
+	ss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh.add_child(ss)
+	for row in [[1.0, "Piena"], [0.75, "Ridotta"]]:
+		var k: float = row[0]
+		sh.add_child(UI.pill(L.t(row[1]), func():
+			Settings.render_scale = k
+			_apply(), is_equal_approx(Settings.render_scale, k), 130, 48))
+	v.add_child(sh)
+	v.add_child(UI.wrap(L.t("A 30 il telefono scalda e consuma molto meno. Con la risoluzione ridotta il mondo si disegna con meno punti: menu e scritte restano nitidi."), 16, UI.MUTED))
+	_toggle(L.t("Contatore dei fotogrammi"), Settings.show_fps, func(x):
+		Settings.show_fps = x
+		Settings.apply_frame())
 	var rh := UI.hbox(8)
 	rh.add_child(UI.label(L.t("Motore grafico"), 22))
 	var rs := Control.new()
@@ -108,6 +134,11 @@ func _toggle(name: String, val: bool, cb: Callable) -> void:
 	c.add_theme_font_size_override("font_size", 22)
 	c.toggled.connect(func(x): cb.call(x))
 	rows.add_child(c)
+
+func _apply() -> void:
+	Settings.apply_frame()
+	Settings.save_cfg()
+	Game.goto("settings")
 
 func _show_log() -> void:
 	UI.log_overlay(self)

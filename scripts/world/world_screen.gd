@@ -16,12 +16,17 @@ var running := false
 var camping := false
 var speed := 1.0
 var party_nodes := {}      # party id -> Node3D
+var _tokens := {}          # kind/faction -> figurine mesh
+var _into := {}            # place -> angles of its roads
+## how far the houses of each kind of place reach, in map units
+const SITE_RADIUS := {"villaggio": 6.8, "monastero": 6.0, "locanda": 5.0}
 var town_nodes := {}
 var dest: MeshInstance3D
 var touches := {}
 var drag_start := Vector2.ZERO
 var dragging := false
 var pinch0 := 0.0
+var twist0 := 0.0
 var goal_town := -1
 var modal: Control
 var view: Vista                 # the 3D view of the place you are visiting, under its menus
@@ -34,6 +39,91 @@ var goal_party := -1
 var site_nodes := {}
 var weather_fx: CPUParticles3D
 var weather_now := ""
+
+# ---- scale and time: the nearer the eye, the more true the world
+const ZOOM_MIN := 5.0
+const ZOOM_MAX := 1400.0
+const PACE_STD := 2.2          # game hours a second, seen from high up
+const PACE_NEAR := 9.0         # from this close the company walks like men do
+const PACE_FAR := 90.0         # from this far the clock runs at full speed
+const WALK := 0.47             # units a second: a man's pace, at about 3 metres a unit
+var columns: WorldColumns      # the companies seen from near
+var grass: WorldGrass          # grass, bushes and stones under a close eye
+var _acc := 0.0                # game hours not yet simulated
+var _alpha := 1.0              # how far between the last two steps of the simulation
+var _was := {}                 # party id -> where it stood before the last step
+var zoom_back := 90.0          # where the eye returns after a close look
+
+## how close the clock is to full speed: 0 a man's pace, 1 the usual speed of the map
+func pace_k() -> float:
+	return clampf(log(maxf(dist, 0.1) / PACE_NEAR) / log(PACE_FAR / PACE_NEAR), 0.0, 1.0)
+
+## game hours that pass in a real second
+func pace() -> float:
+	var real := WALK / maxf(1.0, c.speed(c.me()))
+	var k := pace_k()
+	if camping:
+		k = maxf(k, 0.7)     # waiting is meant to pass the time
+	return exp(lerpf(log(real), log(PACE_STD), k)) * speed
+
+## a company as drawn: between the last two steps of the simulation
+func where(p: Dictionary) -> Vector2:
+	var now := Vector2(p["x"], p["y"])
+	var was: Vector2 = _was.get(int(p["id"]), now)
+	if was.distance_squared_to(now) > 6.0:
+		return now      # moved by other means than walking (a battle lost, a ship, a prison)
+	return was.lerp(now, _alpha)
+
+## the walls of a town on the map, in map units
+func town_radius(t: Dictionary) -> float:
+	if t.get("kind", "town") == "castle":
+		return 7.2 * 0.8
+	return 12.5 * _town_size(t) * 0.75
+
+func _town_size(t: Dictionary) -> float:
+	return 1.15 if t.has("capital") else clampf(0.85 + 0.15 * float(t.get("prosper", 1.0)), 0.9, 1.08)
+
+## the walled or built-up place a point stands in: [centre, radius], or [] out in the open
+func place_at(p: Vector2) -> Array:
+	for t in c.towns:
+		if absf(p.x - t["x"]) < 14.0 and absf(p.y - t["y"]) < 14.0:
+			var o := Vector2(t["x"], t["y"])
+			if p.distance_to(o) < town_radius(t) + 0.5:
+				return [o, town_radius(t)]
+	for s in c.sites:
+		if s["kind"] in SITE_RADIUS and absf(p.x - s["x"]) < 10.0 and absf(p.y - s["y"]) < 10.0:
+			var o := Vector2(s["x"], s["y"])
+			if p.distance_to(o) < float(SITE_RADIUS[s["kind"]]) + 0.5:
+				return [o, float(SITE_RADIUS[s["kind"]])]
+	return []
+
+## the angles the roads come in from, on a circle of this radius (ends there or passes through)
+func roads_into(at: Vector2, reach: float) -> Array:
+	var key := "%d/%d/%d" % [int(at.x), int(at.y), int(reach * 10.0)]
+	if _into.has(key):
+		return _into[key]
+	var out: Array = []
+	for rd in c.roads:
+		var pts: PackedVector2Array = rd["pts"]
+		var was := false
+		for k in pts.size():
+			var inside := absf(pts[k].x - at.x) < reach and absf(pts[k].y - at.y) < reach and pts[k].distance_to(at) < reach
+			if k > 0 and inside != was:
+				var a := ((pts[k - 1] if inside else pts[k]) - at).angle()
+				if out.all(func(b: float): return absf(angle_difference(a, b)) > 0.3):
+					out.append(a)
+			was = inside
+	_into[key] = out
+	return out
+
+## a close look at the company, or back to where you were
+func look_close() -> void:
+	if dist > 16.0:
+		zoom_back = dist
+		dist_goal = 9.0
+		follow = true
+	else:
+		dist_goal = maxf(60.0, zoom_back)
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -97,25 +187,33 @@ func _build_world() -> void:
 	cam.far = 5000
 	vp.add_child(cam)
 	cam.current = true
+	# no soldiers of the last battle pressing the grass or thinning the woods
+	RenderingServer.global_shader_parameter_set("presence_rect", Vector4.ZERO)
 	_terrain()
 	# towns
 	for t in c.towns:
 		var n := Node3D.new()
 		n.position = Vector3(t["x"], _h(t["x"], t["y"]), t["y"])
-		n.scale = Vector3.ONE * 1.25
+		n.scale = Vector3.ONE * (0.8 if t.get("kind", "town") == "castle" else 0.75)
 		world3d.add_child(n)
 		town_nodes[int(t["id"])] = n
 		_town_meshes(n, t)
 	for st in c.sites:
 		var n := Node3D.new()
 		n.position = Vector3(st["x"], _h(st["x"], st["y"]), st["y"])
-		n.scale = Vector3.ONE * 0.7
+		n.scale = Vector3.ONE * 0.75
 		world3d.add_child(n)
 		site_nodes[int(st["id"])] = n
 		_site_meshes(n, st)
 	_ports()
 	var m0 := c.me()
 	tiles.warm(Vector2(m0["x"], m0["y"]))
+	columns = WorldColumns.new()
+	world3d.add_child(columns)
+	columns.setup(self)
+	grass = WorldGrass.new()
+	world3d.add_child(grass)
+	grass.setup(self)
 	_weather_particles()
 	dest = MeshInstance3D.new()
 	var dm := CylinderMesh.new()
@@ -177,8 +275,10 @@ func _terrain() -> void:
 	# rivers, roads and bridges are long to work out on a large map: a worker does it
 	var rel := relief
 	var cc := c
-	tiles.add_job(func(): return _river_arrays(cc, rel), func(arr): _add_mesh(arr, _river_mat(), false))
-	tiles.add_job(func(): return _road_arrays(cc, rel), func(arr): _add_mesh(arr, _road_mat(), false))
+	var water := _river_mat()
+	var earth := _road_mat()
+	tiles.add_job(func(): return _river_arrays(cc, rel), func(lots): _add_lots(lots, water))
+	tiles.add_job(func(): return _road_arrays(cc, rel), func(lots): _add_lots(lots, earth))
 	tiles.add_job(func(): return Places.bridges(cc.bridges, func(x, z): return rel.h(x, z)), func(arr): _add_mesh(arr, tiles.arch_mat, true))
 	tiles.add_job(_owner_job.bind(rel), _owner_done)
 	print("mappa: terreno avviato in %d ms" % (Time.get_ticks_msec() - t0))
@@ -191,6 +291,10 @@ func _owner_done(_r) -> void:
 	owner_ready = true
 	overlay_sig = ""
 	_realm_overlay()
+
+func _add_lots(lots, mat: Material) -> void:
+	for key in (lots as Dictionary):
+		_add_mesh(lots[key], mat, false)
 
 func _add_mesh(arr, mat: Material, arch: bool) -> void:
 	if arr == null or (arr as Array).is_empty() or (arr as Array)[Mesh.ARRAY_VERTEX] == null:
@@ -215,7 +319,9 @@ func _season_look() -> void:
 	land_mat.set_shader_parameter("season_dry", 0.8 if se == "Autunno" else (0.5 if se == "Estate" else 0.0))
 
 func _road_mat() -> ShaderMaterial:
-	return MeshKit.material(false, 0.0, 0.0, true)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/road.gdshader")
+	return m
 
 func _river_mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -223,79 +329,98 @@ func _river_mat() -> ShaderMaterial:
 	m.set_shader_parameter("river", 1.0)
 	return m
 
-## the roads as ribbons of packed earth with grassy verges (lanes are narrower) — worker thread
-static func _road_arrays(cc: Campaign, rel: Relief) -> Array:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+## the roads as ribbons of beaten earth with grassy verges (lanes are narrower), laid on the ground
+## as it is drawn and cut in squares so only what is in sight is drawn — worker thread
+static func _road_arrays(cc: Campaign, rel: Relief) -> Dictionary:
+	var lots := {}
+	var heights := {}
 	var dirt := Color(0.6, 0.5, 0.36)
 	var verge := Color(0.42, 0.42, 0.26)
 	for rd in cc.roads:
-		var pts: PackedVector2Array = Relief.chaikin(rd["pts"], 1)
+		var pts := _resample(Relief.chaikin(rd["pts"], 1), 1.25)
 		var lane: bool = rd["kind"] != "strada"
-		var ws := PackedFloat32Array([-1.25, -0.7, 0.7, 1.25]) if not lane else PackedFloat32Array([-0.8, -0.4, 0.4, 0.8])
+		var ws := PackedFloat32Array([-0.62, -0.38, 0.38, 0.62]) if lane else PackedFloat32Array([-1.0, -0.66, 0.66, 1.0])
 		var cs := [verge, dirt, dirt, verge]
-		var ys := PackedFloat32Array()
-		ys.resize(pts.size() * 4)
+		var row := []
+		var along := 0.0
 		for k in pts.size():
 			var a := pts[k]
-			var b := pts[mini(k + 1, pts.size() - 1)] if k < pts.size() - 1 else pts[k] + (pts[k] - pts[k - 1])
-			var na := (b - a).normalized().orthogonal()
-			var top := -INF
+			var back := pts[maxi(k - 1, 0)]
+			var next := pts[mini(k + 1, pts.size() - 1)]
+			var na := (next - back).normalized().orthogonal()
+			along += a.distance_to(back)
+			var here: Array = []
 			for q in 4:
 				var p := a + na * ws[q]
-				top = maxf(top, rel.h(p.x, p.y))
-			for q in 4:
-				ys[k * 4 + q] = top + 0.2
-		for k in pts.size() - 1:
-			var a := pts[k]
-			var b := pts[k + 1]
-			if rel.smooth(a.x, a.y) < 0.01 or rel.smooth(b.x, b.y) < 0.01:
-				continue
-			var na := (b - a).normalized().orthogonal()
-			for q in 3:
-				var p0 := a + na * ws[q]
-				var p1 := a + na * ws[q + 1]
-				var p2 := b + na * ws[q + 1]
-				var p3 := b + na * ws[q]
-				var v := [Vector3(p0.x, ys[k * 4 + q], p0.y), Vector3(p1.x, ys[k * 4 + q + 1], p1.y),
-					Vector3(p2.x, ys[(k + 1) * 4 + q + 1], p2.y), Vector3(p3.x, ys[(k + 1) * 4 + q], p3.y)]
-				var vc := [cs[q], cs[q + 1], cs[q + 1], cs[q]]
-				for idx in [0, 1, 2, 0, 2, 3]:
-					st.set_color(vc[idx])
-					st.set_normal(Vector3.UP)
-					st.add_vertex(v[idx])
-	return st.commit_to_arrays()
+				here.append([Vector3(p.x, WorldTiles.grid_y(rel, heights, p.x, p.y) + 0.02, p.y), Vector2(ws[q] / ws[3], along), cs[q]])
+			if k > 0 and rel.smooth(a.x, a.y) > 0.01 and rel.smooth(back.x, back.y) > 0.01:
+				var st := _lot(lots, a)
+				for q in 3:
+					for v in [row[q], here[q], here[q + 1], row[q], here[q + 1], row[q + 1]]:
+						st.set_color(v[2])
+						st.set_uv(v[1])
+						st.set_normal(Vector3.UP)
+						st.add_vertex(v[0])
+			row = here
+	var out := {}
+	for key in lots:
+		out[key] = (lots[key] as SurfaceTool).commit_to_arrays()
+	return out
 
-## rivers: smoothed courses that widen towards the sea, drawn by the water shader in river mode — worker thread
-static func _river_arrays(cc: Campaign, rel: Relief) -> Array:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+## the SurfaceTool of the square of land a point is in
+static func _lot(lots: Dictionary, p: Vector2) -> SurfaceTool:
+	var key := Vector2i(int(p.x / 180.0), int(p.y / 180.0))
+	if not lots.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		lots[key] = st
+	return lots[key]
+
+## the same line with no stretch longer than `gap`
+static func _resample(src: PackedVector2Array, gap: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if src.size() == 0:
+		return out
+	out.append(src[0])
+	for i in src.size() - 1:
+		var d := src[i].distance_to(src[i + 1])
+		var n := maxi(1, int(ceil(d / gap)))
+		for k in range(1, n + 1):
+			out.append(src[i].lerp(src[i + 1], float(k) / n))
+	return out
+
+static func _river_arrays(cc: Campaign, rel: Relief) -> Dictionary:
+	var lots := {}
+	var heights := {}
 	for rv in cc.rivers:
 		var path: PackedVector2Array = Relief.chaikin(rv, 3)
 		var along := 0.0
-		for k in path.size() - 1:
+		var edge: Array = []
+		for k in path.size():
 			var a := path[k]
-			var b := path[k + 1]
-			var wa := lerpf(1.0, 4.2, float(k) / path.size())
-			var wb := lerpf(1.0, 4.2, float(k + 1) / path.size())
-			var da := (b - a).normalized()
-			var db := da if k + 2 >= path.size() else (path[k + 2] - b).normalized()
-			var ra := da.orthogonal() * wa
-			var rb := db.orthogonal() * wb
-			var l0 := along
-			along += a.distance_to(b)
-			var pa := [a + ra, a - ra, b - rb, b + rb]
-			var uv := [Vector2(l0, 0), Vector2(l0, 1), Vector2(along, 1), Vector2(along, 0)]
-			var v3: Array = []
-			for q in pa:
-				var qq: Vector2 = q
-				v3.append(Vector3(qq.x, maxf(rel.h(qq.x, qq.y), 0.0) + 0.35, qq.y))
-			for idx in [0, 2, 1, 0, 3, 2]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(uv[idx])
-				st.set_color(Color(1, 1, 1))
-				st.add_vertex(v3[idx])
-	return st.commit_to_arrays()
+			var back := path[maxi(k - 1, 0)]
+			var next := path[mini(k + 1, path.size() - 1)]
+			var side := (next - back).normalized().orthogonal() * lerpf(1.0, 4.2, float(k) / path.size())
+			along += a.distance_to(back)
+			var top := 0.0
+			for f in [-0.8, 0.0, 0.8]:
+				var q: Vector2 = a + side * f
+				top = maxf(top, WorldTiles.grid_y(rel, heights, q.x, q.y))
+			var here := [Vector3(a.x + side.x, top + 0.06, a.y + side.y), Vector3(a.x - side.x, top + 0.06, a.y - side.y), along]
+			if k > 0:
+				var st := _lot(lots, a)
+				var pa := [edge[0], edge[1], here[1], here[0]]
+				var uv := [Vector2(edge[2], 0), Vector2(edge[2], 1), Vector2(along, 1), Vector2(along, 0)]
+				for idx in [0, 2, 1, 0, 3, 2]:
+					st.set_normal(Vector3.UP)
+					st.set_uv(uv[idx])
+					st.set_color(Color(1, 1, 1))
+					st.add_vertex(pa[idx])
+			edge = here
+	var out := {}
+	for key in lots:
+		out[key] = (lots[key] as SurfaceTool).commit_to_arrays()
+	return out
 
 var overlay: MeshInstance3D
 var world_env: WorldEnvironment
@@ -387,10 +512,11 @@ func _town_build(n: Node3D, t: Dictionary) -> Callable:
 	var g := _ground_fn(n)
 	var seed := int(t["id"]) * 31 + 7 + c.seed
 	if t.get("kind", "town") == "castle":
-		return func(): return [Places.castle(seed, col, g, 0), Places.castle(seed, col, g, 1)]
+		return func(): return [Places.castle(seed, col, g, 0, true), Places.castle(seed, col, g, 1, true)]
 	var cap := t.has("capital")
-	var size := 1.15 if cap else clampf(0.85 + 0.15 * float(t.get("prosper", 1.0)), 0.9, 1.08)
-	return func(): return [Places.town(seed, col, cap, size, g, 0), Places.town(seed, col, cap, size, g, 1)]
+	var size := _town_size(t)
+	var roads := roads_into(Vector2(t["x"], t["y"]), town_radius(t))
+	return func(): return [Places.town(seed, col, cap, size, g, 0, true, roads), Places.town(seed, col, cap, size, g, 1, true, roads)]
 
 func _town_meshes(n: Node3D, t: Dictionary) -> void:
 	var tid := int(t["id"])
@@ -407,7 +533,8 @@ func _site_meshes(n: Node3D, st: Dictionary) -> void:
 	var build: Callable
 	match kind:
 		"villaggio":
-			build = func(): return [Places.village(seed, g, 0), Places.village(seed, g, 1)]
+			var roads := roads_into(Vector2(st["x"], st["y"]), float(SITE_RADIUS["villaggio"]))
+			build = func(): return [Places.village(seed, g, 0, true, roads), Places.village(seed, g, 1, true, roads)]
 		"monastero":
 			build = func(): return [Places.abbey(seed, g, 0), Places.abbey(seed, g, 1)]
 		"locanda":
@@ -461,9 +588,7 @@ func _party_node(p: Dictionary) -> Node3D:
 	var n := Node3D.new()
 	var col := DB.faction_color(p["f"])
 	var fig := MeshInstance3D.new()
-	var grp := Places.party(str(p["kind"]), col, c.hero["look"] if p["kind"] == "player" else {})
-	grp.surface_set_material(0, _vc_mat())
-	fig.mesh = grp
+	fig.mesh = _token_mesh(str(p["kind"]), str(p["f"]), col)
 	fig.scale = Vector3.ONE * 2.3
 	n.add_child(fig)
 	if p["kind"] == "caravan":
@@ -507,11 +632,23 @@ func _party_node(p: Dictionary) -> Node3D:
 	party_nodes[id] = n
 	return n
 
+## the figurine seen from afar: light models, one mesh for every company of a kind and a colour
+func _token_mesh(kind: String, f: String, col: Color) -> ArrayMesh:
+	var key := kind + "/" + f
+	if kind == "player" or not _tokens.has(key):
+		Figures.level = 1 if kind == "player" else 2
+		var grp := Places.party(kind, col, c.hero["look"] if kind == "player" else {})
+		Figures.level = 0
+		grp.surface_set_material(0, _vc_mat())
+		_tokens[key] = grp
+	return _tokens[key]
+
 ## the captain changed: draw him and his banner anew
 func relook() -> void:
 	if party_nodes.has(0):
 		party_nodes[0].queue_free()
 		party_nodes.erase(0)
+	columns.clear()
 	hud_ui.crest.tex = Portraits.captain(c.hero["look"], 128)
 
 func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
@@ -520,6 +657,22 @@ func _tinted(src: ArrayMesh, col: Color) -> ArrayMesh:
 	return m
 
 # ---------------------------------------------------------------- loop
+## the clock runs in small even steps, however fast or slow it is seen to run
+func _simulate(delta: float) -> void:
+	var rate := pace()
+	var step := clampf(rate / 40.0, 0.016, 0.1)
+	_acc = minf(_acc + delta * rate, step * 6.0)
+	while _acc >= step:
+		_acc -= step
+		for p in c.parties:
+			_was[int(p["id"])] = Vector2(p["x"], p["y"])
+		if c.advance(step):
+			running = false
+			_acc = 0.0
+			_was.clear()
+			break
+	_alpha = clampf(_acc / step, 0.0, 1.0)
+
 ## word comes that a town of yours is surrounded
 func _on_alarm(tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
@@ -547,15 +700,17 @@ func _process(delta: float) -> void:
 	var moving := Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) > 0.6
 	running = (moving or camping) and modal == null and not paused
 	if running:
-		var dh := delta * 2.2 * speed
-		if c.advance(dh):
-			running = false
-		elif not moving and goal_town >= 0 and not camping:
-			_open_town(goal_town)
+		_simulate(delta)
+	if modal == null and not paused and not camping and Vector2(m["x"], m["y"]).distance_to(Vector2(m["tx"], m["ty"])) <= 0.6:
+		# arrived where you were heading: knock at the gate
+		if goal_town >= 0:
+			var tid := goal_town
 			goal_town = -1
-		elif not moving and goal_site >= 0 and not camping:
-			_open_site(goal_site)
+			_open_town(tid)
+		elif goal_site >= 0:
+			var sid := goal_site
 			goal_site = -1
+			_open_site(sid)
 	# catching up with a party you are following: talk to it
 	if goal_party >= 0 and modal == null:
 		var gp := c.party_by_id(goal_party)
@@ -567,20 +722,31 @@ func _process(delta: float) -> void:
 				goal_party = -1
 				c.move_to(m["x"], m["y"])
 				_talk(int(gp["id"]))
-	# sync nodes
+	# sync nodes: from near the companies are men marching, from far their tokens
+	var near := dist < WorldColumns.SHOW and Vista.holding == 0
+	columns.update(delta, near)
+	var token := clampf(dist / 80.0, 0.55, 1.0)
 	var seen := {}
 	for p in c.parties:
 		var n := _party_node(p)
-		var target := Vector3(p["x"], _h(p["x"], p["y"]), p["y"])
+		var at := where(p)
+		var target := Vector3(at.x, _h(at.x, at.y), at.y)
 		n.position = n.position.lerp(target, 0.3) if n.position != Vector3.ZERO else target
+		var real: bool = columns.shown.has(int(p["id"]))
+		# from close by, a figurine on the horizon is a speck that costs as much as one next door
+		var out_of_sight: bool = p["kind"] != "player" and dist < 160.0 and at.distance_to(Vector2(pivot.x, pivot.z)) > maxf(150.0, dist * 5.0)
+		n.visible = not real and not out_of_sight
+		var fig := n.get_child(0) as Node3D
+		fig.scale = Vector3.ONE * (3.0 if p["kind"] == "player" else 2.3) * token
 		var dir := Vector2(p["tx"] - p["x"], p["ty"] - p["y"])
 		if dir.length() > 0.3:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.x, -dir.y), 0.2)
 		seen[int(p["id"])] = true
 		if p["kind"] == "player":
 			# the woods open around the company and between it and the eye (see foliage.gdshader)
-			RenderingServer.global_shader_parameter_set("focus", Vector4(n.position.x, n.position.y, n.position.z, 6.5))
-			RenderingServer.global_shader_parameter_set("sight", Vector4(n.position.x, n.position.y + 2.0, n.position.z, 6.0))
+			var wide := clampf(dist * 0.11, 1.1, 6.5)
+			RenderingServer.global_shader_parameter_set("focus", Vector4(n.position.x, n.position.y, n.position.z, wide))
+			RenderingServer.global_shader_parameter_set("sight", Vector4(n.position.x, n.position.y + wide * 0.3, n.position.z, wide))
 			var pin: Node3D = n.get_node_or_null("pin")
 			if pin:
 				pin.position.y = 11.0 + 0.8 * sin(_anim_t * 3.0)
@@ -589,6 +755,7 @@ func _process(delta: float) -> void:
 		if not seen.has(id):
 			party_nodes[id].queue_free()
 			party_nodes.erase(id)
+			_was.erase(id)
 	for t in c.towns:
 		var tn: Node3D = town_nodes[int(t["id"])]
 		if tn.get_meta("f", "") != t["f"]:
@@ -599,13 +766,14 @@ func _process(delta: float) -> void:
 		(overlay.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, clampf((dist - 90.0) / 160.0, 0.25, 1.0))
 	if tiles:
 		tiles.update(Vector2(pivot.x, pivot.z))
+		tiles.zoomed(dist)
 	if Engine.get_process_frames() % 120 == 0:
 		_realm_overlay()
 		_season_look()
 	dest.visible = moving
-	dest.position = Vector3(m["tx"], _h(m["tx"], m["ty"]) + 0.3, m["ty"])
-	var dp := 1.0 + 0.25 * sin(_anim_t * 5.0)
-	dest.scale = Vector3(dp, 1.0, dp)
+	dest.position = Vector3(m["tx"], tiles.walk_y(m["tx"], m["ty"]) + 0.3 * token, m["ty"])
+	var dp := (1.0 + 0.25 * sin(_anim_t * 5.0)) * clampf(dist / 90.0, 0.18, 1.0)
+	dest.scale = Vector3(dp, clampf(dist / 90.0, 0.18, 1.0), dp)
 	dest.rotation.y += delta * 1.5
 	# camera: smooth zoom, a glide after a flick
 	if dist_goal > 0.0:
@@ -618,8 +786,12 @@ func _process(delta: float) -> void:
 		follow = false
 	WorldLife.update(self, delta)
 	if follow:
-		pivot = pivot.lerp(Vector3(m["x"], 0, m["y"]), 0.08)
-	pivot.y = _h(pivot.x, pivot.z)
+		var me := where(m)
+		if columns.shown.has(int(m["id"])):
+			me += columns.cols[int(m["id"])]["off"] as Vector2
+		var goal := Vector3(me.x, 0, me.y)
+		pivot = pivot.lerp(goal, 1.0 - exp(-(5.0 if dist < 30.0 else 4.0) * delta))
+	pivot.y = tiles.walk_y(pivot.x, pivot.z) if dist < 60.0 else _h(pivot.x, pivot.z)
 	# the light of the hour and the weather of the day (unless a place's view has the stage)
 	var free := Vista.holding == 0
 	svc.visible = free
@@ -629,16 +801,29 @@ func _process(delta: float) -> void:
 		# the higher the eye, the farther off the haze begins: the realm never washes out
 		RenderingServer.global_shader_parameter_set("fog_par", Vector4(maxf(150.0, dist * 1.25), 0.0011 * clampf(180.0 / dist, 0.2, 1.0), 0.8, 0.004))
 	if sun:
-		sun.directional_shadow_max_distance = clampf(dist * 2.2 + 40.0, 130.0, 520.0)
+		# close in the shadows are drawn sharp, far out they reach across the valleys
+		sun.directional_shadow_max_distance = clampf(dist * 2.6 + 12.0, 28.0, 520.0)
 	# close in the eye comes down and the horizon opens; far out it looks down on the realm
 	var want := deg_to_rad(lerpf(19.0, 60.0, pow(clampf((dist - 34.0) / 280.0, 0, 1), 0.6)))
+	if dist < 34.0:
+		want = deg_to_rad(lerpf(15.0, 19.0, clampf((dist - ZOOM_MIN) / 29.0, 0.0, 1.0)))
+	# turned by two fingers while close; far out north is up again
+	if dist > 70.0 and touches.size() < 2:
+		yaw = lerp_angle(yaw, 0.0, 1.0 - exp(-3.0 * delta))
+	cam.near = clampf(dist * 0.03, 0.16, 4.0)
+	cam.far = clampf(dist * 45.0, 900.0, 5000.0)
 	# a mountain in the way: climb until the company is in sight again
 	while want < deg_to_rad(66.0) and _hidden(want):
 		want += deg_to_rad(3.0)
 	pitch = want if pitch <= 0.0 else lerpf(pitch, want, 1.0 - exp(-5.0 * delta))
 	cam.position = pivot + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
-	var aim := pivot + Vector3(0, 7.0 * (1.0 - clampf((dist - 34.0) / 80.0, 0.0, 1.0)), 0)
+	var lift := minf(7.0, 0.25 + dist * 0.09) if dist < 70.0 else 7.0 * (1.0 - clampf((dist - 34.0) / 80.0, 0.0, 1.0))
+	var aim := pivot + Vector3(0, lift, 0)
+	# never under the ground
+	var floor_y := tiles.ground_y(cam.position.x, cam.position.z) + 0.5 if dist < 120.0 else -1e9
+	cam.position.y = maxf(cam.position.y, floor_y)
 	cam.look_at(aim, Vector3.UP)
+	grass.follow(pivot, dist, yaw)
 	PixelArt.snap(cam, svc, dist)
 	_hud_update(delta)
 	if modal == null and view == null and (not c.captive.is_empty() or c.victory != ""):
@@ -730,9 +915,10 @@ var hud_ui: Hud
 ## is there ground between the eye (at this pitch) and the spot it looks at?
 func _hidden(at: float) -> bool:
 	var back := Vector3(sin(yaw) * cos(at), sin(at), cos(yaw) * cos(at)) * dist
+	var margin := clampf(dist * 0.035, 0.12, 2.5)
 	for k in range(2, 13):
 		var p := pivot + back * (k / 12.0)
-		if _h(p.x, p.z) + 3.5 > p.y + 1.0:
+		if _h(p.x, p.z) + margin > p.y:
 			return true
 	return false
 
@@ -931,13 +1117,13 @@ func _draw_names() -> void:
 		var edge := UI.RED.lightened(0.2) if hostile else Color(0, 0, 0, 0)
 		if ringed:
 			edge = UI.RED.lerp(UI.BRASS, 0.5 + 0.5 * sin(_anim_t * 4.0))
-		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + (9.0 if not castle else 7.0), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, edge, not castle)
+		_plate(Vector3(t["x"], _h(t["x"], t["y"]) + minf(9.0 if not castle else 7.0, 2.4 + dist * 0.13), t["y"]), str(t["name"]), "tower" if castle else "castle", ring, 14 if castle else 17, icons, edge, not castle)
 	var my: Node3D = party_nodes.get(int(m["id"]))
 	if my:
-		_plate(my.position + Vector3(0, 12.0, 0), "%d" % c.men(m), "captain", UI.BRASS, 15, [], UI.BRASS)
+		_plate(_drawn_at(m, my) + Vector3(0, clampf(dist * 0.12, 1.2, 12.0), 0), "%d" % c.men(m), "captain", UI.BRASS, 15, [], UI.BRASS)
 	if dist < 220.0:
 		for st in c.sites:
-			_plate(Vector3(st["x"], _h(st["x"], st["y"]) + 5.0, st["y"]), L.t(st["name"]), Hud.site_icon(str(st["kind"])), Color(0.45, 0.38, 0.28), 13)
+			_plate(Vector3(st["x"], _h(st["x"], st["y"]) + minf(5.0, 1.6 + dist * 0.07), st["y"]), L.t(st["name"]), Hud.site_icon(str(st["kind"])), Color(0.45, 0.38, 0.28), 13)
 	for p in c.parties:
 		if p["kind"] == "player":
 			continue
@@ -959,13 +1145,21 @@ func _draw_names() -> void:
 		var txt := "%d" % c.men(p)
 		if dist < 140.0 and p["kind"] == "lord":
 			txt = L.t(p["name"]) + "  " + txt
-		_plate(n.position + Vector3(0, 10.0, 0), txt, g, UI.RED if hostile else DB.faction_color(p["f"]), 13, [], UI.RED.lightened(0.25) if hostile else Color(0, 0, 0, 0))
+		_plate(_drawn_at(p, n) + Vector3(0, clampf(dist * 0.1, 1.3, 10.0), 0), txt, g, UI.RED if hostile else DB.faction_color(p["f"]), 13, [], UI.RED.lightened(0.25) if hostile else Color(0, 0, 0, 0))
+
+## where a company's name hangs: over its token, or over the head of its column
+func _drawn_at(p: Dictionary, n: Node3D) -> Vector3:
+	var id := int(p["id"])
+	if not columns.shown.has(id):
+		return n.position
+	var q := where(p) + (columns.cols[id]["off"] as Vector2)
+	return Vector3(q.x, tiles.walk_y(q.x, q.y), q.y)
 
 ## the road ahead as marching dashes on the ground
 func _draw_route() -> void:
 	var m := c.me()
 	var tgt := Vector2(m["tx"], m["ty"])
-	var at := Vector2(m["x"], m["y"])
+	var at := where(m)
 	if at.distance_to(tgt) < 0.8:
 		return
 	var pts: Array = [at]
@@ -973,8 +1167,9 @@ func _draw_route() -> void:
 		pts.append(Vector2(float(wpt[0]), float(wpt[1])))
 	pts.append(tgt)
 	var scr := PackedVector2Array()
+	var lift := clampf(dist * 0.01, 0.06, 0.6)
 	for q in pts:
-		var w := Vector3(q.x, _h(q.x, q.y) + 0.6, q.y)
+		var w := Vector3(q.x, tiles.walk_y(q.x, q.y) + lift, q.y)
 		if cam.is_position_behind(w):
 			break
 		scr.append(_screen(w))
@@ -1050,11 +1245,12 @@ func _ground(screen: Vector2) -> Vector2:
 	var d := cam.project_ray_normal(vp)
 	var t := 0.0
 	var p := o
-	for k in 200:
+	var fine := clampf(dist * 0.012, 0.1, 0.6)
+	for k in 320:
 		p = o + d * t
-		if p.y <= _h(p.x, p.z) + 0.2:
+		if p.y <= _h(p.x, p.z) + fine * 0.3:
 			break
-		t += maxf(0.6, (p.y - _h(p.x, p.z)) * 0.6)
+		t += maxf(fine, (p.y - _h(p.x, p.z)) * 0.6)
 	return Vector2(p.x, p.z)
 
 func _on_input(e: InputEvent) -> void:
@@ -1062,9 +1258,9 @@ func _on_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 0.85, 40, 1400)
+			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 0.82, ZOOM_MIN, ZOOM_MAX)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 1.18, 40, 1400)
+			dist_goal = clampf((dist_goal if dist_goal > 0.0 else dist) * 1.22, ZOOM_MIN, ZOOM_MAX)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -1076,6 +1272,7 @@ func _on_input(e: InputEvent) -> void:
 			else:
 				var v := touches.values()
 				pinch0 = (v[0] as Vector2).distance_to(v[1])
+				twist0 = ((v[1] as Vector2) - (v[0] as Vector2)).angle()
 		else:
 			touches.erase(e.index)
 			if touches.is_empty() and not dragging:
@@ -1089,16 +1286,21 @@ func _on_input(e: InputEvent) -> void:
 			var v := touches.values()
 			var d := (v[0] as Vector2).distance_to(v[1])
 			if pinch0 > 10:
-				dist = clampf(dist * pinch0 / maxf(10, d), 34, 1400)
+				dist = clampf(dist * pinch0 / maxf(10, d), ZOOM_MIN, ZOOM_MAX)
 				dist_goal = -1.0
 			pinch0 = d
+			# a twist of the fingers turns the view when close to the ground
+			var twist := ((v[1] as Vector2) - (v[0] as Vector2)).angle()
+			if dist < 70.0:
+				yaw = wrapf(yaw + wrapf(twist - twist0, -PI, PI), -PI, PI)
+			twist0 = twist
 			dragging = true
 			return
 		if e.position.distance_to(drag_start) > 14:
 			dragging = true
 			follow = false
 			var k := dist / 500.0 * float(svc.stretch_shrink) * 0.5
-			var mv := Vector3(-e.relative.x * cos(yaw) - e.relative.y * sin(yaw) * -1.0, 0, e.relative.x * sin(yaw) - e.relative.y * cos(yaw)) * k
+			var mv := Vector3(-e.relative.x * cos(yaw) - e.relative.y * sin(yaw), 0, e.relative.x * sin(yaw) - e.relative.y * cos(yaw)) * k
 			pivot += mv
 			pan_vel = pan_vel.lerp(mv * 60.0, 0.5)
 
@@ -1108,7 +1310,7 @@ func _tap(screen: Vector2) -> void:
 	var best := 46.0 * 46.0
 	var pick := {}
 	for t in c.towns:
-		for hh in [0.0, 9.0]:
+		for hh in [0.0, minf(9.0, 2.4 + dist * 0.13)]:
 			var w := Vector3(t["x"], _h(t["x"], t["y"]) + hh, t["y"])
 			if not cam.is_position_behind(w):
 				var d := _screen(w).distance_squared_to(screen + Vector2(0, 12.0 if hh > 0.0 else 0.0))
@@ -1140,8 +1342,9 @@ func _tap(screen: Vector2) -> void:
 	_time_marks()
 	goal_town = -1
 	goal_site = -1
+	var finger := clampf(dist * 0.09, 1.4, 5.0)
 	for st in c.sites:
-		if Vector2(st["x"], st["y"]).distance_to(p) < 5.0:
+		if Vector2(st["x"], st["y"]).distance_to(p) < maxf(finger, 3.5):
 			c.move_to(st["x"], st["y"] + 3.0, true)
 			goal_site = int(st["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(st["x"], st["y"])) < 6.0:
@@ -1150,7 +1353,7 @@ func _tap(screen: Vector2) -> void:
 			Sfx.play("order")
 			return
 	for t in c.towns:
-		if Vector2(t["x"], t["y"]).distance_to(p) < 7.0:
+		if Vector2(t["x"], t["y"]).distance_to(p) < maxf(minf(finger + 2.0, 7.0), town_radius(t)):
 			c.move_to(t["x"], t["y"] + 4.0, true)
 			goal_town = int(t["id"])
 			if Vector2(c.me()["x"], c.me()["y"]).distance_to(Vector2(t["x"], t["y"])) < 7.0:
@@ -1160,7 +1363,7 @@ func _tap(screen: Vector2) -> void:
 			return
 	goal_party = -1
 	for q in c.parties:
-		if q["kind"] != "player" and Vector2(q["x"], q["y"]).distance_to(p) < 5.0:
+		if q["kind"] != "player" and where(q).distance_to(p) < finger:
 			c.move_to(q["x"], q["y"])
 			goal_party = int(q["id"])
 			Sfx.play("order")

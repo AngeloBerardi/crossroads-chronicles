@@ -5,6 +5,7 @@ extends RefCounted
 ## `ground` (Callable x, z -> y, local units) lets houses sit on the slope instead of floating.
 
 static var cart_arr: Array = []
+const DECK := 0.22      # height of a bridge's deck over the banks
 
 ## call once on the main thread before building places in worker threads
 static func prepare() -> void:
@@ -26,19 +27,36 @@ static func _at(ground: Callable, x: float, z: float) -> Vector3:
 	return Vector3(x, ground.call(x, z), z)
 
 ## a walled town: ring of walls with towers and gates, streets to a square with the town hall and a
-## church (a domed cathedral in a capital), houses packed inside, a suburb outside the gates
-static func town(seed: int, banner: Color, capital: bool, size: float, ground: Callable, lod := 0) -> Array:
+## church (a domed cathedral in a capital), houses packed inside, a suburb outside the gates.
+## On the map (`grand`) it is drawn true to the men: a wider ring, tall walls, many more houses and
+## a gate wherever a road comes in (`roads`: the angles they come from).
+static func town(seed: int, banner: Color, capital: bool, size: float, ground: Callable, lod := 0, grand := false, roads: Array = []) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
-	var R := 7.6 * size
-	var n := 14
+	var R := (12.5 if grand else 7.6) * size
+	var n := 22 if grand else 14
+	var tall := 1.55 if grand else 1.0
 	var ring: Array = []
 	for k in n:
 		var t := TAU * k / n
 		var r := R * rng.randf_range(0.92, 1.06)
 		ring.append(Vector2(cos(t) * r, sin(t) * r))
-	var gates := [0, n / 2] if not capital else [0, n / 3, 2 * n / 3]
+	var gates: Array = [0, n / 2] if not capital else [0, n / 3, 2 * n / 3]
+	if grand:
+		# the southern gate (where companies draw up), then one for every road, never side by side
+		gates = [n / 4]
+		for a in roads:
+			var g := posmod(int(floor(float(a) / TAU * n)), n)
+			var near := false
+			for other in gates:
+				var apart := absi(int(other) - g)
+				if mini(apart, n - apart) < 3:
+					near = true
+			if not near:
+				gates.append(g)
+		if gates.size() < 2:
+			gates.append(3 * n / 4)
 	var wall_col := Arch.C_STONE.lerp(Color(0.8, 0.66, 0.5), rng.randf() * 0.5)
 	for k in n:
 		var a: Vector2 = ring[k]
@@ -49,23 +67,24 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 			var dir := (b - a).normalized()
 			var g0 := mid - dir * 0.9
 			var g1 := mid + dir * 0.9
-			Arch.wall(st, _at(ground, a.x, a.y), _at(ground, g0.x, g0.y), 1.6, 0.6, wall_col, true, lod == 0)
-			Arch.wall(st, _at(ground, g1.x, g1.y), _at(ground, b.x, b.y), 1.6, 0.6, wall_col, true, lod == 0)
+			Arch.wall(st, _at(ground, a.x, a.y), _at(ground, g0.x, g0.y), 1.6 * tall, 0.6, wall_col, true, lod == 0)
+			Arch.wall(st, _at(ground, g1.x, g1.y), _at(ground, b.x, b.y), 1.6 * tall, 0.6, wall_col, true, lod == 0)
 			var gp := _at(ground, mid.x, mid.y)
 			var bs := Basis(Vector3.UP, atan2(-dir.y, dir.x))
-			Arch.block(st, gp + Vector3(0, -0.4, 0), Vector3(2.6, 3.2, 1.3), bs, wall_col.darkened(0.04), Arch.STONE, Arch.STONE)
-			Arch.block(st, gp + bs * Vector3(0, -0.4, -0.66), Vector3(1.0, 1.7, 0.04), bs, Color(0.08, 0.06, 0.05), Arch.DARK)
-			Arch.block(st, gp + bs * Vector3(0, -0.4, 0.66), Vector3(1.0, 1.7, 0.04), bs, Color(0.08, 0.06, 0.05), Arch.DARK)
+			var gh := 3.2 * tall
+			Arch.block(st, gp + Vector3(0, -0.4, 0), Vector3(2.6, gh, 1.3), bs, wall_col.darkened(0.04), Arch.STONE, Arch.STONE)
+			Arch.block(st, gp + bs * Vector3(0, -0.4, -0.66), Vector3(1.0, 1.7 * tall, 0.04), bs, Color(0.08, 0.06, 0.05), Arch.DARK)
+			Arch.block(st, gp + bs * Vector3(0, -0.4, 0.66), Vector3(1.0, 1.7 * tall, 0.04), bs, Color(0.08, 0.06, 0.05), Arch.DARK)
 			if lod == 0:
-				Arch.merlons(st, gp + bs * Vector3(-1.2, 2.8, -0.55), gp + bs * Vector3(1.2, 2.8, -0.55), 0.24, wall_col, true, 0.4)
-				Arch.merlons(st, gp + bs * Vector3(-1.2, 2.8, 0.55), gp + bs * Vector3(1.2, 2.8, 0.55), 0.24, wall_col, true, 0.4)
+				Arch.merlons(st, gp + bs * Vector3(-1.2, gh - 0.4, -0.55), gp + bs * Vector3(1.2, gh - 0.4, -0.55), 0.24, wall_col, true, 0.4)
+				Arch.merlons(st, gp + bs * Vector3(-1.2, gh - 0.4, 0.55), gp + bs * Vector3(1.2, gh - 0.4, 0.55), 0.24, wall_col, true, 0.4)
 		else:
-			Arch.wall(st, _at(ground, a.x, a.y), _at(ground, b.x, b.y), 1.6, 0.6, wall_col, true, lod == 0)
+			Arch.wall(st, _at(ground, a.x, a.y), _at(ground, b.x, b.y), 1.6 * tall, 0.6, wall_col, true, lod == 0)
 		var tp := _at(ground, a.x, a.y) + Vector3(0, -0.4, 0)
 		if k % 2 == 0:
-			Arch.round_tower(st, tp, 0.75, 2.6, wall_col, Arch.C_ROOF if (k % 4 == 0 or lod == 1) else Color(-1, 0, 0), 10 if lod == 0 else 6)
+			Arch.round_tower(st, tp, 0.75 * (1.2 if grand else 1.0), 2.6 * tall, wall_col, Arch.C_ROOF if (k % 4 == 0 or lod == 1) else Color(-1, 0, 0), 10 if lod == 0 else 6)
 		else:
-			Arch.square_tower(st, tp, 1.3, 2.8, wall_col, Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF)
+			Arch.square_tower(st, tp, 1.3, 2.8 * tall, wall_col, Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF)
 	# the square: cobbles, the town hall with its tower, a well, stalls
 	var plaza := 2.6 * size
 	var pts: Array = []
@@ -79,10 +98,11 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 		Arch.tri3(st, cc, p0, p1, Color(0.66, 0.6, 0.5), Arch.COBBLE, Color(plaza, plaza, 1, 1), Color(p0.x + 9, p0.z + 9, 1, 1), Color(p1.x + 9, p1.z + 9, 1, 1))
 	var hall_a := rng.randf() * TAU
 	var hall := Vector2(cos(hall_a), sin(hall_a)) * (plaza + 1.4)
-	Arch.palazzo(st, _at(ground, hall.x, hall.y), -hall_a - PI * 0.5, 0.55 * size, banner, lod == 1)
+	var proud := 1.3 if grand else 1.0
+	Arch.palazzo(st, _at(ground, hall.x, hall.y), -hall_a - PI * 0.5, 0.55 * size * proud, banner, lod == 1)
 	var ch_a := hall_a + PI * rng.randf_range(0.7, 1.3)
-	var chp := Vector2(cos(ch_a), sin(ch_a)) * (plaza + 2.2)
-	Arch.church(st, _at(ground, chp.x, chp.y), -ch_a + PI * 0.5, 0.55 * size * (1.25 if capital else 1.0), capital)
+	var chp := Vector2(cos(ch_a), sin(ch_a)) * (plaza + 2.2 * proud)
+	Arch.church(st, _at(ground, chp.x, chp.y), -ch_a + PI * 0.5, 0.55 * size * (1.25 if capital else 1.0) * proud, capital)
 	if lod == 0:
 		Arch.well(st, _at(ground, 0.6, -0.4), 0.7)
 		for k in 3:
@@ -94,9 +114,10 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 		var gm: Vector2 = ((ring[g] as Vector2) + (ring[(g + 1) % n] as Vector2)) * 0.5
 		gate_dirs.append(gm.angle())
 	var rr := plaza + 1.3
+	var apart := 2.35 if grand else 2.1
 	while rr < R - 1.2:
 		var circ := TAU * rr
-		var count := int(circ / 2.1)
+		var count := int(circ / apart)
 		for k in count:
 			var t := TAU * (k + rng.randf_range(-0.15, 0.15)) / count + rr * 0.3
 			var street := false
@@ -104,21 +125,23 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 				if absf(wrapf(t - gd, -PI, PI)) * rr < 0.9:
 					street = true
 			var p := Vector2(cos(t), sin(t)) * rr
-			if street or p.distance_to(hall) < 2.6 * size or p.distance_to(chp) < 3.4 * size:
+			if street or p.distance_to(hall) < 2.6 * size * proud or p.distance_to(chp) < 3.4 * size * proud:
 				continue
 			var floors := 3 if rr < R * 0.55 else (2 if rng.randf() < 0.7 else 1)
 			if lod == 0:
-				Arch.house(st, _at(ground, p.x, p.y) + Vector3(0, -0.15, 0), -t + PI * 0.5 + rng.randf_range(-0.12, 0.12), rng.randf_range(1.5, 2.1), rng.randf_range(1.2, 1.6), floors, rng)
+				Arch.house(st, _at(ground, p.x, p.y) + Vector3(0, -0.15, 0), -t + PI * 0.5 + rng.randf_range(-0.12, 0.12), rng.randf_range(1.5, 2.1) * (1.08 if grand else 1.0), rng.randf_range(1.2, 1.6), floors, rng)
 			else:
 				_simple_house(st, _at(ground, p.x, p.y), -t + PI * 0.5, floors, rng)
-		rr += 1.85
+		rr += 2.1 if grand else 1.85
 	# the suburb outside the main gate, and kitchen gardens
 	for g in gates:
 		var gm2: Vector2 = ((ring[g] as Vector2) + (ring[(g + 1) % n] as Vector2)) * 0.5
 		var out := gm2.normalized()
 		var side := out.orthogonal()
 		for k in (4 if lod == 0 else 2):
-			var p := gm2 + out * (2.4 + k * 1.9) + side * (1.6 if k % 2 == 0 else -1.6)
+			if grand and k > 1:
+				break
+			var p := gm2 + out * (2.4 + k * 1.9) + side * (2.4 if k % 2 == 0 else -2.4)
 			if lod == 0:
 				Arch.house(st, _at(ground, p.x, p.y) + Vector3(0, -0.15, 0), -out.angle() + PI * 0.5, rng.randf_range(1.4, 1.8), 1.3, 1 + rng.randi() % 2, rng)
 			else:
@@ -126,7 +149,7 @@ static func town(seed: int, banner: Color, capital: bool, size: float, ground: C
 	# banners on two towers
 	for k in [2, n / 2 + 2]:
 		var bp: Vector2 = ring[k % n]
-		Arch.flag(st, _at(ground, bp.x, bp.y) + Vector3(0, 3.0, 0), 0.6, banner)
+		Arch.flag(st, _at(ground, bp.x, bp.y) + Vector3(0, 3.0 * tall, 0), 0.6 * tall, banner)
 	return st.commit_to_arrays()
 
 static func _simple_house(st: SurfaceTool, c: Vector3, rot: float, floors: int, rng: RandomNumberGenerator) -> void:
@@ -138,13 +161,16 @@ static func _simple_house(st: SurfaceTool, c: Vector3, rot: float, floors: int, 
 
 ## a castle on its rise: curtain wall with corner towers, a tall keep, a gatehouse, the lord's hall,
 ## and a hamlet below the walls
-static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> Array:
+static func castle(seed: int, banner: Color, ground: Callable, lod := 0, grand := false) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
 	var col := Arch.C_STONE.darkened(rng.randf_range(0.0, 0.1))
 	var sides := 5 if rng.randf() < 0.5 else 4
-	var R := 5.6
+	var R := 7.2 if grand else 5.6
+	var tall := 1.4 if grand else 1.0
+	if grand:
+		sides += 2
 	var ring: Array = []
 	for k in sides:
 		var t := TAU * k / sides + 0.3
@@ -153,23 +179,27 @@ static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> Arra
 	for k in sides:
 		var a: Vector2 = ring[k]
 		var b: Vector2 = ring[(k + 1) % sides]
-		Arch.wall(st, Vector3(a.x, base, a.y), Vector3(b.x, base, b.y), 2.6, 0.8, col, true, lod == 0)
-		Arch.round_tower(st, Vector3(a.x, _y(ground, a.x, a.y) - 0.6, a.y), 1.1, 4.2 + (base - _y(ground, a.x, a.y)), col, Color(-1, 0, 0) if (k % 2 == 0 and lod == 0) else Arch.C_ROOF, 10 if lod == 0 else 6)
+		Arch.wall(st, Vector3(a.x, base, a.y), Vector3(b.x, base, b.y), 2.6 * tall, 0.8, col, true, lod == 0)
+		Arch.round_tower(st, Vector3(a.x, _y(ground, a.x, a.y) - 0.6, a.y), 1.1, 4.2 * tall + (base - _y(ground, a.x, a.y)), col, Color(-1, 0, 0) if (k % 2 == 0 and lod == 0) else Arch.C_ROOF, 10 if lod == 0 else 6)
 	# gatehouse on the first wall
 	var g0: Vector2 = ring[0]
 	var g1: Vector2 = ring[1]
 	var gm := (g0 + g1) * 0.5
 	var gd := (g1 - g0).normalized()
 	var gb := Basis(Vector3.UP, atan2(-gd.y, gd.x))
-	Arch.square_tower(st, Vector3(gm.x, base - 0.4, gm.y), 2.2, 4.4, col.darkened(0.04), Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF)
-	Arch.block(st, Vector3(gm.x, base - 0.4, gm.y) + gb * Vector3(0, 0, 1.12), Vector3(1.1, 1.9, 0.04), gb, Color(0.08, 0.06, 0.05), Arch.DARK)
-	Arch.block(st, Vector3(gm.x, base - 0.4, gm.y) + gb * Vector3(0, 0, -1.12), Vector3(1.1, 1.9, 0.04), gb, Color(0.08, 0.06, 0.05), Arch.DARK)
+	Arch.square_tower(st, Vector3(gm.x, base - 0.4, gm.y), 2.2, 4.4 * tall, col.darkened(0.04), Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF)
+	Arch.block(st, Vector3(gm.x, base - 0.4, gm.y) + gb * Vector3(0, 0, 1.12), Vector3(1.1, 1.9 * tall, 0.04), gb, Color(0.08, 0.06, 0.05), Arch.DARK)
+	Arch.block(st, Vector3(gm.x, base - 0.4, gm.y) + gb * Vector3(0, 0, -1.12), Vector3(1.1, 1.9 * tall, 0.04), gb, Color(0.08, 0.06, 0.05), Arch.DARK)
 	# the keep and the hall
 	var kp := Vector3(-0.8, base - 0.3, 0.6)
-	Arch.square_tower(st, kp, 2.6, 7.6, col.lightened(0.03), Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF.darkened(0.1))
-	Arch.flag(st, kp + Vector3(0, 8.2, 0), 0.9, banner)
+	Arch.square_tower(st, kp, 3.4 if grand else 2.6, 7.6 * tall, col.lightened(0.03), Color(-1, 0, 0) if lod == 0 else Arch.C_ROOF.darkened(0.1))
+	Arch.flag(st, kp + Vector3(0, 7.6 * tall + 0.6, 0), 0.9 * tall, banner)
 	if lod == 0:
 		Arch.house(st, Vector3(1.8, base - 0.2, -0.6), 0.4, 2.6, 1.8, 2, rng)
+		if grand:
+			Arch.house(st, Vector3(-1.0, base - 0.2, -3.2), -0.2, 3.4, 1.8, 2, rng)
+			Arch.house(st, Vector3(2.8, base - 0.2, 2.6), 1.9, 2.4, 1.6, 1, rng)
+			Arch.church(st, Vector3(-3.4, base - 0.2, -0.4), 0.6, 0.4, false)
 		Arch.well(st, Vector3(1.4, base, 2.0), 0.7)
 		# the hamlet below
 		for k in 5:
@@ -180,16 +210,36 @@ static func castle(seed: int, banner: Color, ground: Callable, lod := 0) -> Arra
 	return st.commit_to_arrays()
 
 ## a village: farmhouses with dovecotes, barns, a small church, a well, fences, haystacks
-static func village(seed: int, ground: Callable, lod := 0) -> Array:
+## an angle moved aside until what stands at distance `d` leaves the roads free (`half` each side)
+static func _beside(t: float, d: float, roads: Array, half: float) -> float:
+	var need := atan(half / maxf(d, 0.1))
+	for turn in 3:
+		var moved := false
+		for a: float in roads:
+			var off := angle_difference(a, t)
+			if absf(off) < need:
+				t = a + (need + 0.04) * (1.0 if off >= 0.0 else -1.0)
+				moved = true
+		if not moved:
+			break
+	return t
+
+## `roads` = the angles the roads come in from: nothing is built across them
+static func village(seed: int, ground: Callable, lod := 0, grand := false, roads: Array = []) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var st := Arch.begin()
-	var ch_a := rng.randf() * TAU
-	Arch.church(st, _at(ground, cos(ch_a) * 1.5, sin(ch_a) * 1.5), -ch_a, 0.42, false)
-	var n := 6 if lod == 0 else 4
+	var ch_d := 1.5 if roads.is_empty() else 3.4
+	var ch_a := _beside(rng.randf() * TAU, ch_d, roads, 2.6)
+	Arch.church(st, _at(ground, cos(ch_a) * ch_d, sin(ch_a) * ch_d), -ch_a, 0.55 if grand else 0.42, false)
+	var n := (11 if grand else 6) if lod == 0 else (7 if grand else 4)
 	for k in n:
 		var t := ch_a + TAU * (k + 1) / (n + 1) + rng.randf_range(-0.2, 0.2)
 		var d := rng.randf_range(3.6, 5.6)
+		if grand:
+			# two circles of homes round the green
+			d = rng.randf_range(4.0, 5.0) if k % 2 == 0 else rng.randf_range(7.0, 8.6)
+		t = _beside(t, d, roads, 2.5)
 		var p := Vector2(cos(t), sin(t)) * d
 		if k % 3 == 0:
 			Arch.barn(st, _at(ground, p.x, p.y) + Vector3(0, -0.1, 0), -t + rng.randf_range(-0.3, 0.3))
@@ -198,15 +248,19 @@ static func village(seed: int, ground: Callable, lod := 0) -> Array:
 		else:
 			_simple_house(st, _at(ground, p.x, p.y), -t, 1, rng)
 	if lod == 0:
-		Arch.well(st, _at(ground, -0.8, 0.9), 0.6)
+		var well := Vector2(-0.8, 0.9)
+		if not roads.is_empty():
+			well = Vector2.from_angle(float(roads[0]) + PI * 0.5) * 2.1
+		Arch.well(st, _at(ground, well.x, well.y), 0.6)
+		var edge := 3.4 if grand else 0.0
 		for k in 3:
-			var t := ch_a + PI + k * 0.9
-			var a := Vector2(cos(t), sin(t)) * 6.4
-			var b := Vector2(cos(t + 0.6), sin(t + 0.6)) * 6.8
+			var t := _beside(ch_a + PI + k * 0.9, 6.4 + edge, roads, 4.2)
+			var a := Vector2(cos(t), sin(t)) * (6.4 + edge)
+			var b := Vector2(cos(t + 0.6), sin(t + 0.6)) * (6.8 + edge)
 			Arch.fence(st, _at(ground, a.x, a.y), _at(ground, b.x, b.y))
 		for k in 4:
-			var t := ch_a + PI * 0.5 + k * 0.4
-			var p := Vector2(cos(t), sin(t)) * 7.4
+			var t := _beside(ch_a + PI * 0.5 + k * 0.4, 7.4 + edge, roads, 2.0)
+			var p := Vector2(cos(t), sin(t)) * (7.4 + edge)
 			var c := _at(ground, p.x, p.y)
 			Arch.cylinder(st, c, 0.55, 0.6, 8, Color(0.82, 0.7, 0.38), Arch.STRAW)
 			Arch.cone(st, c + Vector3(0, 0.6, 0), 0.6, 0.8, 8, Color(0.84, 0.72, 0.4), Arch.STRAW)
@@ -381,19 +435,18 @@ static func bridges(list: Array, ground: Callable) -> Array:
 		var p: Vector2 = b["p"]
 		var d: Vector2 = b["dir"]
 		var w := float(b["w"]) * 2.0 + 3.0
-		var y := maxf(float(ground.call(p.x, p.y)), 0.0) + 0.5
+		var y := maxf(float(ground.call(p.x, p.y)), 0.0) + DECK
 		var rot := atan2(-d.y, d.x)
 		var bs := Basis(Vector3.UP, rot)
-		Arch.block(st, Vector3(p.x, y - 0.4, p.y), Vector3(w, 0.7, 2.0), bs, Arch.C_STONE, Arch.STONE, Arch.COBBLE, Color(0.62, 0.58, 0.5))
+		Arch.block(st, Vector3(p.x, y - 0.4, p.y), Vector3(w, 0.4, 2.0), bs, Arch.C_STONE, Arch.STONE, Arch.COBBLE, Color(0.62, 0.58, 0.5))
 		for sx in [-1.0, 1.0]:
-			Arch.block(st, Vector3(p.x, y + 0.3, p.y) + bs * Vector3(0, 0, sx * 0.9), Vector3(w, 0.4, 0.2), bs, Arch.C_STONE.darkened(0.05), Arch.STONE, Arch.STONE)
+			Arch.block(st, Vector3(p.x, y, p.y) + bs * Vector3(0, 0, sx * 0.92), Vector3(w, 0.22, 0.16), bs, Arch.C_STONE.darkened(0.05), Arch.STONE, Arch.STONE)
 		Arch.block(st, Vector3(p.x, y - 1.6, p.y), Vector3(0.9, 1.3, 2.0), bs, Arch.C_STONE.darkened(0.1), Arch.STONE)
 	return st.commit_to_arrays()
 
 ## a company on the march: a leader on horseback with his banner and men on foot behind him
 static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st := Sculpt.new()
 	var layout: Array = []
 	match kind:
 		"player", "clan":
@@ -410,10 +463,10 @@ static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
 		var mesh: ArrayMesh = MeshKit.cart() if f[0] == "cart" else MeshKit.soldier(f[0])
 		if f[0] == "captain" and not look.is_empty():
 			mesh = HeroFigure.rider(look, false)
-		st.append_from(mesh, 0, Transform3D(Basis.IDENTITY, f[1]))
+		st.append_mesh(mesh, Transform3D(Basis.IDENTITY, f[1]))
 	if kind != "caravan":
 		var banner: ArrayMesh = MeshKit.flag() if look.is_empty() else HeroFigure.flag(look)
-		st.append_from(banner, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
+		st.append_mesh(banner, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.75, 0.75)), Vector3(0.6, 0, -0.2)))
 	return MeshKit.tint(st.commit(), col)
 
 # ---------------------------------------------------------------- fields (same layout as land.gdshader)

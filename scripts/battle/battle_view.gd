@@ -5,13 +5,19 @@ extends Node3D
 
 const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
+const MOUNTED := ["cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "brenta"]
+const LOD_NEAR := 20.0    # metres from the eye: the full model within, the middle one beyond
+const LOD_MID := 55.0     # and the light one beyond this
+const SHADOWS_OWN := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 var sim: BattleSim
-var mm := {}                 # mesh kind -> MultiMeshInstance3D
-var slot_of := PackedInt32Array()   # soldier -> slot in its multimesh
-var kind_of := PackedStringArray()  # soldier -> mesh kind
-var bufs := {}               # mesh kind -> PackedFloat32Array (20 floats each: transform, colour, custom)
-var counts := {}
+# one MultiMesh per platoon: it is skipped when out of sight and wears the model its distance asks
+var groups: Array = []       # {"kind", "count", "lod", "mi", "shade"}
+var group_of := PackedInt32Array()  # soldier -> its group
+var slot_of := PackedInt32Array()   # soldier -> slot in its group
+var gbuf: Array = []         # group -> PackedFloat32Array (20 floats each: transform, colour, custom)
+var eye := Vector3(0, 40, 0)        # where the camera is (set by the screen)
+var _models := {}            # "kind/lod" -> ArrayMesh
 var px := PackedFloat32Array()      # previous tick positions (interpolation)
 var py := PackedFloat32Array()
 var phase := PackedFloat32Array()
@@ -59,43 +65,38 @@ func build(p_sim: BattleSim) -> void:
 		ink.set_shader_parameter("width", 0.045)
 		soldier_mat.next_pass = ink
 	slot_of.resize(sim.n)
-	kind_of.resize(sim.n)
+	group_of.resize(sim.n)
 	phase.resize(sim.n)
-	for k in MESHES:
-		counts[k] = 0
+	var found := {}
 	for i in sim.n:
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var k: String = r.u["mesh"]
 		if r.captain and r.side == 0 and not hero_look.is_empty():
 			k = "hero"
-		kind_of[i] = k
-		slot_of[i] = counts[k]
-		counts[k] += 1
+		var key := "%d/%s" % [r.id, k]
+		if not found.has(key):
+			found[key] = groups.size()
+			groups.append({"kind": k, "count": 0, "lod": 2, "mi": null, "shade": null})
+		var g: int = found[key]
+		group_of[i] = g
+		slot_of[i] = groups[g]["count"]
+		groups[g]["count"] += 1
 		phase[i] = fmod(i * 0.6180339, 1.0)
-	Figures.lo = Settings.quality == 0
-	for k in MESHES:
-		if counts[k] == 0:
-			continue
-		var m := MultiMesh.new()
-		m.transform_format = MultiMesh.TRANSFORM_3D
-		m.use_custom_data = true
-		m.use_colors = true   # white: some renderers multiply COLOR by the instance colour
-		m.mesh = HeroFigure.rider(hero_look, false) if k == "hero" else MeshKit.soldier(k)
-		m.instance_count = counts[k]
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = m
-		mi.material_override = soldier_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.extra_cull_margin = 400.0
-		add_child(mi)
-		mm[k] = mi
+	for g: Dictionary in groups:
+		for lod in 3:
+			_model(g["kind"], lod)
+		g["mi"] = _platoon(g, SHADOWS_OWN)
+		# close platoons throw their shadow with the light model: same shape on the ground, a
+		# fraction of the triangles
+		if Settings.shadows:
+			g["shade"] = _platoon(g, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+			(g["shade"] as MultiMeshInstance3D).visible = false
 		var b := PackedFloat32Array()
-		b.resize(counts[k] * 20)
-		for q in counts[k]:
+		b.resize(int(g["count"]) * 20)
+		for q in int(g["count"]):
 			for z in 4:
 				b[q * 20 + 12 + z] = 1.0
-		bufs[k] = b
-	Figures.lo = false
+		gbuf.append(b)
 	# banners and selection rings
 	var flags := [_tinted_flag(0), _tinted_flag(1)]
 	var ring_mesh := TorusMesh.new()
@@ -146,6 +147,31 @@ func build(p_sim: BattleSim) -> void:
 	ghost.material_override = gm
 	add_child(ghost)
 	snapshot()
+
+func _model(kind: String, lod: int) -> ArrayMesh:
+	var key := "%s/%d" % [kind, lod]
+	if not _models.has(key):
+		Figures.lo = Settings.quality == 0
+		Figures.level = lod
+		_models[key] = HeroFigure.rider(hero_look, false) if kind == "hero" else MeshKit.soldier(kind)
+		Figures.level = 0
+		Figures.lo = false
+	return _models[key]
+
+func _platoon(g: Dictionary, casts: GeometryInstance3D.ShadowCastingSetting) -> MultiMeshInstance3D:
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.use_custom_data = true
+	m.use_colors = true   # white: some renderers multiply COLOR by the instance colour
+	m.mesh = _model(g["kind"], 2)
+	m.instance_count = g["count"]
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = m
+	mi.material_override = soldier_mat
+	mi.cast_shadow = casts
+	mi.custom_aabb = AABB(Vector3(-40, -10, -40), Vector3(sim.W + 80, 60, sim.H + 80))
+	add_child(mi)
+	return mi
 
 ## what a siege adds: the walls, the gate, ladders and machines (SiegeView) and the town behind
 func _walls() -> void:
@@ -498,6 +524,7 @@ func _terrain() -> void:
 	ground_mat.set_shader_parameter("snow", 1.0 if t.biome == "snow" else 0.0)
 	ground_mat.set_shader_parameter("detail", 0.0 if Settings.quality == 0 else 1.0)
 	ground.material_override = ground_mat
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 	var z := sim.deploy_zone(0)
 	ground_mat.set_shader_parameter("zone", Vector4(z.position.x, z.position.y, z.end.x, z.end.y))
@@ -724,13 +751,17 @@ func _vegetation() -> void:
 		lst.append_array(kept)
 	# crowns touch, they do not grow into each other (radii of the models, at their mean size)
 	Flora.space_out([[cypresses, 1.0], [pines, 3.7], [oaks, 2.8], [chestnuts, 3.1], [olives, 2.3], [firs, 2.2], [birches, 1.4], [bushes, 1.3]])
-	Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat, sh)
-	Flora.scatter(self, Flora.chestnut(t.seed + 9, lod), chestnuts, rng, 0.8, 1.2, mat, sh)
-	Flora.scatter(self, Flora.fir(t.seed + 1, lod), firs, rng, 0.85, 1.3, mat, sh)
-	Flora.scatter(self, Flora.birch(t.seed + 2, lod), birches, rng, 0.85, 1.2, mat, sh)
-	Flora.scatter(self, Flora.cypress(t.seed + 3, lod), cypresses, rng, 0.85, 1.15, mat, sh)
-	Flora.scatter(self, Flora.stone_pine(t.seed + 4, lod), pines, rng, 0.85, 1.2, mat, sh)
-	Flora.scatter(self, Flora.olive(t.seed + 5, lod), olives, rng, 0.9, 1.25, mat, sh)
+	var planted := [
+		[Flora.scatter(self, Flora.oak(t.seed, lod), oaks, rng, 0.85, 1.35, mat), "broad"],
+		[Flora.scatter(self, Flora.chestnut(t.seed + 9, lod), chestnuts, rng, 0.8, 1.2, mat), "chestnut"],
+		[Flora.scatter(self, Flora.fir(t.seed + 1, lod), firs, rng, 0.85, 1.3, mat), "fir"],
+		[Flora.scatter(self, Flora.birch(t.seed + 2, lod), birches, rng, 0.85, 1.2, mat), "light"],
+		[Flora.scatter(self, Flora.cypress(t.seed + 3, lod), cypresses, rng, 0.85, 1.15, mat), "column"],
+		[Flora.scatter(self, Flora.stone_pine(t.seed + 4, lod), pines, rng, 0.85, 1.2, mat), "umbrella"],
+		[Flora.scatter(self, Flora.olive(t.seed + 5, lod), olives, rng, 0.9, 1.25, mat), "olive"]]
+	if sh:
+		for p in planted:
+			Flora.shade(p[0], Flora.far(p[1]))
 	Flora.scatter(self, Flora.oak(t.seed + 7, 2), far, rng, 1.0, 1.6, mat)
 	Flora.scatter(self, Flora.fir(t.seed + 8, 2), far_firs, rng, 1.0, 1.5, mat)
 	Flora.scatter(self, Flora.bush(t.seed, lod), bushes, rng, 0.8, 1.6, mat)
@@ -927,9 +958,19 @@ func update(alpha: float) -> void:
 	if works:
 		works.update(alpha, get_process_delta_time())
 	var t := sim.terrain
+	var lows: Array[Vector3] = []
+	var highs: Array[Vector3] = []
+	lows.resize(groups.size())
+	highs.resize(groups.size())
+	lows.fill(Vector3(1e9, 1e9, 1e9))
+	highs.fill(Vector3(-1e9, -1e9, -1e9))
+	var horse := PackedByteArray()
+	horse.resize(groups.size())
+	for g in groups.size():
+		horse[g] = 1 if MOUNTED.has(groups[g]["kind"]) else 0
 	for i in sim.n:
-		var k := kind_of[i]
-		var b: PackedFloat32Array = bufs[k]
+		var g := group_of[i]
+		var b: PackedFloat32Array = gbuf[g]
 		var o := slot_of[i] * 20
 		var st := sim.sst[i]
 		if st == 2:
@@ -946,6 +987,9 @@ func update(alpha: float) -> void:
 				h += SiegeView.TALL   # on the wall walk
 			elif sim.sclimb[i] > 0:
 				h += SiegeView.TALL * float(sim.sclimb[i]) / sim.climb_need
+		var at := Vector3(x, h, y)
+		lows[g] = lows[g].min(at)
+		highs[g] = highs[g].max(at)
 		var fx := sim.sfx[i]
 		var fy := sim.sfy[i]
 		var fl := sqrt(fx * fx + fy * fy)
@@ -961,11 +1005,17 @@ func update(alpha: float) -> void:
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var team := float(r.side) + (2.0 if selected.has(r.id) else 0.0)
 		if st == 1:
-			# fallen: lying on the back (rotate 90 degrees about x)
-			b[o] = xx * S; b[o + 1] = zx * S; b[o + 2] = 0.0; b[o + 3] = x
-			b[o + 4] = 0.0; b[o + 5] = 0.0; b[o + 6] = -S; b[o + 7] = h + 0.12
-			b[o + 8] = xz * S; b[o + 9] = zz * S; b[o + 10] = 0.0; b[o + 11] = y
-			b[o + 16] = phase[i]; b[o + 17] = 0.0; b[o + 18] = 0.0; b[o + 19] = team
+			if horse[g] == 1:
+				# a fallen horse rolls onto its flank
+				b[o] = 0.0; b[o + 1] = xx * S; b[o + 2] = zx * S; b[o + 3] = x
+				b[o + 4] = -S; b[o + 5] = 0.0; b[o + 6] = 0.0; b[o + 7] = h + 0.32
+				b[o + 8] = 0.0; b[o + 9] = xz * S; b[o + 10] = zz * S; b[o + 11] = y
+			else:
+				# fallen: lying on the back (rotate 90 degrees about x)
+				b[o] = xx * S; b[o + 1] = zx * S; b[o + 2] = 0.0; b[o + 3] = x
+				b[o + 4] = 0.0; b[o + 5] = 0.0; b[o + 6] = -S; b[o + 7] = h + 0.12
+				b[o + 8] = xz * S; b[o + 9] = zz * S; b[o + 10] = 0.0; b[o + 11] = y
+			b[o + 16] = phase[i]; b[o + 17] = -1.0; b[o + 18] = 0.0; b[o + 19] = team
 			continue
 		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
 		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
@@ -978,8 +1028,34 @@ func update(alpha: float) -> void:
 		if r.run and mv > 0.0:
 			mv = 1.6
 		b[o + 16] = phase[i]; b[o + 17] = mv; b[o + 18] = blow; b[o + 19] = team
-	for k in bufs:
-		mm[k].multimesh.buffer = bufs[k]
+	for g in groups.size():
+		var G: Dictionary = groups[g]
+		var mi: MultiMeshInstance3D = G["mi"]
+		var shade: MultiMeshInstance3D = G["shade"]
+		if highs[g].x < lows[g].x:
+			mi.visible = false
+			if shade:
+				shade.visible = false
+			continue
+		mi.visible = true
+		# a box round the platoon: the camera skips it when it is out of sight
+		var area := AABB(lows[g] - Vector3(5, 2, 5), highs[g] - lows[g] + Vector3(10, 8, 10))
+		mi.custom_aabb = area
+		var d := eye.distance_to(eye.clamp(area.position, area.end))
+		var want := 0 if d < LOD_NEAR else (1 if d < LOD_MID else 2)
+		var cur: int = G["lod"]
+		# a little slack, so a platoon on the border does not flicker between two models
+		if want != cur and absf(d - (LOD_NEAR if mini(want, cur) == 0 else LOD_MID)) > 2.5:
+			G["lod"] = want
+			mi.multimesh.mesh = _model(G["kind"], want)
+		mi.multimesh.buffer = gbuf[g]
+		var own := shade == null or int(G["lod"]) == 2
+		mi.cast_shadow = SHADOWS_OWN if own and Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if shade:
+			shade.visible = not own
+			if not own:
+				shade.custom_aabb = area
+				shade.multimesh.buffer = gbuf[g]
 	_mark -= 1
 	if _mark <= 0 and meadow:
 		_mark = 8

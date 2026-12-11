@@ -573,39 +573,48 @@ static func wildflowers(kind: String, seed := 17) -> ArrayMesh:
 	return st.commit()
 
 ## very simple trees for the far campaign map (a few dozen triangles each)
-static func far(kind: String) -> ArrayMesh:
+## `low`: no trunk and fewer faces, for the phone (hundreds of these fill the distance)
+static func far(kind: String, low := false) -> ArrayMesh:
 	leaf_now = {"umbrella": NEEDLES, "column": NEEDLES, "olive": SMALL, "willow": HANGING, "fruit": SMALL, "column_light": SMALL}.get(kind, BROAD)
 	var st := _st()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = kind.hash()
 	match kind:
 		"fir":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.25, 0.2, BARK, 4, 8.0)
-			tier(st, 1.4, 2.0, 3.4, NEEDLE, rng, 8.0, 5)
-			tier(st, 4.0, 1.3, 3.2, NEEDLE.lightened(0.1), rng, 8.0, 5)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.25, 0.2, BARK, 4, 8.0)
+			tier(st, 1.4, 2.0, 3.4, NEEDLE, rng, 8.0, 4 if low else 5)
+			tier(st, 4.0, 1.3, 3.2, NEEDLE.lightened(0.1), rng, 8.0, 4 if low else 5)
 		"umbrella":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0.3, 5.5, 0), 0.28, 0.18, Color(0.42, 0.28, 0.2), 4, 8.0)
-			lump(st, Vector3(0.3, 6.3, 0), Vector3(2.8, 1.0, 2.8), Color(0.16, 0.32, 0.16), rng, Vector3(0.3, 5.6, 0), 8.0, 6, 3)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0.3, 5.5, 0), 0.28, 0.18, Color(0.42, 0.28, 0.2), 4, 8.0)
+			lump(st, Vector3(0.3, 6.3, 0), Vector3(2.8, 1.0, 2.8), Color(0.16, 0.32, 0.16), rng, Vector3(0.3, 5.6, 0), 8.0, 5 if low else 6, 2 if low else 3)
 		"olive":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.3, 0.2, BARK_GREY, 4, 4.0)
-			lump(st, Vector3(0, 2.4, 0), Vector3(1.8, 1.1, 1.8), OLIVE, rng, Vector3(0, 2.0, 0), 4.0, 6, 3, 0.2)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.3, 0.2, BARK_GREY, 4, 4.0)
+			lump(st, Vector3(0, 2.4, 0), Vector3(1.8, 1.1, 1.8), OLIVE, rng, Vector3(0, 2.0, 0), 4.0, 5 if low else 6, 2 if low else 3, 0.2)
 		"chestnut":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 2.2, 0), 0.45, 0.3, BARK, 4, 7.0)
-			lump(st, Vector3(0, 4.3, 0), Vector3(2.9, 2.3, 2.9), Color(0.18, 0.33, 0.11), rng, Vector3(0, 3.9, 0), 7.0, 6, 4, 0.2)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 2.2, 0), 0.45, 0.3, BARK, 4, 7.0)
+			lump(st, Vector3(0, 4.3, 0), Vector3(2.9, 2.3, 2.9), Color(0.18, 0.33, 0.11), rng, Vector3(0, 3.9, 0), 7.0, 5 if low else 6, 3 if low else 4, 0.2)
 		"willow":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0.2, 2.6, 0), 0.3, 0.22, BARK_GREY, 4, 6.0)
-			lump(st, Vector3(0.2, 3.2, 0), Vector3(2.3, 1.8, 2.3), Color(0.44, 0.54, 0.23), rng, Vector3(0.2, 3.6, 0), 6.0, 6, 4, 0.2)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0.2, 2.6, 0), 0.3, 0.22, BARK_GREY, 4, 6.0)
+			lump(st, Vector3(0.2, 3.2, 0), Vector3(2.3, 1.8, 2.3), Color(0.44, 0.54, 0.23), rng, Vector3(0.2, 3.6, 0), 6.0, 5 if low else 6, 3 if low else 4, 0.2)
 		"fruit":
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.15, 0.12, BARK, 4, 4.0)
-			lump(st, Vector3(0, 2.5, 0), Vector3(1.3, 1.0, 1.3), Color(0.32, 0.47, 0.17), rng, Vector3(0, 2.2, 0), 4.0, 6, 3, 0.2)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.4, 0), 0.15, 0.12, BARK, 4, 4.0)
+			lump(st, Vector3(0, 2.5, 0), Vector3(1.3, 1.0, 1.3), Color(0.32, 0.47, 0.17), rng, Vector3(0, 2.2, 0), 4.0, 5 if low else 6, 2 if low else 3, 0.2)
 		"column", "column_light":
 			var col := Color(0.1, 0.22, 0.12) if kind == "column" else Color(0.32, 0.47, 0.18)
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.2, 0), 0.2, 0.16, BARK, 4, 9.0)
-			lump(st, Vector3(0, 5.0, 0), Vector3(0.95, 4.2, 0.95), col, rng, Vector3(0, 5.0, 0), 9.0, 5, 4, 0.1)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 1.2, 0), 0.2, 0.16, BARK, 4, 9.0)
+			lump(st, Vector3(0, 5.0, 0), Vector3(0.95, 4.2, 0.95), col, rng, Vector3(0, 5.0, 0), 9.0, 4 if low else 5, 3 if low else 4, 0.1)
 		_:
 			var col2 := LEAF if kind == "broad" else Color(0.42, 0.56, 0.22)
-			limb(st, Vector3(0, -0.3, 0), Vector3(0, 2.4, 0), 0.32, 0.22, BARK, 4, 6.0)
-			lump(st, Vector3(0, 4.1, 0), Vector3(2.4, 2.0, 2.4), col2, rng, Vector3(0, 3.8, 0), 6.0, 6, 4, 0.2)
+			if not low:
+				limb(st, Vector3(0, -0.3, 0), Vector3(0, 2.4, 0), 0.32, 0.22, BARK, 4, 6.0)
+			lump(st, Vector3(0, 4.1, 0), Vector3(2.4, 2.0, 2.4), col2, rng, Vector3(0, 3.8, 0), 6.0, 5 if low else 6, 3 if low else 4, 0.2)
 	return st.commit()
 
 # ---------------------------------------------------------------- scattering
@@ -656,6 +665,26 @@ static func material() -> ShaderMaterial:
 	return m
 
 ## one MultiMesh of a model at many points, each with its own turn, size and tint
+## let a planted MultiMesh throw its shadow with a much simpler shape: the same patch on the
+## ground for a fraction of the triangles (the leaves themselves cost a lot in the shadow pass)
+static func shade(mi: MultiMeshInstance3D, simple: Mesh) -> void:
+	if mi == null:
+		return
+	var m := mi.multimesh
+	var copy := MultiMesh.new()
+	copy.transform_format = MultiMesh.TRANSFORM_3D
+	copy.use_custom_data = true
+	copy.use_colors = true
+	copy.mesh = simple
+	copy.instance_count = m.instance_count
+	copy.buffer = m.buffer
+	var s := MultiMeshInstance3D.new()
+	s.multimesh = copy
+	s.material_override = mi.material_override
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.get_parent().add_child(s)
+
 static func scatter(parent: Node3D, mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float, mat: Material,
 		shadows := false, vis_end := 0.0) -> MultiMeshInstance3D:
 	if pts.is_empty():

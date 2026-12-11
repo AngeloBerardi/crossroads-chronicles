@@ -20,7 +20,7 @@ var _h := 240.0
 
 ## radius and spacing of the patch for each quality (0 = no blades at all)
 static func plan(quality: int) -> Array:
-	return [[], [36.0, 1.05], [48.0, 0.92]][clampi(quality, 0, 2)]
+	return [[], [34.0, 1.1], [46.0, 1.0]][clampi(quality, 0, 2)]
 
 ## height_fn(x, z) -> ground height; grass_fn(x, z) -> 0..1 how much grass may grow there
 func build(w: float, h: float, height_fn: Callable, grass_fn: Callable, palette: Array, dryness: float, snow: float, rng: RandomNumberGenerator) -> void:
@@ -86,14 +86,14 @@ func _patch(mesh: Mesh, mat: ShaderMaterial, spacing: float, rng: RandomNumberGe
 	mi.custom_aabb = AABB(Vector3(-2000, -200, -2000), Vector3(4000, 400, 4000))
 	add_child(mi)
 
-## seven curved blades
+## five curved blades
 static func tuft_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 7:
+	for k in 5:
 		var a := rng.randf() * TAU
 		var d := Vector3(cos(a), 0, sin(a))
-		var side := Vector3(-d.z, 0, d.x) * rng.randf_range(0.04, 0.062)
+		var side := Vector3(-d.z, 0, d.x) * rng.randf_range(0.05, 0.075)
 		var o := Vector3(rng.randf_range(-0.42, 0.42), -0.02, rng.randf_range(-0.42, 0.42))
 		var h := rng.randf_range(0.26, 0.56)
 		var lean := d * rng.randf_range(0.06, 0.22)
