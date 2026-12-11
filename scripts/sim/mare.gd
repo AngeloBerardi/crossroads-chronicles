@@ -504,7 +504,7 @@ static func _land(c: Campaign) -> void:
 	if li != from and not c.deeds.has("terra_%d" % li):
 		Ambizioni.count(c, "terra_%d" % li)
 		if li != Mappa.HOME:
-			c.gain_renown(8)
+			c.renown += 8
 
 # ---------------------------------------------------------------- pirates
 

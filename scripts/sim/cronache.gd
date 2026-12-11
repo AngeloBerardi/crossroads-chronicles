@@ -294,7 +294,7 @@ static func raid(c: Campaign, site_id: int) -> void:
 	s["used"] = c.day()
 	Eroe.deed(c, "misericordia", -2)
 	Eroe.deed(c, "onore", -1)
-	Eroe.learn(c, 15.0)
+	Eroe.practice(c, "furfanteria", 15.0)
 	var gain := c.rng.randi_range(80, 180)
 	c.gold += gain
 	c.food += 30
@@ -373,9 +373,9 @@ static func room_for(c: Campaign, g: String) -> int:
 ## what the company pays (x) and gets (y) as a share of the market price, before duty;
 ## selling never beats buying in the same square
 static func factors(c: Campaign) -> Vector2:
-	var buy := (0.88 if has(c, "trade") else 1.0) * (1.0 - Eroe.fx(c, "price") * 0.5) \
+	var buy := (0.88 if has(c, "trade") else 1.0) * (1.0 - 0.02 * Eroe.old_level(c, "commercio")) \
 		* (1.0 - Eroe.fx(c, "price")) * (1.0 - Commercio.discount(c))
-	var sell := (0.9 if has(c, "trade") else 0.82) * (1.0 + Eroe.fx(c, "price") * 1.5)
+	var sell := (0.9 if has(c, "trade") else 0.82) * (1.0 + 0.02 * Eroe.old_level(c, "commercio") + Eroe.fx(c, "price"))
 	return Vector2(buy, minf(sell, buy * 0.95))
 
 ## the company's pace on a made road, for reckoning journeys (map units an hour)
@@ -441,7 +441,7 @@ static func trade(c: Campaign, t: Dictionary, g: String, qty: int) -> String:
 		if int(c.cargo[g]) <= 0:
 			c.cargo.erase(g)
 		t["stock"][g] = float(t["stock"].get(g, 0.0)) + n
-		Eroe.learn(c, n * Borghi.GOODS[g]["base"] / 60.0)
+		Eroe.practice(c, "commercio", n * Borghi.GOODS[g]["base"] / 60.0)
 	t["prices"][g] = Borghi.price(t, g)
 	Commercio.record(c, t)
 	return ""
@@ -500,7 +500,7 @@ static func take_town(c: Campaign, t: Dictionary) -> void:
 	t["f"] = "player"
 	t["garrison"] = 50
 	c.rep[old] = c.rep.get(old, 0) - 40
-	c.gain_renown(20)
+	c.renown += 20
 	c._note("%s è vostra! La compagnia ha un feudo.", [t["name"]])
 
 ## The player's realm's lords can be attacked by realms at war with you (handled by sieges in Campaign._new_day).
@@ -598,12 +598,12 @@ static func duel_self(c: Campaign) -> Dictionary:
 	var worn := 0
 	for v in Armeria.armour(c).values():
 		worn += int(v)
-	var skill := clampf(0.1 + int(c.hero.get("lvl", 1)) * 0.025 + Eroe.fx(c, "duel"), 0.0, 1.0)
+	var skill := clampf(Eroe.sk(c, str(Armeria.SKILL_OF.get(weapon, "una_mano"))) / 200.0, 0.0, 1.0)
 	var power := clampf(1.0 + (float(mel.get("dmg", 6)) - float(WEAPON_BASE[weapon])) * 0.05 + float(m["atk"]) * 0.012, 0.75, 1.5)
 	var helms := ["", "cap", "kettle", "sallet", "armet", "armet"]
 	var helm: String = helms[clampi(int(Armeria.item(str(c.gear.get("testa", ""))).get("t", 0)), 0, 5)]
 	return {"name": str(c.hero["name"]), "weapon": weapon, "shield": not (lo["shield"] as Dictionary).is_empty(),
-		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.fx(c, "duel") * 40.0, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
+		"hp": clampf(100.0 + float(m["hp"]) * 0.5 + Eroe.sk(c, "atletica") / 6.0 + Eroe.fx(c, "cap_hp") * 0.5, 90.0, 200.0) * (Sorte.HURT_HP + 0.05 if c.wound > 0 else 1.0), "armor": clampf(3.0 + float(m["armor"]) * 1.1, 2.0, 11.0),
 		"skill": skill, "power": power, "helm": helm,
 		"armour": "cloth" if worn < 18 else ("mail" if worn < 40 else "plate"), "look": c.hero["look"]}
 

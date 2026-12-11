@@ -264,7 +264,7 @@ func _dock() -> void:
 
 ## badges on the dock: perks to spend, men to promote, quests, trade orders
 func dock_badges() -> void:
-	var perks := Eroe.open_perks(c)
+	var perks := Capitano.points(c)
 	var promo := Truppe.waiting(c)
 	var want := {"personaggio": perks, "truppe": promo, "missioni": c.quests.size(), "mercante": Commercio.taken_orders(c).size()}
 	for k in dock_medals:

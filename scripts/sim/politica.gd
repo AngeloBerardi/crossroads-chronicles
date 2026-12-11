@@ -101,7 +101,7 @@ static func daily(c: Campaign) -> void:
 	if has(c, f, "feudi_ereditari"):
 		gain += fiefs * 0.1
 	if has(c, f, "oratori"):
-		gain += 1.0 if Eroe.fx(c, "charm") > 0.0 else -1.0
+		gain += 1.0 if Eroe.sk(c, "fascino") >= 100 else -1.0
 	if has(c, f, "servitu") or has(c, f, "commons"):
 		for t in mine:
 			var nv := c.sites.filter(func(s): return s["kind"] == "villaggio" and int(s.get("town", -1)) == int(t["id"])).size()
@@ -173,7 +173,7 @@ static func propose(c: Campaign, p: String) -> String:
 		else:
 			c.policies[f].erase(p)
 		c._note("Il consiglio approva: %s %s.", [POLICIES[p]["name"], "entra in vigore" if enact else "è abolita"])
-		Eroe.learn(c, 10.0)
+		Eroe.practice(c, "fascino", 10.0)
 		return "Il consiglio vota con voi."
 	c._note("Il consiglio respinge la proposta su %s.", [POLICIES[p]["name"]])
 	return "Il consiglio vi vota contro."
@@ -346,7 +346,7 @@ static func push(c: Campaign, did: int, o: String, amount: int) -> String:
 			c.influence -= amount
 			d["push"][o] = int(d["push"].get(o, 0)) + amount
 			d["mine"] = o
-			Eroe.learn(c, 3.0)
+			Eroe.practice(c, "fascino", 3.0)
 			return ""
 	return "Decisione chiusa."
 

@@ -79,8 +79,11 @@ func battle_finished(res: Dictionary) -> void:
 		goto("menu")
 		return
 	if campaign and battle_from in ["tourney", "duel", "practice"]:
-		# fighting in person teaches
-		Eroe.learn(campaign, 22.0 if res["winner"] == 0 else 12.0)
+		# fighting in person teaches the weapon in hand
+		var lo := Armeria.loadout(campaign)
+		var sk: String = Armeria.SKILL_OF.get((lo["melee"] as Dictionary).get("k", "spada"), "una_mano")
+		Eroe.practice(campaign, sk, 18.0 if res["winner"] == 0 else 8.0)
+		Eroe.practice(campaign, "atletica", 4.0)
 	if battle_from == "practice" and campaign:
 		if res["winner"] == 0:
 			campaign.gain_xp(20)

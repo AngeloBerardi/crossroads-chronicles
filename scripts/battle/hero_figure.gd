@@ -305,6 +305,8 @@ static func _shield(st: Sculpt, look: Dictionary, c: Vector3, h: float, w: float
 static func bust(look: Dictionary) -> ArrayMesh:
 	var st := Figures._st()
 	_torso_standing(st, look)
+	# the torso brings only the shield arm: the other one comes with the sword, which a bust has not
+	_arm(st, look, Vector3(0.262, 1.385, 0.0), Vector3(0.315, 1.13, 0.02), Vector3(0.3, 1.0, -0.19))
 	return _finish(st.commit(), look)
 
 static func _torso_standing(st: Sculpt, look: Dictionary) -> void:

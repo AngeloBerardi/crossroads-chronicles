@@ -3,6 +3,7 @@ extends Node
 ## L.t("Battaglia rapida") -> "Quick battle" when Settings.lang == "en".
 
 const IT := {
+	"ramo_condotta": "Condotta",
 	# the troops of the far cultures
 	"unit_bor_levy": "Leva del Nord",
 	"unit_bor_axes": "Asce lunghe",
@@ -436,6 +437,7 @@ const EN := {
 	"in miseria": "destitute",
 	"fiorente": "thriving",
 	"ricchissima": "very rich",
+	"ramo_condotta": "Leadership",
 }
 
 ## Lingue del gioco: sigla -> nome scritto nella propria lingua.

@@ -4,7 +4,7 @@ Richiesta dell'11 dicembre 2026. Questo file serve a ripartire senza rifare lo s
 
 ## Stato
 - [x] Caricamento (schermata iniziale e di passaggio): vedi `scripts/ui/loading.gd`
-- [x] Albero unico dei talenti (sei rami, `scripts/sim/capitano.gd`; via attributi e abilità)
+- [x] Albero unico dei talenti
 - [x] Mondo grande: continenti, climi, mare (`mappa.gd`, `mare.gd`, `relief.gd`, `atlas.gd`)
 - [x] Flora e fauna per bioma (`flora.gd`, `fauna.gd`, `beasts.gd`)
 - [x] Truppe per cultura: sette culture da 7 truppe più 15 truppe di gloria dei regni (64 nuovi tipi, circa 100 in tutto); modelli in `troop_specs.gd` e `troop_models.gd`

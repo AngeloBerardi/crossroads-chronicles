@@ -352,7 +352,7 @@ static func take_ransom(c: Campaign, hid: int) -> int:
 	c.gold += v
 	h["pris"] = ""
 	c.lord_prisoners.erase(hid)
-	Eroe.learn(c, 8.0)
+	Eroe.practice(c, "furfanteria", 8.0)
 	c._note("Il riscatto di %s frutta %d fiorini.", [h["name"], v])
 	return v
 
@@ -382,9 +382,10 @@ static func pass_to_heir(c: Campaign, hid: int) -> void:
 	var old: String = c.hero["name"]
 	c.hero["name"] = h["name"]
 	c.hero["lvl"] = maxi(1, int(c.hero["lvl"]) / 2)
-	# the heir learns his own way: the talents are chosen anew, with a few points of his upbringing
+	# the heir learns his own way, with two points of his upbringing
 	c.hero["tal"] = {}
-	c.hero["free"] = 4
+	c.hero["sk"] = {}
+	c.hero["bonus"] = 2
 	c.hero["born"] = int(h["born"])
 	h["alive"] = false
 	h["became_captain"] = true
@@ -395,15 +396,15 @@ static func pass_to_heir(c: Campaign, hid: int) -> void:
 ## goals: "sposa" (courtship), "clan" (join your realm), "pace" (peace with his realm), "esercito" (join your army)
 const PERS_GOALS := {"sposa": {"need": 4, "name": "Corteggiamento"}, "clan": {"need": 5, "name": "Cambiare bandiera"},
 	"pace": {"need": 4, "name": "Pace tra i regni"}, "esercito": {"need": 3, "name": "Unirsi al vostro esercito"}}
-## arguments: [key, text, manner, trait the listener must like, risk 0 safe 1 bold 2 reckless]
+## arguments: [key, text, skill, trait the listener must like, risk 0 safe 1 bold 2 reckless]
 const ARGS := [
-	["onore", "Parlo da uomo di parola: quello che prometto, mantengo.", "Fascino", "onorevole", 0],
-	["oro", "Ci sarà di che arricchirsi, per voi e per i vostri.", "Commercio", "avido", 1],
-	["paura", "Chi mi sta contro, di solito, se ne pente.", "Furfanteria", "crudele", 2],
-	["prudenza", "Pensateci bene: è la scelta più saggia per la vostra casa.", "Amministrare", "prudente", 0],
-	["gloria", "Insieme faremo cose di cui si canterà per generazioni.", "Comando", "ambizioso", 1],
-	["fascino", "Lasciate che vi racconti chi sono davvero.", "Fascino", "", 1],
-	["tattica", "Guardate la mappa: la guerra dice che ho ragione io.", "Tattica", "", 2],
+	["onore", "Parlo da uomo di parola: quello che prometto, mantengo.", "fascino", "onorevole", 0],
+	["oro", "Ci sarà di che arricchirsi, per voi e per i vostri.", "commercio", "avido", 1],
+	["paura", "Chi mi sta contro, di solito, se ne pente.", "furfanteria", "crudele", 2],
+	["prudenza", "Pensateci bene: è la scelta più saggia per la vostra casa.", "amministrare", "prudente", 0],
+	["gloria", "Insieme faremo cose di cui si canterà per generazioni.", "comando", "ambizioso", 1],
+	["fascino", "Lasciate che vi racconti chi sono davvero.", "fascino", "", 1],
+	["tattica", "Guardate la mappa: la guerra dice che ho ragione io.", "tattica", "", 2],
 ]
 
 static func persuade_start(c: Campaign, hid: int, goal: String) -> Dictionary:
@@ -427,7 +428,7 @@ static func _pick_args(c: Campaign, salt: int) -> Array:
 static func arg_chance(c: Campaign, h: Dictionary, i: int) -> float:
 	var a: Array = ARGS[i]
 	var base: float = [0.72, 0.5, 0.32][int(a[4])]
-	base += Eroe.fx(c, "charm") + minf(0.14, int(c.hero.get("lvl", 1)) * 0.008) + int(h["rel"]) / 250.0
+	base += Eroe.sk(c, a[2]) / 700.0 + int(h["rel"]) / 250.0
 	if a[3] != "" and a[3] == h["trait"]:
 		base += 0.15
 	elif a[3] != "":
@@ -454,7 +455,8 @@ static func persuade_turn(c: Campaign, st: Dictionary, i: int) -> Dictionary:
 		h["rel"] = int(h["rel"]) - 1
 	else:
 		txt = "Non lo smuove."
-	Eroe.learn(c, 7.0)
+	Eroe.practice(c, a[2], 4.0)
+	Eroe.practice(c, "fascino", 3.0)
 	st["got"] = maxi(0, int(st["got"]) + gain)
 	st["left"] = int(st["left"]) - 1
 	(st["log"] as Array).append(txt)
@@ -515,7 +517,7 @@ static func conclude(c: Campaign, goal: String, hid: int) -> String:
 			c.spouse = h["name"]
 			for m in members_of(c, old_clan):
 				m["rel"] = int(m["rel"]) + 10
-			c.gain_renown(25)
+			c.renown += 25
 			c._note("Il capitano sposa %s. Nozze in grande stile.", [h["name"]])
 			return "Le nozze sono celebrate."
 		"clan":

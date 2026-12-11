@@ -83,7 +83,7 @@ func _refresh() -> void:
 	for t in TABS:
 		var key: String = t[0]
 		var badge := ""
-		if key == "personaggio" and Eroe.open_perks(c) > 0:
+		if key == "personaggio" and Capitano.points(c) > 0:
 			badge = "!"
 		if key == "truppe" and _promotable() > 0:
 			badge = str(_promotable())
@@ -178,7 +178,38 @@ func _promotable() -> int:
 
 # ================================================================ character
 func _personaggio(body: Control) -> void:
-	TalentSky.build(self, body)
+	if sub != "abilita":
+		TalentSky.build(self, body)
+		return
+	var cols := _columns(body, [360, 0])
+	var left: VBoxContainer = cols[0]
+	var right: VBoxContainer = cols[1]
+	var h := c.hero
+	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Indole"]], "abilita", func(k):
+		sub = k
+		_refresh())
+	left.add_child(UI.label(str(h["name"]), 30, UI.BRASS))
+	left.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]) + "  ·  " + L.t(str(h.get("origin", "")).capitalize()), 19, UI.MUTED))
+	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 10))
+	left.add_child(UI.label(L.t("Esperienza %d / %d") % [int(h["xp"]), c.xp_next()], 15, UI.MUTED))
+	left.add_child(UI.section(L.t("Tratti")))
+	for t in Eroe.TRAITS:
+		var tv := Eroe.trait_val(c, t)
+		left.add_child(UI.label(L.t(Eroe.trait_label(c, t)), 17, UI.GREEN.lightened(0.3) if tv > 0 else (UI.RED.lightened(0.3) if tv < 0 else UI.MUTED)))
+	right.add_child(UI.section(L.t("Cosa ti danno talenti e compagni")))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 2)
+	right.add_child(grid)
+	for key in Capitano.FX_TEXT:
+		var d: Array = Capitano.FX_TEXT[key]
+		var v := Eroe.fx(c, key)
+		if absf(v) < 0.001:
+			continue
+		grid.add_child(UI.label(TalentSky.words(d[0], int(round(v * float(d[1])))), 15, UI.PARCH))
+	if grid.get_child_count() == 0:
+		right.add_child(UI.wrap(L.t("Nessun talento imparato ancora."), 16, UI.MUTED))
 
 # ================================================================ inventory
 func _inventario(body: Control) -> void:
@@ -221,8 +252,8 @@ func _inventario(body: Control) -> void:
 			if ids.is_empty():
 				left.add_child(UI.label(L.t("Bottega vuota."), 18, UI.MUTED))
 		"fucina":
-			left.add_child(UI.wrap(L.t("Con ferro (dal mercato) e fiorini il capitano forgia armi. I talenti della fucina, nel ramo Armi, la rendono meno cara e migliore. Le armi vecchie si fondono in ferro."), 15, UI.MUTED))
-			left.add_child(UI.label(L.t("Ferro nei carri: %d  ·  armi fino al rango %d") % [int(c.cargo.get("ferro", 0)), Armeria.forge_best(c)], 17, UI.BRASS))
+			left.add_child(UI.wrap(L.t("Con ferro (dal mercato) e fiorini il capitano forgia armi. Più sale Forgiare, meno costa e più si può fare. Le armi vecchie si fondono in ferro."), 15, UI.MUTED))
+			left.add_child(UI.label(L.t("Ferro nei carri: %d  ·  Forgiare %d") % [int(c.cargo.get("ferro", 0)), Eroe.sk(c, "forgiare")], 17, UI.BRASS))
 			for id in Armeria.forgeable(c):
 				var iid: String = id
 				var fc := Armeria.forge_cost(c, id)
@@ -513,7 +544,7 @@ func _prigionieri(body: Control) -> void:
 	if not c.prisoners.is_empty():
 		right.add_child(UI.button(L.t("Offri di passare con voi"), func():
 			_say(Mondo.recruit_prisoners(c))
-			Eroe.learn(c, 4.0)
+			Eroe.practice(c, "comando", 4.0)
 			_refresh(), 0, 46))
 		right.add_child(UI.button(L.t("Liberali (misericordia)"), func():
 			c.prisoners = {}

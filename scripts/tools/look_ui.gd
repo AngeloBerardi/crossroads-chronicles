@@ -42,8 +42,7 @@ func run() -> void:
 	cc.hero["lvl"] = 6
 	cc.hero["name"] = "Angelo"
 	Capitano.take(cc, "compagnia")
-	for id in ["alba", "paga", "massa", "racconti", "polso", "stoccata", "scudo_braccio"]:
-		Capitano.take(cc, id)
+	Capitano.take(cc, "alba")
 	Truppe.add(cc, "militia", 6)
 	Truppe.add(cc, "spears", 5)
 	Truppe.add(cc, "xbows", 4)
@@ -148,7 +147,7 @@ func run() -> void:
 		cc.wound = 0
 		ws._close()
 	for pair in [["albero", "truppe", "albero"], ["truppe", "truppe", ""], ["prigionieri", "truppe", "prigionieri"], ["clan", "clan", ""], ["talenti", "personaggio", ""],
-			["inventario", "inventario", ""], ["missioni", "missioni", ""], ["mercante", "mercante", ""], ["regno", "regno", ""], ["enciclopedia", "enciclopedia", ""]]:
+			["abilita", "personaggio", "abilita"], ["inventario", "inventario", ""], ["missioni", "missioni", ""], ["mercante", "mercante", ""], ["regno", "regno", ""], ["enciclopedia", "enciclopedia", ""]]:
 		if _want(pair[0]):
 			ws.open_book(pair[1], pair[2], -1)
 			await _snap(pair[0])

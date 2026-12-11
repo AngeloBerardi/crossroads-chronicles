@@ -47,8 +47,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Cronache (tutto il resto del mondo) | `scripts/sim/cronache.gd` (`Cronache`, statico: stagioni e meteo, viveri, merci, bottega del capitano, compagni, villaggi/monasteri/locande/rovine, tornei, feudi, diplomazia, eventi di strada) |
 | Mondo vivo | `scripts/sim/mondo.gd` (`Mondo`, statico: signori con carattere e dialoghi, carovane e contadini, prigionieri, promozioni, incarichi, botteghe, marescialli, regni che cadono) |
 | Signoria | `scripts/sim/regno.gd` (`Regno`, statico: feudi con edifici/tasse/lealtà/governatore, signoria tua, clan e squadre, carovane tue, feste e matrimonio, taglie, razzie, covi) |
-| Eroe (attributi, abilità, tratti, ruoli) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
-| Talenti del capitano (quattro rami, un punto a livello; `Eroe.fx` li somma) | `scripts/sim/capitano.gd` (`Capitano`, statico) |
+| Eroe (mestieri derivati, tratti, ruoli; `practice` dà esperienza; `Eroe.fx` e `Eroe.sk` sono l'unico punto da cui le regole leggono il capitano) | `scripts/sim/eroe.gd` (`Eroe`, statico) |
+| Albero unico dei talenti (sei rami, sei righe, bivi che si escludono; ogni effetto ha la sua frase in `FX_TEXT`) | `scripts/sim/capitano.gd` (`Capitano`, statico) |
 | Truppe delle sette culture (nord, steppa, monti, deserto, savana, foresta, isole; 7 unità ciascuna, più 15 truppe di gloria dei regni): numeri, reclutatori, descrizioni | `scripts/core/data.gd` (`DB.UNITS`, `DB.CULTURES`, `DB.RECRUITS`, `DB.UNIQUE`, `DB.UNIT_ABOUT`), alberi in `Truppe.TREE` |
 | Modelli 3D delle truppe nuove: elmi, armi, scudi, cavalcature (cavallo, cammello, elefante con torre, bufalo) | `scripts/battle/troop_specs.gd` (`TroopSpecs.SPECS`, dati) e `troop_models.gd` (`TroopModels`, disegno); `Figures.soldier` li usa per gli id sconosciuti. Colori: evitare i rapporti della pelle (g/r 0,74-0,84 e b/r 0,55-0,66) in `soldier_colors.gdshaderinc` |
 | Uomini della compagnia: pile per tipo, tetto di uomini, albero a cinque gradi, promozioni | `scripts/sim/truppe.gd` (`Truppe`, statico); in battaglia i blocchi per tipo li fa `BattleSim.setup` |

@@ -192,7 +192,7 @@ static func open_slots(c: Campaign, n: Dictionary) -> int:
 	return clampi(k + int(Eroe.fx(c, "slots")), 0, 6)
 
 static func slot_cost(c: Campaign, s: Dictionary) -> int:
-	return int(DB.unit(s["type"])["cost"] * int(s["men"]) / 10.0 * (1.0 - minf(0.5, Eroe.fx(c, "recruit"))))
+	return int(DB.unit(s["type"])["cost"] * int(s["men"]) / 10.0 * (1.0 - Eroe.fx(c, "recruit") - 0.03 * Eroe.old_level(c, "carisma")))
 
 static func recruit(c: Campaign, nid: int, slot: int) -> String:
 	var n: Dictionary = c.notables[nid]
@@ -212,7 +212,8 @@ static func recruit(c: Campaign, nid: int, slot: int) -> String:
 	Truppe.normalize(c)
 	c.gold -= cost
 	n["slots"][slot] = {}
-	Eroe.learn(c, 3.0)
+	Eroe.practice(c, "comando", 2.0)
+	Eroe.practice(c, "fascino", 1.0)
 	return ""
 
 # ================================================================= daily life
@@ -499,7 +500,7 @@ static func rush_cost(c: Campaign, t: Dictionary) -> int:
 	if (t["queue"] as Array).is_empty():
 		return 0
 	var missing := build_points(t, t["queue"][0]) - float(t["prog"])
-	return int(missing * (1.0 - minf(0.6, Eroe.fx(c, "build"))))
+	return int(missing * (1.0 - Eroe.fx(c, "build")) * (1.0 - Eroe.sk(c, "ingegneria") / 800.0))
 
 static func rush(c: Campaign, tid: int) -> String:
 	var t: Dictionary = c.towns[tid]
@@ -510,7 +511,8 @@ static func rush(c: Campaign, tid: int) -> String:
 		return "Oro insufficiente."
 	c.gold -= cost
 	t["prog"] = build_points(t, t["queue"][0])
-	Eroe.learn(c, 10.0)
+	Eroe.practice(c, "ingegneria", 6.0)
+	Eroe.practice(c, "amministrare", 4.0)
 	_town_day_finish(c, t)
 	return ""
 
@@ -530,7 +532,7 @@ static func rent(c: Campaign, t: Dictionary) -> int:
 		r *= 1.15
 	if float(t["loyal"]) < 30.0:
 		r *= 0.7
-	r *= 1.0 + Eroe.fx(c, "tax")
+	r *= 1.0 + Eroe.fx(c, "tax") + Eroe.sk(c, "amministrare") / 1000.0
 	# villages bound to the fief pay their share
 	for s in c.sites:
 		if s["kind"] == "villaggio" and int(s.get("town", -1)) == int(t["id"]) and c.day() >= int(s.get("looted", -99)):
@@ -583,7 +585,7 @@ static func buy_produce(c: Campaign, sid: int, qty: int) -> String:
 	c.cargo[s["prod"]] = int(c.cargo.get(s["prod"], 0)) + qty
 	if GOODS[s["prod"]].get("food", false):
 		c.food += qty * 2
-	Eroe.learn(c, 1.0)
+	Eroe.practice(c, "commercio", 1.0)
 	return ""
 
 static func take_supplies(c: Campaign, sid: int) -> String:
@@ -597,7 +599,7 @@ static func take_supplies(c: Campaign, sid: int) -> String:
 	c.rep[f] = int(c.rep.get(f, 0)) - 4
 	Regno.add_crime(c, f, 12)
 	Eroe.deed(c, "misericordia", -1)
-	Eroe.learn(c, 6.0)
+	Eroe.practice(c, "furfanteria", 6.0)
 	return "Gli abitanti consegnano viveri e merce, a denti stretti."
 
 static func loot(c: Campaign, sid: int) -> String:
@@ -616,7 +618,7 @@ static func loot(c: Campaign, sid: int) -> String:
 	Regno.add_crime(c, f, 30)
 	Eroe.deed(c, "misericordia", -2)
 	Eroe.deed(c, "onore", -1)
-	Eroe.learn(c, 15.0)
+	Eroe.practice(c, "furfanteria", 15.0)
 	c._note("Avete razziato %s: %d fiorini, viveri e merce.", [s["name"], gold])
 	return "Il villaggio brucia alle vostre spalle."
 
@@ -759,10 +761,10 @@ static func _reward(c: Campaign, n: Dictionary) -> void:
 	c.gold += int(iss["reward"])
 	n["rel"] = int(n["rel"]) + 8
 	n["power"] = mini(300, int(n["power"]) + 10)
-	c.gain_renown(4)
+	c.renown += 4
 	c.gain_xp(50)
 	Eroe.deed(c, "onore", 1)
-	Eroe.learn(c, 12.0)
+	Eroe.practice(c, "fascino", 12.0)
 	if Eroe.fx(c, "rel") > 0.0:
 		n["rel"] = int(n["rel"]) + 2
 	var f := home_realm(c, n["home"])

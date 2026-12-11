@@ -81,7 +81,7 @@ static func men(c: Campaign) -> int:
 
 static func cap(c: Campaign) -> int:
 	return 14 + 2 * int(c.hero.get("lvl", 1)) + int(Eroe.fx(c, "men")) + 8 * Politica.clan_tier(c) \
-		+ int(c.hero.get("lvl", 1))
+		+ 2 * Eroe.old_level(c, "comando")
 
 static func room(c: Campaign) -> int:
 	return maxi(0, cap(c) - men(c))
@@ -187,7 +187,7 @@ static func promote(c: Campaign, from: String, to: String, n: int) -> String:
 	if not placed:
 		regs.append({"type": to, "men": n, "xp": keep, "px": 0})
 	normalize(c)
-	Eroe.learn(c, 2.0 + n * 0.5)
+	Eroe.practice(c, "comando", 2.0 + n * 0.5)
 	c._note("%d uomini promossi: ora sono %s.", [n, "unit_" + to])
 	Ambizioni.count(c, "promoted", n)
 	return ""

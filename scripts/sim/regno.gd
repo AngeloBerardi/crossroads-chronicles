@@ -35,7 +35,7 @@ static func _old_rent(c: Campaign, t: Dictionary) -> int:
 	r *= 1.0 + 0.2 * int(t["build"]["mercato"])
 	if str(t["gov"]) != "":
 		r *= 1.2
-	r *= 1.0 + Eroe.fx(c, "tax")
+	r *= 1.0 + Eroe.fx(c, "tax") + Eroe.sk(c, "amministrare") / 1000.0
 	var f := Politica.my_realm(c)
 	if Politica.has(c, f, "mercato"):
 		r *= 1.15
@@ -75,7 +75,7 @@ static func fief_day(c: Campaign) -> void:
 			continue
 		fief(t)
 		# loyalty, food, revolts and buildings live in Borghi; here the garrison and its wages
-		t["garrison"] = mini(int(t["garrison"]) + int(Eroe.fx(c, "garrison")), garrison_cap(t))
+		t["garrison"] = mini(int(t["garrison"]), garrison_cap(t))
 		c.gold -= Borghi.garrison_wage(t)
 		if c.day() % 7 == 0 and int(t["build"].get("caserma", 0)) > 0:
 			for u in t["pool"]:
@@ -250,7 +250,7 @@ static func attend(c: Campaign) -> String:
 			c.lords[k]["rel"] = int(c.lords[k]["rel"]) + 4
 			c.lords[k]["met"] = true
 	c.rep[f] = int(c.rep.get(f, 0)) + 4
-	c.gain_renown(3)
+	c.renown += 3
 	c.gain_xp(30)
 	if c.court.is_empty() and c.spouse == "":
 		var ladies: Array = LADIES.get(f, ["Madonna Lucia"])
@@ -263,7 +263,7 @@ static func woo(c: Campaign) -> Dictionary:
 	if c.feast.get("wooed", false):
 		return {"say": "Avete già parlato con lei a questa festa."}
 	c.feast["wooed"] = true
-	var chance := 0.45 + Eroe.fx(c, "charm") * 1.5 + 0.002 * c.renown
+	var chance := 0.45 + 0.08 * Eroe.old_level(c, "carisma") + 0.002 * c.renown
 	if c.rng.randf() < chance:
 		c.court["prog"] = int(c.court["prog"]) + 1
 		return {"say": "Sorride, e vi concede un ballo. «Tornate alla prossima festa, capitano.»", "ok": true}

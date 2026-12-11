@@ -245,7 +245,7 @@ func smoke() -> void:
 	print("smoke: book")
 	c.gold += 5000
 	c.influence += 300
-	Eroe.learn(c, 400.0)
+	Eroe.practice(c, "comando", 400.0)
 	Armeria.add(c, "spada_lunga")
 	Armeria.add(c, "arco_lungo")
 	Armeria.add(c, "frecce")
@@ -478,8 +478,7 @@ func smoke() -> void:
 	c.event = -1
 	print("smoke: panels")
 	c.gold += 5000
-	Capitano.take(c, "polso")
-	Capitano.take(c, "scudo_braccio")
+	Capitano.take(c, "lama")
 	Cronache.buy_equip(c, "arma", 2)
 	Cronache.trade(c, c.towns[0], "vino", 5)
 	print("smoke: duel")
@@ -621,6 +620,7 @@ func shots(dir: String) -> void:
 	Armeria.add(cc, "spada_lunga")
 	Armeria.add(cc, "cotta")
 	Armeria.add(cc, "arco_caccia")
+	cc.hero["sk"]["comando"] = 95
 	cc.hero["lvl"] = 6
 	Capitano.take(cc, "compagnia")
 	Capitano.take(cc, "alba")

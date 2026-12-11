@@ -7,7 +7,7 @@ const HURT_HP := 0.6          # a wounded captain fights with this share of his 
 const HURT_PACE := 0.92       # and the company marches slower
 
 static func heal_days(c: Campaign, base: int) -> int:
-	var help := minf(0.6, Eroe.fx(c, "wound"))
+	var help := minf(0.5, Eroe.sk(c, "medicina") / 500.0 + Eroe.sk(c, "atletica") / 600.0)
 	if Cronache.has(c, "medic"):
 		help += 0.2
 	return maxi(1, int(round(base * (1.0 - help))))
@@ -35,7 +35,7 @@ static func after_battle(c: Campaign, foe: Dictionary, won: bool, res: Dictionar
 	var chance := 0.4 if foe.get("kind", "") == "lord" else 0.16
 	if down:
 		chance += 0.3
-	chance *= 1.0 - minf(0.6, Eroe.fx(c, "capture"))
+	chance -= Eroe.sk(c, "cavalcare") / 1000.0
 	chance *= [0.4, 1.0, 1.25, 1.4][clampi(c.diff, 0, 3)]
 	if c.rng.randf() < chance:
 		capture(c, foe)
@@ -51,7 +51,7 @@ static func capture(c: Campaign, foe: Dictionary) -> void:
 	c._note("Il capitano è stato catturato (%s).", [c.captive["by"]])
 
 static func escape_chance(c: Campaign) -> float:
-	var k := 0.25 + Eroe.fx(c, "escape") + int(c.hero.get("lvl", 1)) * 0.01 - 0.08 * int(c.captive.get("tries", 0))
+	var k := 0.25 + Eroe.sk(c, "atletica") / 400.0 + Eroe.sk(c, "furfanteria") / 400.0 - 0.08 * int(c.captive.get("tries", 0))
 	return clampf(k, 0.1, 0.8)
 
 static func pay(c: Campaign) -> String:
@@ -68,7 +68,8 @@ static func pay(c: Campaign) -> String:
 ## a try in the night: true if the captain gets away
 static func escape(c: Campaign) -> bool:
 	if c.rng.randf() < escape_chance(c):
-		Eroe.learn(c, 50.0)
+		Eroe.practice(c, "atletica", 25.0)
+		Eroe.practice(c, "furfanteria", 25.0)
 		c._note("Il capitano fugge nella notte e ritrova i suoi.")
 		_free(c, 1)
 		return true
