@@ -656,6 +656,26 @@ static func material() -> ShaderMaterial:
 	return m
 
 ## one MultiMesh of a model at many points, each with its own turn, size and tint
+## let a planted MultiMesh throw its shadow with a much simpler shape: the same patch on the
+## ground for a fraction of the triangles (the leaves themselves cost a lot in the shadow pass)
+static func shade(mi: MultiMeshInstance3D, simple: Mesh) -> void:
+	if mi == null:
+		return
+	var m := mi.multimesh
+	var copy := MultiMesh.new()
+	copy.transform_format = MultiMesh.TRANSFORM_3D
+	copy.use_custom_data = true
+	copy.use_colors = true
+	copy.mesh = simple
+	copy.instance_count = m.instance_count
+	copy.buffer = m.buffer
+	var s := MultiMeshInstance3D.new()
+	s.multimesh = copy
+	s.material_override = mi.material_override
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.get_parent().add_child(s)
+
 static func scatter(parent: Node3D, mesh: Mesh, pts: Array, rng: RandomNumberGenerator, s0: float, s1: float, mat: Material,
 		shadows := false, vis_end := 0.0) -> MultiMeshInstance3D:
 	if pts.is_empty():

@@ -1,6 +1,6 @@
 // Shared by soldier.gdshader and soldier_ink.gdshader: the animation in the vertex stage.
 // INSTANCE_CUSTOM: r = phase, g = moving (0 still, up to 1.3 a walk or a trot, above a run or a
-// gallop), b = blow (0..1), a = team (0/1) + 2 if selected.
+// gallop, below 0 fallen), b = blow (0..1), a = team (0/1) + 2 if selected.
 // UV2 is the rig (Sculpt.pack): x = limb + w1 / 2, y = int(w2 * 100) + w3 / 2.
 // Limbs: 1 fore left, 2 fore right, 3 hind left, 4 hind right, 5 neck and head, 6 tail,
 // 7 horse body and rider, 8 left leg, 9 right leg, 10 left arm, 11 weapon arm, 12 upper body,
@@ -31,7 +31,8 @@ vec2 stride(float u, float duty, float swing, float fold) {
 }
 
 void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time) {
-	float mv = c.g;
+	float alive = step(-0.5, c.g);
+	float mv = max(c.g, 0.0);
 	float blow = c.b;
 	float id = c.r;
 	float limb = floor(rig.x + 0.001);
@@ -82,13 +83,13 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 		} else if (limb < 5.5) {
 			float nod = gait == 3.0 ? 0.13 * sin(t * PI2 + 1.4) : (gait == 1.0 ? 0.055 * sin(t * PI2 * 2.0) : 0.03 * sin(t * PI2 * 2.0));
 			if (gait == 0.0) {
-				nod = 0.035 * sin(time * 0.8 + id * 40.0) - 0.05 * max(0.0, sin(time * 0.31 + id * 17.0) - 0.7);
+				nod = (0.035 * sin(time * 0.8 + id * 40.0) - 0.05 * max(0.0, sin(time * 0.31 + id * 17.0) - 0.7)) * alive;
 			}
 			joint(v, n, vec3(0.0, 1.30, -0.62), nod * w1);
 			joint(v, n, vec3(0.0, 1.98, -1.08), nod * 0.6 * w2);
 		} else if (limb < 6.5) {
 			joint(v, n, vec3(0.0, 1.43, 0.86), -(gait == 3.0 ? 0.75 : mv * 0.22) * w1);
-			v.x += sin(time * (1.6 + mv * 3.0) + id * 31.0) * 0.07 * w1;
+			v.x += sin(time * (1.6 + mv * 3.0) + id * 31.0) * 0.07 * w1 * alive;
 		}
 		if (limb > 12.5) {
 			v.z -= blow * 0.55 * w1;
@@ -117,7 +118,7 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 				v.y += blow * 0.12 * w1;
 			}
 			joint(v, n, vec3(0.0, 0.93, 0.0), -(run * 0.16 + blow * 0.12));
-			v.y += abs(sin(t * PI2)) * mix(0.035, 0.07, run) * walking + sin(time * 1.7 + id * 25.0) * 0.006 * (1.0 - walking);
+			v.y += abs(sin(t * PI2)) * mix(0.035, 0.07, run) * walking + sin(time * 1.7 + id * 25.0) * 0.006 * (1.0 - walking) * alive;
 		}
 		return;
 	}

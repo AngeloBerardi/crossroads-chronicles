@@ -2150,4 +2150,11 @@ const T := {
 	" di %s": " (%s)",
 	"Signoria di %s": "Senhorio de %s",
 	"Mazza": "Maça",
+	"Fotogrammi al secondo": "Quadros por segundo",
+	"Senza limite": "Sem limite",
+	"Risoluzione della scena 3D": "Resolução da cena 3D",
+	"Piena": "Completa",
+	"Ridotta": "Reduzida",
+	"A 30 il telefono scalda e consuma molto meno. Con la risoluzione ridotta il mondo si disegna con meno punti: menu e scritte restano nitidi.": "A 30 o telefone esquenta e gasta muito menos. Com a resolução reduzida o mundo é desenhado com menos pixels: menus e textos continuam nítidos.",
+	"Contatore dei fotogrammi": "Contador de quadros",
 }

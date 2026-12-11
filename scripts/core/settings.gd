@@ -17,6 +17,11 @@ var music_volume := 0.6
 var battle_speed := 1.0
 var camera_invert := false
 var quality := 1             # 0 light, 1 medium, 2 high
+var fps_cap := 0             # frames per second at most (0 = as many as the screen takes)
+var show_fps := false
+var render_scale := 1.0      # resolution of the 3D scenes (the menus stay sharp)
+const FPS_CAPS := [30, 60, 0]
+var _meter: Label
 var lean_battle := false     # battle without sounds, banners over the platoons and minimap (crash hunt)
 var in_battle := false       # written while a battle runs: if it is still set at launch, the app died in battle
 var crashed := false
@@ -30,6 +35,8 @@ func _ready() -> void:
 	load_cfg()
 	if OS.has_feature("headless"):
 		return
+	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
+		fps_cap = 60   # a phone has no use for more, and runs much cooler
 	if not FileAccess.file_exists(PATH):
 		# first launch: phones start light or medium, computers high
 		if OS.has_feature("mobile"):
@@ -41,6 +48,35 @@ func _ready() -> void:
 		crashed = true
 		apply_quality(quality - 1)
 		mark_battle(false)
+	apply_frame()
+
+## the frame rate ceiling and the little counter in the corner
+func apply_frame() -> void:
+	if OS.has_feature("headless"):
+		return
+	Engine.max_fps = fps_cap
+	if show_fps and _meter == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 100
+		add_child(layer)
+		_meter = Label.new()
+		_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_meter.add_theme_font_size_override("font_size", 15)
+		_meter.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		_meter.add_theme_constant_override("outline_size", 5)
+		_meter.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_meter.position = Vector2(-24, -20)
+		layer.add_child(_meter)
+		var tick := Timer.new()
+		tick.wait_time = 0.5
+		tick.autostart = true
+		tick.timeout.connect(func():
+			_meter.text = "%d fps" % int(Engine.get_frames_per_second())
+			_meter.position = Vector2(_meter.get_viewport_rect().size.x * 0.5 - 24.0, _meter.get_viewport_rect().size.y - 20.0))
+		layer.add_child(tick)
+	elif not show_fps and _meter != null:
+		_meter.get_parent().queue_free()
+		_meter = null
 
 ## leaving the app on purpose in the middle of a battle is not a crash
 var battle_live := false
@@ -248,6 +284,10 @@ func load_cfg() -> void:
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
 	toured = bool(c.get_value("game", "toured", toured))
+	# new in 0.4: on a phone the frame rate starts capped at 60
+	fps_cap = int(c.get_value("video", "fps_cap", 60 if OS.has_feature("mobile") else 0))
+	show_fps = bool(c.get_value("video", "show_fps", show_fps))
+	render_scale = clampf(float(c.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
@@ -266,5 +306,8 @@ func save_cfg() -> void:
 	c.set_value("game", "camera_invert", camera_invert)
 	c.set_value("video", "lean_battle", lean_battle)
 	c.set_value("game", "toured", toured)
+	c.set_value("video", "fps_cap", fps_cap)
+	c.set_value("video", "show_fps", show_fps)
+	c.set_value("video", "render_scale", render_scale)
 	c.save(PATH)
 	changed.emit()

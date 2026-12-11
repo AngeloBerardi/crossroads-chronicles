@@ -1,6 +1,7 @@
 extends Node
 ## Quick look at the 3D scenes from fixed viewpoints and hours, saved as PNGs.
-## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map]
+## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,split]
+## `--quality=0..2` picks the preset to measure (default 2). `split` says what each part costs.
 
 var out := "/tmp/beauty"
 var only := "menu,battle,map"
@@ -11,7 +12,11 @@ func _ready() -> void:
 			only = a.substr(7)
 	DirAccess.make_dir_recursive_absolute(out)
 	Settings.quality = 2
-	Settings.shadows = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--quality="):
+			Settings.quality = int(a.substr(10))
+	Settings.shadows = Settings.quality > 0
+	Settings.max_per_side = int(Settings.QUALITY[Settings.quality]["figs"])
 	Settings.pixel_art = false
 	Settings.crashed = false
 	_run.call_deferred()
@@ -46,6 +51,35 @@ func _view(b: Control, at: Vector3, dist: float, yaw: float) -> void:
 	b.dist = dist
 	b.yaw = yaw
 	await _frames(5)
+
+func _count() -> String:
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	return "%d tri, %d disegni" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+
+## hide one part after another and see what each one costs on screen
+func _split(b: Control, label: String) -> void:
+	var view: BattleView = b.view
+	print("split ", label, " tutto: ", await _count())
+	view.sun.shadow_enabled = false
+	print("split ", label, " senza ombre: ", await _count())
+	var parts := {"soldati": [], "prato": [], "alberi e cose": []}
+	for ch in view.get_children():
+		if ch is Meadow:
+			parts["prato"].append_array(ch.find_children("*", "GeometryInstance3D", true, false))
+		elif ch is MultiMeshInstance3D:
+			parts["soldati" if ch.material_override == view.soldier_mat else "alberi e cose"].append(ch)
+	# by layers, because the view itself shows and hides platoons
+	var hidden: Array = []
+	for k in parts:
+		for x: VisualInstance3D in parts[k]:
+			hidden.append([x, x.layers])
+			x.layers = 0
+		print("split ", label, " senza anche ", k, ": ", await _count())
+	for h in hidden:
+		(h[0] as VisualInstance3D).layers = h[1]
+	view.sun.shadow_enabled = Settings.shadows
 
 ## where the triangles of a scene come from
 func _census(root: Node) -> void:
@@ -86,6 +120,13 @@ func _run() -> void:
 	if "census" in only:
 		var cb: Control = await _battle(9.0, 4217)
 		_census(cb.view)
+	if "split" in only:
+		var sb: Control = await _battle(9.0, 4217)
+		var first: Regiment = sb.sim.regs[1]
+		var fc := Vector3(first.pos.x, 0, first.pos.y)
+		for v in [["lontano", 105.0, 0.0], ["schiere", 22.0, 0.35], ["media", 46.0, -0.7]]:
+			await _view(sb, fc, v[1], v[2])
+			await _split(sb, v[0])
 	if "battle" in only:
 		var b: Control = await _battle(9.0, 4217)
 		var mine: Regiment = b.sim.regs[1]

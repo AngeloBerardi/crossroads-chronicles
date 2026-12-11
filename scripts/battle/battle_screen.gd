@@ -162,6 +162,7 @@ func _cam_update() -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	cam.h_offset = sin(t * 61.0) * jolt
 	cam.v_offset = cos(t * 47.0) * jolt
+	view.eye = cam.position
 	view.follow(pivot, d, turn)
 	PixelArt.snap(cam, svc, cam.position.distance_to(aim))
 
