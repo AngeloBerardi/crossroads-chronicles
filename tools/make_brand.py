@@ -117,9 +117,24 @@ save(trim(icon, 0), "icon.png", width=512)
 save(trim(icon, 0), "android/main_192.png", width=192)
 for n in (144, 180, 512):
     save(trim(icon, 0), f"web/icon_{n}.png", width=n)
-# adaptive icon: the whole picture is the foreground (the phone hides the rim), a dark red field behind
-save(np.dstack([ic, np.full(alpha.shape, 255, np.uint8)]), "android/adaptive_fg_432.png", width=432)
+# adaptive icon (Android hides everything outside the central two thirds, in the shape the phone chooses):
+# the emblem alone in the safe zone, over a dark red field with a faint gold ring
+em = trim(rgba("emblema.png"))
+eh, ew = em.shape[:2]
+target_w = 262
+em_im = Image.fromarray(em).resize((target_w, round(eh * target_w / ew)), Image.LANCZOS)
+fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+fg.alpha_composite(em_im, ((432 - em_im.width) // 2, (432 - em_im.height) // 2 + 4))
+fg.save(f"{OUT}/android/adaptive_fg_432.png")
+print("android/adaptive_fg_432.png", fg.size)
 yy, xx = np.mgrid[0:432, 0:432]
 d = np.hypot(xx - 216, yy - 216) / 300
-bg = np.dstack([np.clip(122 - 60 * d, 40, 255), np.clip(18 - 10 * d, 4, 255), np.clip(32 - 14 * d, 8, 255), np.full((432, 432), 255)]).astype(np.uint8)
+rng2 = np.random.default_rng(3)
+grain = cv2.GaussianBlur(rng2.normal(0, 1, (432, 432)).astype(np.float32), (0, 0), 1.4) * 5
+r = np.clip(138 - 70 * d + grain, 30, 255)
+g = np.clip(22 - 14 * d + grain * 0.2, 4, 255)
+b = np.clip(36 - 18 * d + grain * 0.3, 8, 255)
+ring = np.exp(-((np.hypot(xx - 216, yy - 216) - 150) / 2.2) ** 2)[:, :, None]
+bg = np.dstack([r, g, b]) * (1 - 0.5 * ring) + np.array([201, 160, 70], np.float32) * 0.5 * ring
+bg = np.dstack([np.clip(bg, 0, 255), np.full((432, 432), 255)]).astype(np.uint8)
 save(bg, "android/adaptive_bg_432.png")

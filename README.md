@@ -18,7 +18,7 @@
 - **Six languages:** Italian, English, Spanish, French, German, Portuguese.
 
 ## Download and play
-The APK of the latest version is in the **android** release of this repository (built automatically by GitHub Actions). The browser version is published on GitHub Pages at every merge in `main` (`.github/workflows/pages.yml`).
+The APK of the latest version is in the **android** release of this repository (built automatically by GitHub Actions). The browser version is published on GitHub Pages at every merge in `main` (`.github/workflows/pages.yml`): https://angeloberardi.github.io/pikes-and-banners/
 
 ## Build
 Godot 4.5.1. `godot --headless --path . --import`, then run tests with `godot --headless --path . --script res://tests/test_runner.gd`. See `CLAUDE.md` for the map of the code and `docs/PIANO.md` for the roadmap.

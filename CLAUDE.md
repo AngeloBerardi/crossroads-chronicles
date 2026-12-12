@@ -1,6 +1,6 @@
 # Pikes & Banners
 
-(Ex «Crossroads Chronicles»: il repository e l'id del pacchetto Android conservano il vecchio nome.) Gioco **Godot 4.5** (GDScript, renderer Compatibility) per Android e per browser (GitHub Pages), nato dalla «Compagnia di ventura» della Taverna dei Giochi. Compagnie di ventura, battaglie a plotoni in stile grande strategia, un mondo di regni che cambiano. Telefono in orizzontale (1280×720 di base).
+(Ex «Crossroads Chronicles»; il repository è `pikes-and-banners`. L'id del pacchetto Android, `io.github.angeloberardi.crossroads`, resta quello vecchio di proposito: così l'APK nuovo aggiorna l'app già installata invece di affiancarla.) Gioco **Godot 4.5** (GDScript, renderer Compatibility) per Android e per browser (GitHub Pages), nato dalla «Compagnia di ventura» della Taverna dei Giochi. Compagnie di ventura, battaglie a plotoni in stile grande strategia, un mondo di regni che cambiano. Telefono in orizzontale (1280×720 di base).
 
 ## Comandi
 | Comando | Cosa fa |
