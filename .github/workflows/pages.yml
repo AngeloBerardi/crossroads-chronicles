@@ -1,0 +1,66 @@
+name: pages
+# The browser version of the game: exported with Godot (Web, WebGL 2) and published on GitHub Pages
+# at every merge in main. Pull requests only build it (to see that the export still works).
+# Threads need a "cross-origin isolated" page, which Pages cannot ask for with headers: the export
+# carries a small service worker that adds them (the first visit reloads the page once).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.5.1
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.5.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/ ~/.config/
+          cp -r /root/.config/godot ~/.config/godot
+          cp -r /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/
+      - name: Export Web
+        run: |
+          mkdir -p build/web
+          godot --headless --path . --import > /dev/null 2>&1 || true
+          godot --headless --path . --export-release "Web" build/web/index.html
+          ls -la build/web
+          test -s build/web/index.pck
+          test -s build/web/index.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: build/web
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v4

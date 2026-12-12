@@ -1,6 +1,6 @@
-# Crossroads Chronicles
+# Pikes & Banners
 
-Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla «Compagnia di ventura» della Taverna dei Giochi. Compagnie di ventura, battaglie a plotoni in stile grande strategia, un mondo di regni che cambiano. Telefono in orizzontale (1280×720 di base).
+(Ex «Crossroads Chronicles»; il repository è `pikes-and-banners`. L'id del pacchetto Android, `io.github.angeloberardi.crossroads`, resta quello vecchio di proposito: così l'APK nuovo aggiorna l'app già installata invece di affiancarla.) Gioco **Godot 4.5** (GDScript, renderer Compatibility) per Android e per browser (GitHub Pages), nato dalla «Compagnia di ventura» della Taverna dei Giochi. Compagnie di ventura, battaglie a plotoni in stile grande strategia, un mondo di regni che cambiano. Telefono in orizzontale (1280×720 di base).
 
 ## Comandi
 | Comando | Cosa fa |
@@ -19,6 +19,8 @@ Gioco nativo **Godot 4.5** (GDScript, renderer Mobile) per Android, nato dalla �
 | `... -- --hud=DIR`, `--siege=DIR`, `--duel=DIR`, `--lessons=DIR` | scatti dei comandi di battaglia, degli assedi, del duello, delle lezioni (`scripts/tools/look_*.gd`) |
 | `... -- --lang=de` (con qualunque strumento) | lo stesso nella lingua scelta |
 | `godot --headless --path . -- --smoke --audit=/tmp/audit.txt` | scritte a schermo che non passano da `L.t()`, e in `audit.txt.keys` le chiavi senza traduzione (`scripts/tools/pseudo_audit.gd`) |
+Il nome e le immagini del marchio (titolo, emblema, icona, sfondo di caricamento) sono in `assets/art/brand/`, costruiti da `tools/make_brand.py` a partire dagli originali in `docs/brand/`; `Brand` (`scripts/ui/brand.gd`) li mostra.
+La versione web si esporta col preset «Web» (`godot --headless --path . --export-release "Web" build/web/index.html`; servono i template web di Godot 4.5.1) e la pubblica `.github/workflows/pages.yml` a ogni unione in `main`; i thread del browser richiedono una pagina «cross-origin isolated»: lo fa il service worker dell'export (la prima visita ricarica la pagina una volta). Da browser il mouse emula il tocco (`emulate_touch_from_mouse`).
 L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barichello/godot-ci`) e lo pubblica nella release `android` a ogni unione in `main`.
 
 ## Dove si mette mano

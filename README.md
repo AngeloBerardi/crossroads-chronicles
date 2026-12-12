@@ -1,6 +1,8 @@
-# Crossroads Chronicles
+# Pikes & Banners
 
-*Mercenary companies, platoon battles, a living crossroads of kingdoms.* A native Android game made with Godot 4.
+*(formerly Crossroads Chronicles)*
+
+*Mercenary companies, platoon battles, a living crossroads of kingdoms.* A game made with Godot 4 for Android and for the browser.
 
 **Italiano più sotto.**
 
@@ -15,8 +17,8 @@
 - **Lessons.** Guided practice for the battle and the duel, and a guided first look at the map.
 - **Six languages:** Italian, English, Spanish, French, German, Portuguese.
 
-## Download
-The APK of the latest version is in the **android** release of this repository (built automatically by GitHub Actions).
+## Download and play
+The APK of the latest version is in the **android** release of this repository (built automatically by GitHub Actions). The browser version is published on GitHub Pages at every merge in `main` (`.github/workflows/pages.yml`): https://angeloberardi.github.io/pikes-and-banners/
 
 ## Build
 Godot 4.5.1. `godot --headless --path . --import`, then run tests with `godot --headless --path . --script res://tests/test_runner.gd`. See `CLAUDE.md` for the map of the code and `docs/PIANO.md` for the roadmap.

@@ -59,23 +59,23 @@ jobs:
             export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/release.keystore
             export GODOT_ANDROID_KEYSTORE_RELEASE_USER="${KS_USER:-crossroads}"
             export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KS_PASS"
-            godot --headless --path . --export-release "Android" build/crossroads-chronicles.apk
+            godot --headless --path . --export-release "Android" build/pikes-and-banners.apk
           else
-            godot --headless --path . --export-debug "Android" build/crossroads-chronicles.apk
+            godot --headless --path . --export-debug "Android" build/pikes-and-banners.apk
           fi
           ls -la build
-          test -s build/crossroads-chronicles.apk
+          test -s build/pikes-and-banners.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: crossroads-chronicles-apk
-          path: build/crossroads-chronicles.apk
+          name: pikes-and-banners-apk
+          path: build/pikes-and-banners.apk
       - name: Publish (main only)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android
-          name: Crossroads Chronicles (Android)
+          name: Pikes & Banners (Android)
           body: "APK built from ${{ github.sha }}. Install on the phone; updates install over it."
-          files: build/crossroads-chronicles.apk
+          files: build/pikes-and-banners.apk
           prerelease: false
           make_latest: true

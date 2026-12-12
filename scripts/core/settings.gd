@@ -38,8 +38,11 @@ func _ready() -> void:
 	if not FileAccess.file_exists(PATH) and OS.has_feature("mobile"):
 		fps_cap = 60   # a phone has no use for more, and runs much cooler
 	if not FileAccess.file_exists(PATH):
-		# first launch: phones start light or medium, computers high
-		if OS.has_feature("mobile"):
+		# first launch: phones start light or medium, computers high; a browser, in between
+		if OS.has_feature("web"):
+			fps_cap = 60
+			apply_quality(1)
+		elif OS.has_feature("mobile"):
 			apply_quality(0 if OS.get_processor_count() <= 4 else 1)
 		else:
 			apply_quality(2)
@@ -118,7 +121,7 @@ static func set_renderer(r: String) -> void:
 
 ## if Vulkan never reaches the menu twice in a row, go back to OpenGL on its own
 static func renderer_boot_check() -> void:
-	if not FileAccess.file_exists(RENDERER_TRIAL):
+	if OS.has_feature("web") or not FileAccess.file_exists(RENDERER_TRIAL):
 		return
 	var n := int(FileAccess.get_file_as_string(RENDERER_TRIAL)) + 1
 	if n >= 3:
@@ -146,7 +149,8 @@ func dust() -> bool:
 	return bool(QUALITY[quality]["dust"])
 
 func mark_battle(on: bool) -> void:
-	if OS.has_feature("headless"):
+	# a browser tab is closed without warning: "the app died in battle" would be always true there
+	if OS.has_feature("headless") or OS.has_feature("web"):
 		return
 	in_battle = on
 	battle_live = on
