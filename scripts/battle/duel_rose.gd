@@ -12,7 +12,10 @@ var glyph := "sword"
 var tint := UI.BRASS
 var held := -1.0          # seconds the finger has been down (-1: not touching)
 var dir := -1
+var keycaps: Array = []    # on a computer: the key of each side (alto, sinistra, destra, affondo)
 var _finger := -99
+var _keys: Array = []      # keys held; the last one pressed picks the side
+const KEY_FINGER := -7
 
 static func make(p_caption: String, p_glyph: String, p_tint: Color, side := 272.0) -> DuelRose:
 	var r := DuelRose.new()
@@ -70,7 +73,35 @@ func _drag(finger: int, at: Vector2) -> void:
 		moved.emit(d)
 		queue_redraw()
 
+## the keyboard works like a finger: a key put down picks a side, another key moves to its side
+## (a guard that follows, a feint), the last key lifted lets go
+func key_down(d: int) -> void:
+	if _keys.has(d):
+		return
+	_keys.append(d)
+	if _finger == -99:
+		_finger = KEY_FINGER
+		dir = d
+		held = 0.0
+		pressed.emit(d)
+	elif _finger == KEY_FINGER and d != dir:
+		dir = d
+		held = 0.0
+		moved.emit(d)
+	queue_redraw()
+
+func key_up(d: int) -> void:
+	_keys.erase(d)
+	if _finger != KEY_FINGER:
+		return
+	if _keys.is_empty():
+		let_go()
+	elif dir == d:
+		dir = int(_keys[-1])          # the key still held takes over, with no new blow
+	queue_redraw()
+
 func let_go() -> void:
+	_keys.clear()
 	if _finger == -99:
 		return
 	_finger = -99
@@ -111,6 +142,11 @@ func _draw() -> void:
 		var at := c + Vector2.from_angle(mid) * (r - 56.0)
 		draw_string_outline(f, at + Vector2(-45, 5), L.t(DuelSim.DIR_NAMES[d]), HORIZONTAL_ALIGNMENT_CENTER, 90, 14, 5, Color(0, 0, 0, 0.85))
 		draw_string(f, at + Vector2(-45, 5), L.t(DuelSim.DIR_NAMES[d]), HORIZONTAL_ALIGNMENT_CENTER, 90, 14, UI.PARCH)
+		if d < keycaps.size():
+			var cap := c + Vector2.from_angle(mid) * (r - 92.0)
+			var box := Rect2(cap - Vector2(14, 14), Vector2(28, 28))
+			draw_style_box(UI.sb(Color(UI.BRASS, 0.9) if on else Color(0.1, 0.08, 0.06, 0.92), tint, 2, 5, 0), box)
+			draw_string(f, cap + Vector2(-14, 7), str(keycaps[d]), HORIZONTAL_ALIGNMENT_CENTER, 28, 20, UI.WOOD.darkened(0.4) if on else UI.PARCH)
 	for k in 4:
 		draw_line(c + Vector2.from_angle(PI * 0.25 + PI * 0.5 * k) * 30.0, c + Vector2.from_angle(PI * 0.25 + PI * 0.5 * k) * r, Color(tint, 0.35), 1.5, true)
 	draw_arc(c, r, 0, TAU, 64, tint, 3.0, true)

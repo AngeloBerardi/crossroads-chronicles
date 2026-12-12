@@ -9,6 +9,7 @@ signal up
 var glyph := "sword"
 var caption := ""
 var badge := ""
+var keycap := ""                 # on a computer: the key that works it
 var round_key := false
 var lit := false                 # a state that stays on (skirmish, open gate)
 var wait: Callable               # returns 0..1: how much of the cooldown is left
@@ -34,6 +35,10 @@ func _gui_input(e: InputEvent) -> void:
 		if e.device != InputEvent.DEVICE_ID_EMULATION:
 			_finger(-1, e.pressed)
 		accept_event()
+
+## the keyboard presses it like a finger (the same lit shade, the same order)
+func press_key(on: bool) -> void:
+	_finger(-77, on)
 
 func _finger(finger: int, pressed: bool) -> void:
 	if pressed:
@@ -85,6 +90,11 @@ func _draw() -> void:
 		draw_string(f, Vector2(44, size.y * 0.5 + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, size.x - 50, 15, ink)
 		if left > 0.0:
 			draw_rect(Rect2(2, 2, (size.x - 4) * left, size.y - 4), Color(0, 0, 0, 0.55))
+	if keycap != "":
+		var kw := maxf(24.0, f.get_string_size(keycap, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 12.0)
+		var kb := Rect2(Vector2(size.x * 0.5 - kw * 0.5, -9) if round_key else Vector2(4, -9), Vector2(kw, 22))
+		draw_style_box(UI.sb(Color(0.1, 0.08, 0.06, 0.95), UI.BRASS, 2, 5, 0), kb)
+		draw_string(f, kb.position + Vector2(0, 16), keycap, HORIZONTAL_ALIGNMENT_CENTER, kw, 14, UI.PARCH)
 	if badge != "":
 		var at := Vector2(size.x - 15, 13)
 		draw_circle(at, 11, UI.WOOD.darkened(0.3))

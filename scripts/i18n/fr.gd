@@ -2680,4 +2680,7 @@ const T := {
 	"Non stancare gli uomini prima dello scontro: la corsa costa fiato.": "Ne fatiguez pas vos hommes avant le choc : courir coûte du souffle.",
 	"Ogni giorno la compagnia paga gli uomini e consuma viveri: tieni d'occhio le scorte.": "Chaque jour la compagnie paie ses hommes et consomme des vivres : surveillez les provisions.",
 	"Il libro del mercante mostra dove le merci rendono di più.": "Le livre du marchand montre où les marchandises rapportent le plus.",
+	"Da tastiera: WASD per la guardia, frecce per colpire (tieni premuto per il colpo pesante), Q ed E per indietreggiare e avanzare, Maiusc per il calcio, Spazio per schivare, Esc per la pausa.": "Clavier : WASD pour la garde, flèches pour frapper (maintenez pour le coup lourd), Q et E pour reculer et avancer, Maj pour le coup de pied, Espace pour esquiver, Échap pour la pause.",
+	"Maiusc": "Maj",
+	"Spazio": "Espace",
 }

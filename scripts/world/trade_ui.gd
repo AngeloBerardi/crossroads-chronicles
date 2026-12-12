@@ -63,6 +63,7 @@ static func _market(w: Node, v: VBoxContainer, tid: int) -> void:
 	var t: Dictionary = c.towns[tid]
 	Borghi.ensure_town(c, t)
 	Commercio.record(c, t)
+	Pager.tag(v, sub)                # buying and selling are not the same page of the market
 	var tabs := UI.hbox(6)
 	for m in MARKET_TABS:
 		var key: String = m[0]

@@ -65,6 +65,86 @@ func _notification(what: int) -> void:
 		else:
 			Game.goto("menu")
 
+func _key(k: int, down: bool) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = k as Key
+	e.pressed = down
+	return e
+
+## a menu rebuilt after an action (a purchase) must open on the page it was on
+func _pager_check(w: Node) -> void:
+	var tree := get_tree()
+	var host := Control.new()
+	host.size = Vector2(420, 300)
+	add_child(host)
+	var make := func(n: int, k: String) -> Pager:
+		var sc := Pager.new()
+		sc.key = k
+		sc.size = host.size
+		host.add_child(sc)
+		var v := UI.vbox(8)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for i in n:
+			v.add_child(UI.button("riga %d" % i, func(): pass, 0, 50))
+		sc.add_child(v)
+		return sc
+	var a: Pager = make.call(24, "smoke:menu")
+	await tree.create_timer(0.3).timeout
+	var pages := a._breaks.size()
+	a.turn(1)
+	a.turn(1)
+	var was := a.page
+	var b: Pager = make.call(24, "smoke:menu")         # rebuilt in the same frame, like after a purchase
+	var other: Pager = make.call(24, "smoke:other")
+	a.queue_free()
+	await tree.create_timer(0.3).timeout
+	var kept := b.page
+	var fresh := other.page
+	var shorter: Pager = make.call(3, "smoke:menu")      # the list got short: the last page that exists
+	b.queue_free()
+	await tree.create_timer(0.3).timeout
+	var clamped := shorter.page
+	shorter.queue_free()
+	await tree.create_timer(0.2).timeout
+	var later: Pager = make.call(24, "smoke:menu")       # closed and opened again: first page
+	await tree.create_timer(0.3).timeout
+	var reopened := later.page
+	other.queue_free()
+	later.queue_free()
+	host.queue_free()
+	var ok := pages >= 3 and was == 2 and kept == 2 and fresh == 0 and clamped == 0 and reopened == 0
+	print("smoke: pager pages ", pages, " turned ", was, " rebuilt ", kept, " other ", fresh, " shorter ", clamped, " reopened ", reopened)
+	if not ok:
+		print("smoke: FAIL pager keeps the page")
+	# the real market: second page, then a purchase rebuilds it
+	TradeUI.show_all = true           # every good: a long list
+	w._open_town(0, "mercato")
+	await tree.create_timer(0.4).timeout
+	var pg := _first_pager(w.modal)
+	print("smoke: market pager ", pg != null, " pages ", pg._breaks.size() if pg != null else 0, " key ", pg.key if pg != null else "")
+	if pg != null and pg._breaks.size() > 1:
+		pg.turn(1)
+		var mid := pg.page
+		w._open_town(0, "mercato")
+		await tree.create_timer(0.4).timeout
+		var after := _first_pager(w.modal)
+		print("smoke: market page ", mid, " after rebuild ", after.page if after != null else -1)
+		if after == null or after.page != mid:
+			print("smoke: FAIL market page lost")
+	TradeUI.show_all = false
+	w._close()
+
+func _first_pager(n: Node) -> Pager:
+	if n == null or n.is_queued_for_deletion():
+		return null
+	if n is Pager:
+		return n
+	for ch in n.get_children():
+		var f := _first_pager(ch)
+		if f != null:
+			return f
+	return null
+
 ## `godot --headless --path . -- --smoke`: walks through every screen (used by CI)
 func smoke() -> void:
 	var tree := get_tree()
@@ -183,6 +263,7 @@ func smoke() -> void:
 	await tree.create_timer(0.3).timeout
 	w.relook()
 	w.close_book()
+	await _pager_check(w)
 	for tab in ["reclute", "mercato", "bottega", "condotta"]:
 		w._open_town(0, tab)
 	c.towns[0]["tourney"] = c.day() + 5
@@ -487,7 +568,33 @@ func smoke() -> void:
 	Game.start_battle(Game.tourney_cfg(), "tourney")
 	await tree.create_timer(0.5).timeout
 	var ar = Game.screen
-	ar._begin()
+	# the keyboard: Enter opens the fight, WASD guard, arrows blow, Q E move, Esc pauses
+	var got: Array = []
+	ar._input(_key(KEY_ENTER, true))
+	got.append(ar.started)
+	ar._input(_key(KEY_W, true))
+	got.append(ar.guard.dir == DuelSim.HIGH)
+	ar._input(_key(KEY_D, true))
+	got.append(ar.guard.dir == DuelSim.RIGHT)
+	ar._input(_key(KEY_D, false))
+	got.append(ar.guard.dir == DuelSim.HIGH)
+	ar._input(_key(KEY_W, false))
+	got.append(ar.guard.dir == -1)
+	ar._input(_key(KEY_LEFT, true))
+	got.append(ar.atk.dir == DuelSim.LEFT)
+	ar._input(_key(KEY_LEFT, false))
+	got.append(ar.atk.dir == -1)
+	ar._input(_key(KEY_E, true))
+	got.append(ar.fwd)
+	ar._input(_key(KEY_E, false))
+	got.append(not ar.fwd)
+	ar._input(_key(KEY_ESCAPE, true))
+	got.append(ar.paused)
+	ar._input(_key(KEY_ESCAPE, true))
+	got.append(not ar.paused)
+	print("smoke: duel keys ", got)
+	if got.has(false):
+		print("smoke: FAIL duel keys")
 	ar.sim.ai_on = [true, true]
 	ar._pause()
 	ar.paused = false
