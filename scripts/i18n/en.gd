@@ -2226,4 +2226,7 @@ const T := {
 	"Non stancare gli uomini prima dello scontro: la corsa costa fiato.": "Don't tire your men before the clash: running costs breath.",
 	"Ogni giorno la compagnia paga gli uomini e consuma viveri: tieni d'occhio le scorte.": "Every day the company pays its men and eats its stores: keep an eye on supplies.",
 	"Il libro del mercante mostra dove le merci rendono di più.": "The merchant's book shows where goods pay best.",
+	"Da tastiera: WASD per la guardia, frecce per colpire (tieni premuto per il colpo pesante), Q ed E per indietreggiare e avanzare, Maiusc per il calcio, Spazio per schivare, Esc per la pausa.": "Keyboard: WASD to guard, arrow keys to strike (hold for the heavy blow), Q and E to step back and forward, Shift to kick, Space to dodge, Esc to pause.",
+	"Maiusc": "Shift",
+	"Spazio": "Space",
 }

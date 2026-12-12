@@ -122,6 +122,7 @@ func _columns(body: Control, widths: Array) -> Array:
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(card)
 		var sc := Pager.new()
+		sc.key = "libro:%s:%s:%d" % [tab, sub, out.size()]     # the book is rebuilt after every action
 		card.add_child(sc)
 		var v := UI.vbox(8)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL

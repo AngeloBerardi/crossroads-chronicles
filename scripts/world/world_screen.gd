@@ -1730,6 +1730,7 @@ func _modal(title: String, w := 640.0, keep_view := false, aside := false) -> VB
 	var p := UI.panel(Vector2(w, 0))
 	p.add_theme_stylebox_override("panel", Ornate.panel(26))
 	var sc := Pager.new()
+	sc.key = "modal:" + title          # rebuilt after an action: stay on the same page
 	sc.custom_minimum_size = Vector2(w - 52, 0)
 	sc.max_h = minf(600.0, get_viewport_rect().size.y - 110)
 	p.add_child(sc)
@@ -1959,6 +1960,7 @@ func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS,
 	if sub != "":
 		hv.add_child(UI.wrap(sub, 14, UI.MUTED))
 	var sc := Pager.new()
+	sc.key = "side:%d:%s" % [tid, title]
 	outer.add_child(sc)
 	var v := UI.vbox(8)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2057,6 +2059,7 @@ func _town_menu(tid: int) -> void:
 		town_seen = tid
 		town_side = 0
 	var side := 0 if castle else town_side
+	Pager.tag(v, str(side))          # the other face of the city starts from its first page
 	var nots := Borghi.notables_at(c, "t%d" % tid)
 	var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
 	var wanted := _bands_near(tid).size()

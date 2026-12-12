@@ -94,6 +94,7 @@ func _ready() -> void:
 		lang.add_child(lb)
 	v.add_child(lang)
 	var sc := Pager.new()
+	sc.key = "settings"
 	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)

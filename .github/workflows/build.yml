@@ -29,6 +29,7 @@ jobs:
           cat smoke.log | grep -v "^$" | tail -40
           grep -q "smoke: done" smoke.log
           if grep -q "SCRIPT ERROR" smoke.log; then exit 1; fi
+          if grep -q "smoke: FAIL" smoke.log; then exit 1; fi
 
   android:
     needs: test

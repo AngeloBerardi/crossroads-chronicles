@@ -5,12 +5,18 @@ extends Control
 ## shows whole items only. Arrows and dots at the bottom, a swipe in any direction or the
 ## mouse wheel turn the page with a short slide. If everything fits, no controls at all.
 ## It is a drop-in replacement for ScrollContainer in the menus (same way of adding content).
+##
+## The menus are rebuilt from scratch after every action (buy, sell, hire...). A Pager given a
+## `key` tells which menu it belongs to: when a new Pager takes the key of one that is still open,
+## it opens on the same page instead of going back to the first. Closing a menu, or going to
+## another one, loses nothing worth keeping: the key is only matched against Pagers still alive.
 
 const FOOT := 46.0
 var horizontal_scroll_mode := 0          # accepted for compatibility, unused
 var vertical_scroll_mode := 0
 var max_h := 0.0                         # > 0: grow with the content up to this height
 var page := 0
+var key := "": set = set_key              # which menu this is (see above); "" = no memory
 var content: Control
 var _breaks: Array = [0.0]
 var _foot: HBoxContainer
@@ -21,6 +27,35 @@ var _press := Vector2.INF
 var _dirty := true
 var _content_h := 0.0
 var _shield: Control             # stops taps on the hidden items that peek in at the bottom
+var _want := 0                   # the page asked for: `page` is this, held within what exists now
+static var _alive := {}          # key -> the open Pager that carries it
+
+## the menus that are open right now, by key
+func set_key(k: String) -> void:
+	if key != "" and _alive.get(key) == self:
+		_alive.erase(key)
+	key = k
+	if k == "":
+		return
+	var old = _alive.get(k)
+	_want = 0
+	if old != null and is_instance_valid(old) and old != self:
+		_want = int(old._want)
+	page = _want
+	_alive[k] = self
+
+## add a detail to the key of the Pager that holds `box` (a tab of the menu, say): another
+## tab is another page of the menu and starts from the first
+static func tag(box: Node, detail: String) -> void:
+	var n: Node = box
+	while n != null and not (n is Pager):
+		n = n.get_parent()
+	if n != null and (n as Pager).key != "":
+		(n as Pager).key = (n as Pager).key + "|" + detail
+
+func _exit_tree() -> void:
+	if key != "" and _alive.get(key) == self:
+		_alive.erase(key)
 
 func _init() -> void:
 	clip_contents = true
@@ -79,6 +114,8 @@ func _process(_d: float) -> void:
 		_dirty = false
 		_settle = maxi(0, _settle - 1)
 		_layout()
+		if _settle == 0 and not _dirty:
+			_want = page          # settled: if the content got shorter, the page that exists wins
 
 ## the items: every control stacked in a column, a grid or a flow (at any depth), with its top
 ## edge measured from the top of the content; leaves are items with no items inside
@@ -170,7 +207,7 @@ func _layout() -> void:
 				nxt = best
 			_breaks.append(nxt)
 			start = nxt
-	page = clampi(page, 0, _breaks.size() - 1)
+	page = clampi(_want, 0, _breaks.size() - 1)
 	_foot.visible = _breaks.size() > 1
 	move_child(_shield, get_child_count() - 1)
 	move_child(_foot, get_child_count() - 1)
@@ -238,6 +275,7 @@ func turn(d: int) -> void:
 		return
 	var dir := signf(np - page)
 	page = np
+	_want = np
 	Sfx.play("click", 0.6)
 	_clip_items()
 	var to := -float(_breaks[page])

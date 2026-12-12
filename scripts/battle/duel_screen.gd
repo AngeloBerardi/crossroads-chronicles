@@ -250,7 +250,72 @@ func _build_hud() -> void:
 	_corner(stop, Control.PRESET_CENTER_TOP, Vector2(-28, 8), Vector2(56, 56))
 	stop.down.connect(_pause)
 	keys["pause"] = stop
+	# on a computer the keys answer too, and say so on the buttons
+	if not DisplayServer.is_touchscreen_available():
+		guard.keycaps = ["W", "A", "D", "S"]
+		atk.keycaps = ["↑", "←", "→", "↓"]
+		keys["back"].keycap = "Q"
+		keys["fwd"].keycap = "E"
+		keys["kick"].keycap = L.t("Maiusc")
+		keys["dodge"].keycap = L.t("Spazio")
 	_controls(false)
+
+# ---------------------------------------------------------------- the keyboard
+## guard on WASD, blows on the arrows (hold for the heavy one), Q and E back and forward,
+## Shift the kick, Space the dodge, Esc the pause; Enter or Space opens the fight
+const GUARD_KEYS := {KEY_W: DuelSim.HIGH, KEY_A: DuelSim.LEFT, KEY_D: DuelSim.RIGHT, KEY_S: DuelSim.THRUST}
+const BLOW_KEYS := {KEY_UP: DuelSim.HIGH, KEY_LEFT: DuelSim.LEFT, KEY_RIGHT: DuelSim.RIGHT, KEY_DOWN: DuelSim.THRUST}
+const ACT_KEYS := {KEY_Q: "back", KEY_E: "fwd", KEY_SHIFT: "kick", KEY_SPACE: "dodge"}
+
+func _input(e: InputEvent) -> void:
+	if not (e is InputEventKey) or (e as InputEventKey).echo:
+		return
+	var ev := e as InputEventKey
+	var k := int(ev.physical_keycode)
+	if not started:
+		if ev.pressed and overlay != null and not sim.over and k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			_begin()
+			get_viewport().set_input_as_handled()
+		return
+	if ev.pressed and (k == KEY_ESCAPE or k == KEY_P):
+		if paused:
+			paused = false
+			_close_card()
+		elif not sim.over:
+			keys["pause"].press_key(true)
+			keys["pause"].press_key(false)
+		get_viewport().set_input_as_handled()
+		return
+	var live := not paused and not sim.over
+	if GUARD_KEYS.has(k):
+		if not ev.pressed:
+			guard.key_up(GUARD_KEYS[k])
+		elif live:
+			guard.key_down(GUARD_KEYS[k])
+	elif BLOW_KEYS.has(k):
+		if not ev.pressed:
+			atk.key_up(BLOW_KEYS[k])
+		elif live:
+			atk.key_down(BLOW_KEYS[k])
+	elif ACT_KEYS.has(k):
+		var key: TouchKey = keys[ACT_KEYS[k]]
+		# a key that was held when the pause came must still be let go
+		if not ev.pressed or live:
+			key.press_key(ev.pressed)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+## the lines of the keyboard, for the card before the fight and for the pause
+func _key_lines(v: VBoxContainer) -> void:
+	if DisplayServer.is_touchscreen_available():
+		return
+	var h := UI.hbox(12)
+	h.add_child(UI.engraved("scroll", 28.0))
+	var w := UI.wrap(L.t("Da tastiera: WASD per la guardia, frecce per colpire (tieni premuto per il colpo pesante), Q ed E per indietreggiare e avanzare, Maiusc per il calcio, Spazio per schivare, Esc per la pausa."), 17, UI.MUTED)
+	w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(w)
+	v.add_child(h)
 
 func _corner(c: Control, preset: int, at: Vector2, size_: Vector2) -> void:
 	c.set_anchors_preset(preset)
@@ -319,6 +384,7 @@ func _intro() -> void:
 		w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(w)
 		v.add_child(h)
+	_key_lines(v)
 	v.add_child(UI.label(L.t("Le tue armi: %s") % _arms(me), 17, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
 	var go := UI.primary(L.t("In guardia!"), _begin, 300.0, 60.0)
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -343,6 +409,7 @@ func _pause() -> void:
 	atk.let_go()
 	var v := _card(420)
 	v.add_child(UI.label(L.t("Pausa"), 28, UI.BRASS, HORIZONTAL_ALIGNMENT_CENTER))
+	_key_lines(v)
 	v.add_child(UI.primary(L.t("Riprendi"), func():
 		paused = false
 		_close_card()))
